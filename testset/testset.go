@@ -1,0 +1,91 @@
+// Package testset describes generated test audio: the command script and
+// the manifests of each test set.
+package testset
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// Command is one line of the command script.
+type Command struct {
+	ID         int    `json:"id"`
+	Text       string `json:"text"`
+	Vocabulary string `json:"vocabulary"` // awake or asleep
+}
+
+type Script struct {
+	Seed     int64     `json:"seed"`
+	Commands []Command `json:"commands"`
+}
+
+// Clip is one manifest line. Command clips carry the expected text;
+// negatives carry none and are run under every vocabulary.
+type Clip struct {
+	Path       string  `json:"path"`
+	Set        string  `json:"set"`
+	Kind       string  `json:"kind"` // command or negative
+	CommandID  int     `json:"command_id,omitempty"`
+	Text       string  `json:"text,omitempty"`
+	Vocabulary string  `json:"vocabulary,omitempty"`
+	Condition  string  `json:"condition,omitempty"`
+	Speaker    string  `json:"speaker,omitempty"`
+	Speed      float64 `json:"speed,omitempty"`
+	Source     string  `json:"source,omitempty"`
+	SpeechEnd  float64 `json:"speech_end_s,omitempty"` // end of speech in the clip
+	Duration   float64 `json:"duration_s"`
+}
+
+func ReadScript(path string) (*Script, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var s Script
+	return &s, json.Unmarshal(data, &s)
+}
+
+// ReadManifest returns the clips of a manifest with paths made absolute.
+func ReadManifest(path string) ([]Clip, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Clip
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		var c Clip
+		if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(c.Path) {
+			c.Path = filepath.Join(filepath.Dir(path), c.Path)
+		}
+		out = append(out, c)
+	}
+	return out, sc.Err()
+}
+
+func WriteManifest(path string, clips []Clip) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	enc := json.NewEncoder(w)
+	for _, c := range clips {
+		if err := enc.Encode(c); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	if err := w.Flush(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}

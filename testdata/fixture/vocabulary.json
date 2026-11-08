@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "slots": {
+    "action": [
+      "take",
+      "chuck",
+      "bring"
+    ],
+    "color": [
+      "blue",
+      "green",
+      "red",
+      "pink",
+      "yellow"
+    ],
+    "scope": [
+      "line",
+      "block",
+      "funk",
+      "arg",
+      "statement"
+    ],
+    "letter": [
+      "apple",
+      "bravo",
+      "carrot",
+      "drum",
+      "eagle",
+      "fine",
+      "gust",
+      "hotel",
+      "india",
+      "jacket",
+      "crunch",
+      "lemon",
+      "monkey",
+      "north",
+      "ocean",
+      "pencil",
+      "queen",
+      "ram",
+      "sun",
+      "table",
+      "uncle",
+      "victor",
+      "water",
+      "plex",
+      "yard",
+      "zero"
+    ]
+  },
+  "letters": {
+    "apple": "a",
+    "bravo": "b",
+    "carrot": "c",
+    "drum": "d",
+    "eagle": "e",
+    "fine": "f",
+    "gust": "g",
+    "hotel": "h",
+    "india": "i",
+    "jacket": "j",
+    "crunch": "k",
+    "lemon": "l",
+    "monkey": "m",
+    "north": "n",
+    "ocean": "o",
+    "pencil": "p",
+    "queen": "q",
+    "ram": "r",
+    "sun": "s",
+    "table": "t",
+    "uncle": "u",
+    "victor": "v",
+    "water": "w",
+    "plex": "x",
+    "yard": "y",
+    "zero": "z"
+  },
+  "commands": {
+    "undo": "scratch that",
+    "sleep": "sleep now"
+  },
+  "wake": {
+    "phrase": "voxmacs resume",
+    "candidates": [
+      "hey voxmacs",
+      "voxmacs resume"
+    ]
+  },
+  "templates": {
+    "awake": [
+      "<action> [<color>] <letter>",
+      "scratch that",
+      "sleep now"
+    ],
+    "code": [
+      "<action> [<scope>] [<color>] <letter>",
+      "scratch that",
+      "sleep now"
+    ],
+    "asleep": [
+      "<wake>"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+# group  file  sha256  url
+models sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+models sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2 9c559283e8498d3fe95913c79ca1cb454bb26281ac2b102b41306c7d752765d9 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2
+models sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 c8676e5ff9ac2a85296e53ee0fd4d5fb1db6770e7a7647166eeafe349ade6834 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2
+models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-80ms-int8.tar.bz2 479759fbd5c69c909e7175d7773105a1bfabf82fa533de68c546c89d85f234e8 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-80ms-int8.tar.bz2
+models librispeech-bpe500.model c53433de083c4a6ad12d034550ef22de68cec62c4f58932a7b6b8b2f1e743fa5 https://huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small/resolve/main/data/lang_bpe_500/bpe.model
+tts kitten-nano-en-v0_8-int8.tar.bz2 6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-int8.tar.bz2
+tts kokoro-multi-lang-v1_0.tar.bz2 60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2
+datasets test-clean.tar.gz 39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23 https://openslr.org/resources/12/test-clean.tar.gz
+devclean dev-clean.tar.gz 76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3 https://openslr.org/resources/12/dev-clean.tar.gz
+datasets train-clean-100.tar.gz d4ddd1d5a6ab303066f14971d768ee43278a5f2a0aa43dc716b0e64ecbbbf6e2 https://openslr.org/resources/12/train-clean-100.tar.gz
+datasets rirs_noises.zip 3b50cfde915b3984738169b4beb341e9f6b8062ae4c2076146c5db71c2c05dc7 https://openslr.org/resources/28/rirs_noises.zip
+datasets master.zip 805afc618aff80eff0641d51311647871fead5807da68bb18e43a27db47a79ce https://github.com/karolpiczak/ESC-50/archive/master.zip
+datasets speech_commands_v0.02.tar.gz af14739ee7dc311471de98f5f9d2c9191b18aedfe957f4a6ff791c709868ff58 https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz
+models silero_vad.onnx 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8.tar.bz2 1510194bbf4f10f5551d128e9052cdf2ada586a3763f7debf82388acc8a0645b https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8.tar.bz2
+models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms-int8.tar.bz2 69d12ec5aba91f2f01a60a00fb94fc9aeac832de4b79df2eac34593b2240ae40 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms-int8.tar.bz2

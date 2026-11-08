@@ -1,0 +1,56 @@
+[
+ {
+  "Name": "hotwords-20m",
+  "Mode": "hotwords",
+  "ModelDir": "testdata/external/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17",
+  "BPEModel": "testdata/external/models/librispeech-bpe500.model",
+  "Int8": true,
+  "TrailingSilence": 0.6,
+  "HotwordsScore": 1.5,
+  "SwitchMargin": 0.05,
+  "VADModel": "testdata/external/models/silero_vad.onnx"
+ },
+ {
+  "Name": "hotwords-kroko",
+  "Mode": "hotwords",
+  "ModelDir": "testdata/external/models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+  "TrailingSilence": 0.6,
+  "HotwordsScore": 1.5,
+  "SwitchMargin": 0.05,
+  "VADModel": "testdata/external/models/silero_vad.onnx"
+ },
+ {
+  "Name": "kws-gigaspeech",
+  "Mode": "kws",
+  "ModelDir": "testdata/external/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+  "KeywordsScore": 1.0,
+  "Threshold": 0.15
+ },
+ {
+  "Name": "ctc-nemo",
+  "Mode": "ctc",
+  "ModelDir": "testdata/external/models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-80ms-int8",
+  "TrailingSilence": 0.5,
+  "GarbageCost": 4,
+  "SwitchMargin": 0.05,
+  "VADModel": "testdata/external/models/silero_vad.onnx"
+ },
+ {
+  "Name": "ctc-nemo-480",
+  "Mode": "ctc",
+  "ModelDir": "testdata/external/models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8",
+  "TrailingSilence": 0.9,
+  "GarbageCost": 4,
+  "SwitchMargin": 0.05,
+  "VADModel": "testdata/external/models/silero_vad.onnx"
+ },
+ {
+  "Name": "ctc-nemo-1040",
+  "Mode": "ctc",
+  "ModelDir": "testdata/external/models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms-int8",
+  "TrailingSilence": 1.4,
+  "GarbageCost": 4,
+  "SwitchMargin": 0.05,
+  "VADModel": "testdata/external/models/silero_vad.onnx"
+ }
+]
