@@ -4,7 +4,10 @@
     "action": [
       "take",
       "chuck",
-      "bring"
+      "bring",
+      "pre",
+      "post",
+      "change"
     ],
     "color": [
       "blue",
@@ -19,6 +22,10 @@
       "funk",
       "arg",
       "statement"
+    ],
+    "mark": [
+      "this",
+      "that"
     ],
     "letter": [
       "apple",
@@ -94,6 +101,7 @@
   "templates": {
     "awake": [
       "<action> [<color>] <letter>",
+      "<action> <mark>",
       "scratch that",
       "sleep now",
       "run <emacs>",
@@ -102,6 +110,8 @@
     ],
     "code": [
       "<action> [<scope>] [<color>] <letter>",
+      "<action> [<scope>] <mark>",
+      "<action> <scope>",
       "scratch that",
       "sleep now",
       "run <emacs>",

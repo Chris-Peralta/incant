@@ -27,19 +27,21 @@ import (
 )
 
 var (
-	root       = flag.String("root", "..", "repository root")
-	configFile = flag.String("configs", "", "config file (default ROOT/tools/bakeoff/configs.json)")
-	configName = flag.String("config", "", "config name")
-	set        = flag.String("set", "commands-tts", "test set: commands-tts, commands-spliced, negatives, switch-gap")
-	outDir     = flag.String("out", "", "results directory (default ROOT/testdata/external/bakeoff)")
-	workers    = flag.Int("workers", runtime.NumCPU(), "parallel recognizers")
-	limit      = flag.Int("limit", 0, "only the first N clips")
-	conditions = flag.String("conditions", "", "comma-separated conditions to keep (default all)")
-	override   = flag.String("set-param", "", "JSON object merged into the config, e.g. {\"TrailingSilence\":0.4}")
-	tag        = flag.String("tag", "", "suffix for the output file name")
-	match      = flag.String("match", "", "only clips whose path contains this")
-	leadIn     = flag.Float64("lead-in", 3, "seconds of silence fed before each clip, as if the stream had been running")
-	emacsCmds  = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
+	root        = flag.String("root", "..", "repository root")
+	configFile  = flag.String("configs", "", "config file (default ROOT/tools/bakeoff/configs.json)")
+	configName  = flag.String("config", "", "config name")
+	set         = flag.String("set", "commands-tts", "test set: commands-tts, commands-spliced, negatives, switch-gap")
+	outDir      = flag.String("out", "", "results directory (default ROOT/testdata/external/bakeoff)")
+	workers     = flag.Int("workers", runtime.NumCPU(), "parallel recognizers")
+	limit       = flag.Int("limit", 0, "only the first N clips")
+	conditions  = flag.String("conditions", "", "comma-separated conditions to keep (default all)")
+	override    = flag.String("set-param", "", "JSON object merged into the config, e.g. {\"TrailingSilence\":0.4}")
+	tag         = flag.String("tag", "", "suffix for the output file name")
+	match       = flag.String("match", "", "only clips whose path contains this")
+	leadIn      = flag.Float64("lead-in", 3, "seconds of silence fed before each clip, as if the stream had been running")
+	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default ROOT/grammar/vocabulary.json)")
+	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives: awake or code; clips marked code always use code")
+	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
 )
 
 const chunk = recognizer.Rate / 20 // 50 ms, about what a microphone callback delivers
@@ -134,11 +136,11 @@ func (v *vocabs) get(name string) recognizer.Vocabulary {
 	v.seq++
 	seq := v.seq
 	v.mu.Unlock()
-	if name == "awake" {
-		slots, templates := v.g.Vocabulary("awake", v.g.Wake.Phrase)
+	wake, asleep := strings.CutPrefix(name, "asleep:")
+	if !asleep {
+		slots, templates := v.g.Vocabulary(name, v.g.Wake.Phrase)
 		return recognizer.Vocabulary{Seq: seq, Name: name, Slots: slots, Templates: templates}
 	}
-	wake := strings.TrimPrefix(name, "asleep:")
 	_, templates := v.g.Vocabulary("asleep", wake)
 	return recognizer.Vocabulary{Seq: seq, Name: name, Templates: templates}
 }
@@ -152,7 +154,11 @@ type job struct {
 }
 
 func run(cfg namedConfig) error {
-	g, err := grammar.Load(filepath.Join(*root, "grammar", "vocabulary.json"))
+	vocabFile := *grammarFile
+	if vocabFile == "" {
+		vocabFile = filepath.Join(*root, "grammar", "vocabulary.json")
+	}
+	g, err := grammar.Load(vocabFile)
 	if err != nil {
 		return err
 	}
@@ -287,7 +293,7 @@ func keepCondition(c testset.Clip) bool {
 
 func buildJobs(g *grammar.File) ([]job, error) {
 	switch *set {
-	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts":
+	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts":
 		clips, err := manifest(*set)
 		if err != nil {
 			return nil, err
@@ -297,9 +303,12 @@ func buildJobs(g *grammar.File) ([]job, error) {
 			if !keepCondition(c) {
 				continue
 			}
-			vocab := "awake"
-			if c.Vocabulary == "asleep" {
+			vocab := *awakeVocab
+			switch c.Vocabulary {
+			case "asleep":
 				vocab = "asleep:" + c.Text
+			case "code":
+				vocab = "code"
 			}
 			jobs = append(jobs, job{clip: c, vocab: vocab})
 		}
@@ -311,7 +320,7 @@ func buildJobs(g *grammar.File) ([]job, error) {
 		}
 		var jobs []job
 		for _, c := range clips {
-			jobs = append(jobs, job{clip: c, vocab: "awake"})
+			jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
 			for _, w := range g.Wake.Candidates {
 				jobs = append(jobs, job{clip: c, vocab: "asleep:" + w})
 			}
@@ -330,12 +339,12 @@ func buildJobs(g *grammar.File) ([]job, error) {
 		for _, c := range clips {
 			switch {
 			case c.Kind == "negative":
-				jobs = append(jobs, job{clip: c, vocab: "awake"})
+				jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
 				jobs = append(jobs, job{clip: c, vocab: "asleep:" + g.Wake.Phrase})
 			case c.Vocabulary == "asleep":
 				jobs = append(jobs, job{clip: c, vocab: "asleep:" + c.Text})
 			default:
-				jobs = append(jobs, job{clip: c, vocab: "awake"})
+				jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
 			}
 		}
 		return jobs, nil
@@ -366,7 +375,7 @@ func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {
 	switchPending := false
 	for off := 0; off < len(samples); off += chunk {
 		if switchPending {
-			if err := rec.SetVocabulary(v.get("awake")); err != nil {
+			if err := rec.SetVocabulary(v.get(*awakeVocab)); err != nil {
 				return Record{}, err
 			}
 			switchPending = false

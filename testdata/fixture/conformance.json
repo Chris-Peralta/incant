@@ -32,7 +32,7 @@
     {"vocabulary": "code", "input": "bring yellow zero", "expect": {"action": "bring", "color": "yellow", "letter": "zero"}},
     {"vocabulary": "code", "input": "chuck blue funk apple", "expect": null},
     {"vocabulary": "code", "input": "chuck funk line apple", "expect": null},
-    {"vocabulary": "code", "input": "chuck funk", "expect": null},
+    {"vocabulary": "code", "input": "chuck funk", "expect": {"action": "chuck", "scope": "funk", "mark": "this"}},
     {"vocabulary": "awake", "input": "chuck funk apple", "expect": null},
     {"vocabulary": "awake", "input": "run save buffer", "expect": {"command": "run", "name": "save buffer"}},
     {"vocabulary": "code", "input": "run kill whole line", "expect": {"command": "run", "name": "kill whole line"}},
@@ -45,6 +45,21 @@
     {"vocabulary": "awake", "input": "go ahead", "expect": {"command": "confirm"}},
     {"vocabulary": "awake", "input": "go", "expect": null},
     {"vocabulary": "code", "input": "cancel", "expect": {"command": "cancel"}},
-    {"vocabulary": "asleep", "input": "go ahead", "expect": null}
+    {"vocabulary": "asleep", "input": "go ahead", "expect": null},
+    {"vocabulary": "awake", "input": "chuck this", "expect": {"action": "chuck", "mark": "this"}},
+    {"vocabulary": "awake", "input": "take that", "expect": {"action": "take", "mark": "that"}},
+    {"vocabulary": "awake", "input": "post this", "expect": {"action": "post", "mark": "this"}},
+    {"vocabulary": "awake", "input": "pre blue apple", "expect": {"action": "pre", "color": "blue", "letter": "apple"}},
+    {"vocabulary": "awake", "input": "change bravo", "expect": {"action": "change", "color": "default", "letter": "bravo"}},
+    {"vocabulary": "code", "input": "chuck line", "expect": {"action": "chuck", "scope": "line", "mark": "this"}},
+    {"vocabulary": "code", "input": "take funk that", "expect": {"action": "take", "scope": "funk", "mark": "that"}},
+    {"vocabulary": "code", "input": "change this", "expect": {"action": "change", "mark": "this"}},
+    {"vocabulary": "awake", "input": "chuck line", "expect": null},
+    {"vocabulary": "awake", "input": "this", "expect": null},
+    {"vocabulary": "awake", "input": "chuck this apple", "expect": null},
+    {"vocabulary": "awake", "input": "chuck blue this", "expect": null},
+    {"vocabulary": "awake", "input": "chuck this that", "expect": null},
+    {"vocabulary": "code", "input": "chuck this line", "expect": null},
+    {"vocabulary": "asleep", "input": "chuck this", "expect": null}
   ]
 }

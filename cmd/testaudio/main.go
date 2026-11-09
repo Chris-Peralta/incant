@@ -33,7 +33,7 @@ func ext(parts ...string) string {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|render|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|render|spliced|negatives|sessions|subset")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -62,6 +62,13 @@ func main() {
 		var script *testset.Script
 		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "run-script.json")); err == nil {
 			err = renderTTS(script, "run-tts")
+		}
+	case "marks-script":
+		err = writeMarksScript()
+	case "marks-tts":
+		var script *testset.Script
+		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "marks-script.json")); err == nil {
+			err = renderTTS(script, "marks-tts")
 		}
 	case "spliced":
 		err = buildSpliced()
