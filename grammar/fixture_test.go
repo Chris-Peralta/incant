@@ -22,7 +22,8 @@ func TestConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var conf struct {
-		Cases []struct {
+		RuntimeSlots map[string][]string `json:"runtime_slots"`
+		Cases        []struct {
 			Vocabulary string   `json:"vocabulary"`
 			Input      string   `json:"input"`
 			Expect     *Command `json:"expect"`
@@ -30,6 +31,9 @@ func TestConformance(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &conf); err != nil {
 		t.Fatal(err)
+	}
+	for name, words := range conf.RuntimeSlots {
+		f.Slots[name] = words
 	}
 	parsers := map[string]*Parser{}
 	for _, c := range conf.Cases {

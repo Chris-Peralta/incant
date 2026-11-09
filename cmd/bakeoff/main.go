@@ -39,6 +39,7 @@ var (
 	tag        = flag.String("tag", "", "suffix for the output file name")
 	match      = flag.String("match", "", "only clips whose path contains this")
 	leadIn     = flag.Float64("lead-in", 3, "seconds of silence fed before each clip, as if the stream had been running")
+	emacsCmds  = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
 )
 
 const chunk = recognizer.Rate / 20 // 50 ms, about what a microphone callback delivers
@@ -154,6 +155,13 @@ func run(cfg namedConfig) error {
 	g, err := grammar.Load(filepath.Join(*root, "grammar", "vocabulary.json"))
 	if err != nil {
 		return err
+	}
+	if *emacsCmds != "" {
+		names, err := testset.ReadLines(*emacsCmds)
+		if err != nil {
+			return err
+		}
+		g.Slots["emacs"] = names
 	}
 	jobs, err := buildJobs(g)
 	if err != nil {
@@ -279,7 +287,7 @@ func keepCondition(c testset.Clip) bool {
 
 func buildJobs(g *grammar.File) ([]job, error) {
 	switch *set {
-	case "commands-tts", "commands-spliced":
+	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts":
 		clips, err := manifest(*set)
 		if err != nil {
 			return nil, err

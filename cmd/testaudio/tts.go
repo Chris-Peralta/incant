@@ -133,12 +133,8 @@ type render struct {
 	speed float64
 }
 
-func renderTTS() error {
-	script, err := readScript()
-	if err != nil {
-		return err
-	}
-	out := ext("sets", "commands-tts")
+func renderTTS(script *testset.Script, set string) error {
+	out := ext("sets", set)
 	if err := os.MkdirAll(filepath.Join(out, "clips"), 0o755); err != nil {
 		return err
 	}
@@ -176,7 +172,7 @@ func renderTTS() error {
 				tts := newTTS(engine)
 				defer sherpa.DeleteOfflineTts(tts)
 				for _, i := range idx {
-					clips, err := renderOne(tts, jobs[i], aug, out)
+					clips, err := renderOne(tts, jobs[i], aug, out, set)
 					mu.Lock()
 					if err != nil && firstErr == nil {
 						firstErr = err
@@ -195,7 +191,7 @@ func renderTTS() error {
 	for _, c := range results {
 		all = append(all, c...)
 	}
-	log.Printf("commands-tts: %d clips", len(all))
+	log.Printf("%s: %d clips", set, len(all))
 	return testset.WriteManifest(filepath.Join(out, "manifest.jsonl"), all)
 }
 
@@ -207,7 +203,7 @@ func stride(idx []int, w, n int) []int {
 	return out
 }
 
-func renderOne(tts *sherpa.OfflineTts, j render, aug *augmentation, out string) ([]testset.Clip, error) {
+func renderOne(tts *sherpa.OfflineTts, j render, aug *augmentation, out, set string) ([]testset.Clip, error) {
 	audio := tts.Generate(j.cmd.Text, j.voice.sid, float32(j.speed))
 	if audio == nil || len(audio.Samples) == 0 {
 		return nil, fmt.Errorf("TTS produced nothing for %q with %s", j.cmd.Text, j.voice)
@@ -226,7 +222,7 @@ func renderOne(tts *sherpa.OfflineTts, j render, aug *augmentation, out string) 
 			return nil, err
 		}
 		clips = append(clips, testset.Clip{
-			Path: filepath.Join("clips", name), Set: "commands-tts", Kind: "command",
+			Path: filepath.Join("clips", name), Set: set, Kind: "command",
 			CommandID: j.cmd.ID, Text: j.cmd.Text, Vocabulary: j.cmd.Vocabulary,
 			Condition: cond, Speaker: j.voice.String(), Speed: j.speed, Source: source,
 			SpeechEnd: speechEnd, Duration: float64(len(samples)) / wav.Rate,

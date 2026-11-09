@@ -1,4 +1,5 @@
 {
+  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"]},
   "cases": [
     {"vocabulary": "awake", "input": "chuck blue apple", "expect": {"action": "chuck", "color": "blue", "letter": "apple"}},
     {"vocabulary": "awake", "input": "take bravo", "expect": {"action": "take", "color": "default", "letter": "bravo"}},
@@ -32,6 +33,18 @@
     {"vocabulary": "code", "input": "chuck blue funk apple", "expect": null},
     {"vocabulary": "code", "input": "chuck funk line apple", "expect": null},
     {"vocabulary": "code", "input": "chuck funk", "expect": null},
-    {"vocabulary": "awake", "input": "chuck funk apple", "expect": null}
+    {"vocabulary": "awake", "input": "chuck funk apple", "expect": null},
+    {"vocabulary": "awake", "input": "run save buffer", "expect": {"command": "run", "name": "save buffer"}},
+    {"vocabulary": "code", "input": "run kill whole line", "expect": {"command": "run", "name": "kill whole line"}},
+    {"vocabulary": "awake", "input": "Run  Go To Line", "expect": {"command": "run", "name": "go to line"}},
+    {"vocabulary": "awake", "input": "run kill whole", "expect": null},
+    {"vocabulary": "awake", "input": "run", "expect": null},
+    {"vocabulary": "awake", "input": "save buffer", "expect": null},
+    {"vocabulary": "awake", "input": "run save buffer now", "expect": null},
+    {"vocabulary": "asleep", "input": "run save buffer", "expect": null},
+    {"vocabulary": "awake", "input": "go ahead", "expect": {"command": "confirm"}},
+    {"vocabulary": "awake", "input": "go", "expect": null},
+    {"vocabulary": "code", "input": "cancel", "expect": {"command": "cancel"}},
+    {"vocabulary": "asleep", "input": "go ahead", "expect": null}
   ]
 }

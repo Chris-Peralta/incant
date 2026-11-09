@@ -14,12 +14,16 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+
+	"voxmacs/helper/internal/testset"
 )
 
 var (
-	root    = flag.String("root", "..", "repository root")
-	seed    = flag.Int64("seed", 20261107, "random seed")
-	workers = flag.Int("workers", 8, "parallel workers")
+	root       = flag.String("root", "..", "repository root")
+	seed       = flag.Int64("seed", 20261107, "random seed")
+	workers    = flag.Int("workers", 8, "parallel workers")
+	scriptFile = flag.String("script", "", "script for render")
+	setName    = flag.String("set", "", "set name for render, under testdata/external/sets")
 )
 
 func ext(parts ...string) string {
@@ -29,7 +33,7 @@ func ext(parts ...string) string {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|render|spliced|negatives|sessions|subset")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -42,7 +46,23 @@ func main() {
 	case "script":
 		err = writeScript()
 	case "tts":
-		err = renderTTS()
+		var script *testset.Script
+		if script, err = readScript(); err == nil {
+			err = renderTTS(script, "commands-tts")
+		}
+	case "run-script":
+		err = writeRunScript()
+	case "render":
+		// Any script, for one-off measurements: -script FILE -set NAME.
+		var script *testset.Script
+		if script, err = testset.ReadScript(*scriptFile); err == nil {
+			err = renderTTS(script, *setName)
+		}
+	case "run-tts":
+		var script *testset.Script
+		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "run-script.json")); err == nil {
+			err = renderTTS(script, "run-tts")
+		}
 	case "spliced":
 		err = buildSpliced()
 	case "negatives":

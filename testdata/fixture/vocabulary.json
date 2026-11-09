@@ -47,7 +47,8 @@
       "plex",
       "yard",
       "zero"
-    ]
+    ],
+    "emacs": []
   },
   "letters": {
     "apple": "a",
@@ -79,7 +80,9 @@
   },
   "commands": {
     "undo": "scratch that",
-    "sleep": "sleep now"
+    "sleep": "sleep now",
+    "confirm": "go ahead",
+    "cancel": "cancel"
   },
   "wake": {
     "phrase": "voxmacs resume",
@@ -92,12 +95,18 @@
     "awake": [
       "<action> [<color>] <letter>",
       "scratch that",
-      "sleep now"
+      "sleep now",
+      "run <emacs>",
+      "go ahead",
+      "cancel"
     ],
     "code": [
       "<action> [<scope>] [<color>] <letter>",
       "scratch that",
-      "sleep now"
+      "sleep now",
+      "run <emacs>",
+      "go ahead",
+      "cancel"
     ],
     "asleep": [
       "<wake>"

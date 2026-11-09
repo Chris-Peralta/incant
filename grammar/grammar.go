@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// File mirrors grammar/vocabulary.json.
+// File mirrors grammar/vocabulary.json. An empty slot, such as "emacs", is
+// filled at runtime by the Emacs side.
 type File struct {
 	Slots    map[string][]string `json:"slots"`
 	Letters  map[string]string   `json:"letters"`
