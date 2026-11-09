@@ -10,7 +10,8 @@ import (
 )
 
 // File mirrors grammar/vocabulary.json. An empty slot, such as "emacs", is
-// filled at runtime by the Emacs side.
+// filled at runtime by the Emacs side. The slot <text> is reserved: it
+// ends a template and stands for any words, as in dictation.
 type File struct {
 	Slots    map[string][]string `json:"slots"`
 	Letters  map[string]string   `json:"letters"`
@@ -51,9 +52,15 @@ type Match struct {
 	Slots    map[string]string
 }
 
+// FreeSlot ends a template and matches one or more words of any kind.
+const FreeSlot = "text"
+
 // Matcher maps every phrase a set of templates can produce to its Match.
+// Prefixes are the phrases that a template ending in <text> produces
+// before the free words.
 type Matcher struct {
-	phrases map[string]Match
+	phrases  map[string]Match
+	prefixes map[string]Match
 }
 
 func Normalize(s string) string {
@@ -61,26 +68,55 @@ func Normalize(s string) string {
 }
 
 func NewMatcher(slots map[string][]string, templates []string) (*Matcher, error) {
-	m := &Matcher{phrases: map[string]Match{}}
+	m := &Matcher{phrases: map[string]Match{}, prefixes: map[string]Match{}}
 	for _, t := range templates {
 		node, err := parseTemplate(t)
 		if err != nil {
 			return nil, fmt.Errorf("template %q: %w", t, err)
 		}
+		into := m.phrases
+		if node.endsFree() {
+			node, into = node[:len(node)-1], m.prefixes
+		}
 		for _, e := range node.expand(slots) {
 			text := strings.Join(e.words, " ")
-			if prev, dup := m.phrases[text]; dup && prev.Template != t {
+			if prev, dup := into[text]; dup && prev.Template != t {
 				return nil, fmt.Errorf("phrase %q produced by %q and %q", text, prev.Template, t)
 			}
-			m.phrases[text] = Match{Text: text, Template: t, Slots: e.slots}
+			into[text] = Match{Text: text, Template: t, Slots: e.slots}
 		}
 	}
 	return m, nil
 }
 
+// Match finds the phrase TEXT is, or the longest prefix it starts with
+// followed by free words.
 func (m *Matcher) Match(text string) (Match, bool) {
-	r, ok := m.phrases[Normalize(text)]
-	return r, ok
+	text = Normalize(text)
+	if r, ok := m.phrases[text]; ok {
+		return r, true
+	}
+	words := strings.Fields(text)
+	for i := len(words) - 1; i > 0; i-- {
+		if p, ok := m.prefixes[strings.Join(words[:i], " ")]; ok {
+			slots := map[string]string{FreeSlot: strings.Join(words[i:], " ")}
+			for k, v := range p.Slots {
+				slots[k] = v
+			}
+			return Match{Text: text, Template: p.Template, Slots: slots}, true
+		}
+	}
+	return Match{}, false
+}
+
+// Prefixes returns, in sorted order, every phrase that free words may follow.
+func (m *Matcher) Prefixes() []string {
+	out := make([]string, 0, len(m.prefixes))
+	for p := range m.prefixes {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Phrases returns every phrase in sorted order.
@@ -123,6 +159,10 @@ type node struct {
 
 type seq []node
 
+func (s seq) endsFree() bool {
+	return len(s) > 0 && s[len(s)-1].slot == FreeSlot
+}
+
 func parseTemplate(t string) (seq, error) {
 	toks := tokenize(t)
 	s, rest, err := parseSeq(toks)
@@ -131,6 +171,9 @@ func parseTemplate(t string) (seq, error) {
 	}
 	if len(rest) > 0 {
 		return nil, fmt.Errorf("unexpected %q", rest[0])
+	}
+	if strings.Count(t, "<"+FreeSlot+">") > 0 && !s.endsFree() {
+		return nil, fmt.Errorf("<%s> must end the template", FreeSlot)
 	}
 	return s, nil
 }

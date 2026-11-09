@@ -39,6 +39,7 @@ type asr struct {
 	ring   *ring
 	dither *ditherer
 	vad    *vad
+	dict   *dictation // nil without a dictation model
 
 	streamStart int64 // absolute sample where the stream's audio begins
 	fed         int64 // samples fed to the stream
@@ -60,7 +61,13 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: map[string]*asrEngine{}, ring: newRing(4), dither: newDitherer(), vad: v}, nil
+	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: map[string]*asrEngine{}, ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
+	if cfg.DictationModel != "" {
+		if a.dict, err = newDictation(cfg.DictationModel, cfg.Threads); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
 
 func (a *asr) engine(v Vocabulary) (*asrEngine, error) {
@@ -102,7 +109,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	if a.phraseEnd > 0 && a.phraseEnd < from {
 		from = a.phraseEnd
 	}
-	replay := a.ring.since(from)
+	replay := a.ring.since(max(from, a.ring.total-replayLimit*Rate))
 	a.streamStart = a.ring.total - int64(len(replay))
 	a.fed, a.segStart, a.partial = 0, 0, ""
 	a.phraseEnd = 0
@@ -153,7 +160,12 @@ func (a *asr) feed(samples []float32) ([]Result, error) {
 		r := Result{Text: text, Final: true, Seq: a.seq, StartMs: ms(a.uttStart(res)), EndMs: ms(a.lastToken(res))}
 		if m, ok := a.cur.matcher.Match(text); ok {
 			r.Text = m.Text
-			a.phraseEnd = a.lastToken(res) + int64(a.cfg.SwitchMargin*Rate)
+			if words, ok := m.Slots[grammar.FreeSlot]; ok && a.dict != nil {
+				r.Text, r.Rejected = a.redictate(res, r.Text, words)
+			}
+			if !r.Rejected {
+				a.phraseEnd = a.lastToken(res) + int64(a.cfg.SwitchMargin*Rate)
+			}
 		} else {
 			r.Rejected = true
 		}
@@ -175,6 +187,79 @@ func (a *asr) reset() {
 	a.segStart = a.fed
 	a.partial = ""
 }
+
+// ringSeconds of audio are kept: enough for a long dictation. A vocabulary
+// switch replays at most replayLimit seconds of it.
+const (
+	ringSeconds = 30
+	replayLimit = 4
+)
+
+// redictate replaces the dictated words of phrase, the graph's guess, by
+// the dictation model's transcription of the whole utterance, less as many
+// leading words as the prefix has. The model is more accurate given the
+// whole utterance than a cut. It also checks the prefix: speech whose
+// transcript does not start with it, or something close, is not
+// dictation, and is rejected. Without that check any speech while awake
+// would be typed, since the graph only needs to fake one word.
+func (a *asr) redictate(res *sherpa.OnlineRecognizerResult, phrase, words string) (string, bool) {
+	prefix := strings.Fields(strings.TrimSuffix(phrase, " "+words))
+	from := a.uttStart(res) - int64(utteranceLead*Rate)
+	text := a.dict.transcribe(a.ring.since(from))
+	if m, ok := a.cur.matcher.Match(text); ok && m.Slots[grammar.FreeSlot] != "" {
+		return m.Text, false
+	}
+	heard := strings.Fields(text)
+	if n := len(prefix); len(heard) >= n {
+		// "camelfetch": the model ran the formatter into the next word.
+		if last, w := prefix[n-1], heard[n-1]; len(w) > len(last) && strings.HasPrefix(w, last) {
+			split := append(append([]string{}, heard[:n-1]...), last, w[len(last):])
+			heard = append(split, heard[n:]...)
+		}
+	}
+	if len(heard) <= len(prefix) {
+		return phrase, true
+	}
+	for i, w := range prefix {
+		if !soundsLike(heard[i], w) {
+			return text, true
+		}
+	}
+	return strings.Join(append(prefix, heard[len(prefix):]...), " "), false
+}
+
+// soundsLike accepts a transcribed word within a third of its length in
+// letter edits of a prefix word, as "zay" for "say" or "titled" for
+// "title". Half its length let ordinary speech through as dictation (60
+// times in 105 minutes, against none).
+func soundsLike(heard, word string) bool {
+	return editDistance(heard, word) <= max(1, len(word)/3)
+}
+
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur := make([]int, len(rb)+1)
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(rb)]
+}
+
+// utteranceLead is how far before the first token's timestamp dictation
+// audio starts, since a CTC token fires after its sound begins.
+const utteranceLead = 0.3
 
 // Token timestamps are seconds from the start of the current segment.
 func (a *asr) uttStart(res *sherpa.OnlineRecognizerResult) int64 {
@@ -199,6 +284,9 @@ func (a *asr) Close() error {
 		sherpa.DeleteOnlineRecognizer(e.rec)
 	}
 	a.vad.close()
+	if a.dict != nil {
+		a.dict.close()
+	}
 	return os.RemoveAll(a.dir)
 }
 
@@ -217,7 +305,7 @@ func onlineConfig(cfg Config) (sherpa.OnlineRecognizerConfig, error) {
 }
 
 func (a *asr) Restart() {
-	a.ring = newRing(4)
+	a.ring = newRing(ringSeconds)
 	a.phraseEnd = 0
 	a.vad.reset()
 }

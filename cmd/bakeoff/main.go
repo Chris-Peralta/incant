@@ -32,7 +32,7 @@ var (
 	configName  = flag.String("config", "", "config name")
 	set         = flag.String("set", "commands-tts", "test set: commands-tts, commands-spliced, negatives, switch-gap")
 	outDir      = flag.String("out", "", "results directory (default ROOT/testdata/external/bakeoff)")
-	workers     = flag.Int("workers", runtime.NumCPU(), "parallel recognizers")
+	workers     = flag.Int("workers", max(1, runtime.NumCPU()/2), "parallel recognizers; half the cores by default, since saturating every core has hung the author's machine")
 	limit       = flag.Int("limit", 0, "only the first N clips")
 	conditions  = flag.String("conditions", "", "comma-separated conditions to keep (default all)")
 	override    = flag.String("set-param", "", "JSON object merged into the config, e.g. {\"TrailingSilence\":0.4}")
@@ -63,6 +63,11 @@ func main() {
 		}
 		return
 	}
+	unlock, err := testset.LockHeavy(*root)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer unlock()
 	cfg, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)
@@ -293,7 +298,7 @@ func keepCondition(c testset.Clip) bool {
 
 func buildJobs(g *grammar.File) ([]job, error) {
 	switch *set {
-	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts":
+	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts", "dictate-tts", "fmt-tts", "letters2-tts", "letters3-tts", "alpha-syl2-tts":
 		clips, err := manifest(*set)
 		if err != nil {
 			return nil, err

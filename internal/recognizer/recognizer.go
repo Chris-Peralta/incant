@@ -84,10 +84,16 @@ type Config struct {
 	// Endpointing for the hotwords and ctc modes.
 	TrailingSilence float32 // seconds of silence that end an utterance after speech
 
-	HotwordsScore float32 // hotwords
-	KeywordsScore float32 // kws
-	Threshold     float32 // kws trigger threshold
-	GarbageCost   float32 // ctc: per-token cost of the non-command path
+	HotwordsScore    float32 // hotwords
+	KeywordsScore    float32 // kws
+	Threshold        float32 // kws trigger threshold
+	GarbageCost      float32 // ctc: per-token cost of the non-command path while asleep (default 4)
+	AwakeGarbageCost float32 // ctc: the same for vocabularies with slots (default 8)
+	FreeCost         float32 // ctc: per-token cost of dictated words (default 2)
+
+	// DictationModel is a Parakeet or Moonshine model directory. When set,
+	// dictated words are transcribed by it instead of the command graph.
+	DictationModel string
 
 	// Seconds after a phrase's last token where audio replay starts when
 	// the vocabulary switches.

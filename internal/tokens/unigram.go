@@ -21,6 +21,7 @@ const wordStart = "▁"
 
 type Vocab struct {
 	ids       map[string]int
+	pieces    []string // by id
 	scores    map[string]float64
 	maxLen    int
 	uppercase bool
@@ -34,6 +35,10 @@ func Load(tokensPath, spm string) (*Vocab, error) {
 		return nil, err
 	}
 	v := &Vocab{ids: ids, scores: map[string]float64{}}
+	v.pieces = make([]string, v.Size())
+	for p, id := range ids {
+		v.pieces[id] = p
+	}
 	if spm != "" {
 		pieces, err := readSentencepiece(spm)
 		if err != nil {
@@ -247,4 +252,9 @@ func (v *Vocab) Size() int {
 		n = max(n, id+1)
 	}
 	return n
+}
+
+// StartsWord reports whether the token with this id begins a new word.
+func (v *Vocab) StartsWord(id int) bool {
+	return strings.HasPrefix(v.pieces[id], wordStart) && !special(v.pieces[id])
 }
