@@ -13,6 +13,7 @@ import (
 
 const (
 	subsetCommands = 60
+	subsetTransfer = 15
 	subsetNegative = 90.0 // seconds
 )
 
@@ -20,36 +21,19 @@ const (
 // TTS clips that are clean or mixed with public-domain RIRS noise (never
 // ESC-50), and a few minutes of LibriSpeech (CC BY 4.0) as negatives.
 func buildSubset() error {
-	clips, err := testset.ReadManifest(ext("sets", "commands-tts", "manifest.jsonl"))
-	if err != nil {
-		return err
-	}
 	out := filepath.Join(*root, "testdata", "ci")
 	if err := os.MkdirAll(filepath.Join(out, "clips"), 0o755); err != nil {
 		return err
 	}
-	var picked []testset.Clip
-	seen := map[int]bool{}
-	for _, c := range clips {
-		if len(picked) >= subsetCommands || seen[c.CommandID] {
-			continue
-		}
-		if c.Condition != "clean" && !(c.Condition == "snr10" && strings.HasPrefix(c.Source, "RIRS_NOISES")) {
-			continue
-		}
-		seen[c.CommandID] = true
-		data, err := os.ReadFile(c.Path)
-		if err != nil {
-			return err
-		}
-		name := filepath.Base(c.Path)
-		if err := os.WriteFile(filepath.Join(out, "clips", name), data, 0o644); err != nil {
-			return err
-		}
-		c.Path = filepath.Join("clips", name)
-		c.Set = "ci"
-		picked = append(picked, c)
+	picked, err := pickClips("commands-tts", subsetCommands, "", out)
+	if err != nil {
+		return err
 	}
+	transfer, err := pickClips("transfer-tts", subsetTransfer, "transfer-", out)
+	if err != nil {
+		return err
+	}
+	picked = append(picked, transfer...)
 	negs, err := testset.ReadManifest(ext("sets", "negatives", "manifest.jsonl"))
 	if err != nil {
 		return err
@@ -70,9 +54,41 @@ func buildSubset() error {
 		picked = append(picked, testset.Clip{Path: name, Set: "ci", Kind: "negative", Source: n.Source, Duration: a.Duration()})
 		break
 	}
-	if len(picked) < subsetCommands+1 {
+	if len(picked) < subsetCommands+subsetTransfer+1 {
 		return fmt.Errorf("subset: only %d clips", len(picked))
 	}
 	log.Printf("ci subset: %d clips", len(picked))
 	return testset.WriteManifest(filepath.Join(out, "manifest.jsonl"), picked)
+}
+
+// pickClips copies the first clip of each of n commands of a set, clean
+// or with RIRS noise, naming the copies with prefix.
+func pickClips(set string, n int, prefix, out string) ([]testset.Clip, error) {
+	clips, err := testset.ReadManifest(ext("sets", set, "manifest.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	var picked []testset.Clip
+	seen := map[int]bool{}
+	for _, c := range clips {
+		if len(picked) >= n || seen[c.CommandID] {
+			continue
+		}
+		if c.Condition != "clean" && !(c.Condition == "snr10" && strings.HasPrefix(c.Source, "RIRS_NOISES")) {
+			continue
+		}
+		seen[c.CommandID] = true
+		data, err := os.ReadFile(c.Path)
+		if err != nil {
+			return nil, err
+		}
+		name := prefix + filepath.Base(c.Path)
+		if err := os.WriteFile(filepath.Join(out, "clips", name), data, 0o644); err != nil {
+			return nil, err
+		}
+		c.Path = filepath.Join("clips", name)
+		c.Set = "ci"
+		picked = append(picked, c)
+	}
+	return picked, nil
 }

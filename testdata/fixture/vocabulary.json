@@ -4,10 +4,31 @@
     "action": [
       "take",
       "chuck",
-      "bring",
       "pre",
       "post",
-      "change"
+      "change",
+      "clone",
+      "drink",
+      "pour"
+    ],
+    "transfer": [
+      "bring",
+      "move"
+    ],
+    "exchange": [
+      "swap"
+    ],
+    "position": [
+      "to",
+      "after",
+      "before"
+    ],
+    "modifier": [
+      "head",
+      "tail"
+    ],
+    "range": [
+      "past"
     ],
     "color": [
       "blue",
@@ -108,10 +129,36 @@
       "voxmacs resume"
     ]
   },
+  "rules": {
+    "awake": {
+      "target": [
+        "<primitive> [<range> <primitive>]",
+        "<range> <primitive>"
+      ],
+      "primitive": [
+        "[<modifier>] [<color>] <letter>",
+        "[<modifier>] <mark>",
+        "<modifier>"
+      ]
+    },
+    "code": {
+      "target": [
+        "<primitive> [<range> <primitive>]",
+        "<range> <primitive>"
+      ],
+      "primitive": [
+        "[<modifier>] [<scope>] [<color>] <letter>",
+        "[<modifier>] [<scope>] <mark>",
+        "[<modifier>] <scope>",
+        "<modifier>"
+      ]
+    }
+  },
   "templates": {
     "awake": [
-      "<action> [<color>] <letter>",
-      "<action> <mark>",
+      "<action> <target>",
+      "<transfer> <target> [<position> <target>]",
+      "<exchange> <target> with <target>",
       "scratch that",
       "sleep now",
       "run <emacs>",
@@ -120,9 +167,9 @@
       "<formatter> <text>"
     ],
     "code": [
-      "<action> [<scope>] [<color>] <letter>",
-      "<action> [<scope>] <mark>",
-      "<action> <scope>",
+      "<action> <target>",
+      "<transfer> <target> [<position> <target>]",
+      "<exchange> <target> with <target>",
       "scratch that",
       "sleep now",
       "run <emacs>",

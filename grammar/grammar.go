@@ -1,10 +1,12 @@
-// Package grammar expands vocabulary templates and matches utterances against them.
+// Package grammar matches utterances against vocabulary templates and
+// compiles the templates into a word graph for the recognizer.
 package grammar
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,7 +22,16 @@ type File struct {
 		Phrase     string   `json:"phrase"`
 		Candidates []string `json:"candidates"`
 	} `json:"wake"`
-	Templates map[string][]string `json:"templates"`
+	Rules     map[string]map[string][]string `json:"rules"`
+	Templates map[string][]string            `json:"templates"`
+}
+
+// Grammar is one vocabulary. A <name> in a template or rule refers to
+// the rule of that name if there is one, and to the slot otherwise.
+type Grammar struct {
+	Slots     map[string][]string `json:"slots"`
+	Rules     map[string][]string `json:"rules,omitempty"`
+	Templates []string            `json:"templates"`
 }
 
 func Load(path string) (*File, error) {
@@ -35,96 +46,211 @@ func Load(path string) (*File, error) {
 	return &f, nil
 }
 
-// Vocabulary returns the slots and templates of a named vocabulary,
-// with <wake> replaced by the given wake phrase.
-func (f *File) Vocabulary(name, wake string) (map[string][]string, []string) {
+// Vocabulary returns a named vocabulary with <wake> replaced by the given
+// wake phrase.
+func (f *File) Vocabulary(name, wake string) Grammar {
 	var templates []string
 	for _, t := range f.Templates[name] {
 		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
 	}
-	return f.Slots, templates
+	return Grammar{Slots: f.Slots, Rules: f.Rules[name], Templates: templates}
 }
 
-// Match is one expanded phrase with the slot values it bound.
+// Binding is what one slot, rule or free text matched. A rule's
+// bindings are in Sub, in spoken order.
+type Binding struct {
+	Name  string
+	Value string
+	Sub   []Binding
+}
+
+// Match is a phrase with what it bound. Slots holds the first value of
+// each slot, at any depth.
 type Match struct {
 	Text     string
-	Template string
+	Bindings []Binding
 	Slots    map[string]string
 }
 
 // FreeSlot ends a template and matches one or more words of any kind.
 const FreeSlot = "text"
 
-// Matcher maps every phrase a set of templates can produce to its Match.
-// Prefixes are the phrases that a template ending in <text> produces
-// before the free words.
 type Matcher struct {
-	phrases  map[string]Match
-	prefixes map[string]Match
+	slots     map[string][][]string
+	rules     map[string][]seq
+	templates []seq
 }
 
 func Normalize(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
-func NewMatcher(slots map[string][]string, templates []string) (*Matcher, error) {
-	m := &Matcher{phrases: map[string]Match{}, prefixes: map[string]Match{}}
-	for _, t := range templates {
-		node, err := parseTemplate(t)
+func NewMatcher(g Grammar) (*Matcher, error) {
+	m := &Matcher{slots: map[string][][]string{}, rules: map[string][]seq{}}
+	for name, entries := range g.Slots {
+		for _, e := range entries {
+			m.slots[name] = append(m.slots[name], strings.Fields(strings.ToLower(e)))
+		}
+	}
+	for name, alts := range g.Rules {
+		for _, a := range alts {
+			s, err := parseTemplate(a)
+			if err != nil {
+				return nil, fmt.Errorf("rule %s %q: %w", name, a, err)
+			}
+			if s.endsFree() {
+				return nil, fmt.Errorf("rule %s %q: <%s> only ends a template", name, a, FreeSlot)
+			}
+			m.rules[name] = append(m.rules[name], s)
+		}
+	}
+	for _, t := range g.Templates {
+		s, err := parseTemplate(t)
 		if err != nil {
 			return nil, fmt.Errorf("template %q: %w", t, err)
 		}
-		into := m.phrases
-		if node.endsFree() {
-			node, into = node[:len(node)-1], m.prefixes
-		}
-		for _, e := range node.expand(slots) {
-			text := strings.Join(e.words, " ")
-			if prev, dup := into[text]; dup && prev.Template != t {
-				return nil, fmt.Errorf("phrase %q produced by %q and %q", text, prev.Template, t)
-			}
-			into[text] = Match{Text: text, Template: t, Slots: e.slots}
-		}
+		m.templates = append(m.templates, s)
+	}
+	if err := m.checkRules(); err != nil {
+		return nil, err
 	}
 	return m, nil
 }
 
-// Match finds the phrase TEXT is, or the longest prefix it starts with
-// followed by free words.
-func (m *Matcher) Match(text string) (Match, bool) {
-	text = Normalize(text)
-	if r, ok := m.phrases[text]; ok {
-		return r, true
-	}
-	words := strings.Fields(text)
-	for i := len(words) - 1; i > 0; i-- {
-		if p, ok := m.prefixes[strings.Join(words[:i], " ")]; ok {
-			slots := map[string]string{FreeSlot: strings.Join(words[i:], " ")}
-			for k, v := range p.Slots {
-				slots[k] = v
+func (m *Matcher) checkRules() error {
+	state := map[string]int{} // 1 visiting, 2 done
+	var visit func(s seq, path []string) error
+	visit = func(s seq, path []string) error {
+		for _, n := range s {
+			if n.isOpt {
+				if err := visit(n.optional, path); err != nil {
+					return err
+				}
+				continue
 			}
-			return Match{Text: text, Template: p.Template, Slots: slots}, true
+			alts, ok := m.rules[n.slot]
+			if !ok {
+				continue
+			}
+			switch state[n.slot] {
+			case 1:
+				return fmt.Errorf("rule %s refers to itself: %s", n.slot, strings.Join(append(path, n.slot), " > "))
+			case 2:
+				continue
+			}
+			state[n.slot] = 1
+			for _, a := range alts {
+				if err := visit(a, append(path, n.slot)); err != nil {
+					return err
+				}
+			}
+			state[n.slot] = 2
+		}
+		return nil
+	}
+	for _, t := range m.templates {
+		if err := visit(t, nil); err != nil {
+			return err
 		}
 	}
-	return Match{}, false
+	return nil
 }
 
-// Prefixes returns, in sorted order, every phrase that free words may follow.
-func (m *Matcher) Prefixes() []string {
-	out := make([]string, 0, len(m.prefixes))
-	for p := range m.prefixes {
-		out = append(out, p)
+// Match parses text as one command. A parse without free words wins over
+// one with them, and among those the one with the fewest free words.
+func (m *Matcher) Match(text string) (Match, bool) {
+	text = Normalize(text)
+	words := strings.Fields(text)
+	var best []Binding
+	bestFree := -1 // free words of best; -1 while nothing matched
+	for _, t := range m.templates {
+		m.seq(t, words, nil, func(rest []string, bs []Binding) {
+			if len(rest) > 0 {
+				return
+			}
+			free := 0
+			if n := len(bs); n > 0 && bs[n-1].Name == FreeSlot {
+				free = len(strings.Fields(bs[n-1].Value))
+			}
+			if bestFree < 0 || free < bestFree {
+				best, bestFree = bs, free
+			}
+		})
+		if bestFree == 0 {
+			break
+		}
 	}
-	sort.Strings(out)
-	return out
+	if bestFree < 0 {
+		return Match{}, false
+	}
+	slots := map[string]string{}
+	var flatten func([]Binding)
+	flatten = func(bs []Binding) {
+		for _, b := range bs {
+			if b.Sub != nil {
+				flatten(b.Sub)
+			} else if _, ok := slots[b.Name]; !ok {
+				slots[b.Name] = b.Value
+			}
+		}
+	}
+	flatten(best)
+	return Match{Text: text, Bindings: best, Slots: slots}, true
 }
 
-// Phrases returns every phrase in sorted order.
+// seq calls k with every way s can match a prefix of words.
+func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Binding)) {
+	if len(s) == 0 {
+		k(words, bs)
+		return
+	}
+	n, more := s[0], s[1:]
+	next := func(rest []string, bs []Binding) { m.seq(more, rest, bs, k) }
+	bind := func(b Binding) []Binding { return append(bs[:len(bs):len(bs)], b) }
+	switch {
+	case n.isOpt:
+		m.seq(n.optional, words, bs, next)
+		next(words, bs)
+	case n.slot == FreeSlot:
+		if len(words) > 0 {
+			k(nil, bind(Binding{Name: FreeSlot, Value: strings.Join(words, " ")}))
+		}
+	case n.slot != "":
+		if alts, ok := m.rules[n.slot]; ok {
+			for _, a := range alts {
+				m.seq(a, words, nil, func(rest []string, sub []Binding) {
+					next(rest, bind(Binding{Name: n.slot, Sub: append([]Binding{}, sub...)}))
+				})
+			}
+			return
+		}
+		for _, e := range m.slots[n.slot] {
+			if len(e) > 0 && len(words) >= len(e) && slices.Equal(words[:len(e)], e) {
+				next(words[len(e):], bind(Binding{Name: n.slot, Value: strings.Join(e, " ")}))
+			}
+		}
+	default:
+		if len(words) > 0 && words[0] == n.word {
+			next(words[1:], bs)
+		}
+	}
+}
+
+// Phrases returns every phrase without free words, in sorted order. It
+// grows with the product of the slot sizes; use it on small vocabularies.
 func (m *Matcher) Phrases() []string {
-	out := make([]string, 0, len(m.phrases))
-	for p := range m.phrases {
-		out = append(out, p)
+	var out []string
+	g := m.Graph()
+	var walk func(s int, words []string)
+	walk = func(s int, words []string) {
+		if g.Final[s] {
+			out = append(out, strings.Join(words, " "))
+		}
+		for w, t := range g.Next[s] {
+			walk(t, append(words[:len(words):len(words)], w))
+		}
 	}
+	walk(0, nil)
 	sort.Strings(out)
 	return out
 }
@@ -132,8 +258,8 @@ func (m *Matcher) Phrases() []string {
 // Words returns every distinct word the templates can produce.
 func (m *Matcher) Words() []string {
 	seen := map[string]bool{}
-	for p := range m.phrases {
-		for _, w := range strings.Fields(p) {
+	for _, next := range m.Graph().Next {
+		for w := range next {
 			seen[w] = true
 		}
 	}
@@ -143,11 +269,6 @@ func (m *Matcher) Words() []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-type expansion struct {
-	words []string
-	slots map[string]string
 }
 
 type node struct {
@@ -210,41 +331,4 @@ func parseSeq(toks []string) (seq, []string, error) {
 		}
 	}
 	return s, nil, nil
-}
-
-func (s seq) expand(slots map[string][]string) []expansion {
-	out := []expansion{{slots: map[string]string{}}}
-	for _, n := range s {
-		var alts []expansion
-		switch {
-		case n.isOpt:
-			alts = append([]expansion{{slots: map[string]string{}}}, seq(n.optional).expand(slots)...)
-		case n.slot != "":
-			for _, w := range slots[n.slot] {
-				alts = append(alts, expansion{words: []string{w}, slots: map[string]string{n.slot: w}})
-			}
-		default:
-			alts = []expansion{{words: []string{n.word}, slots: map[string]string{}}}
-		}
-		var next []expansion
-		for _, a := range out {
-			for _, b := range alts {
-				next = append(next, a.concat(b))
-			}
-		}
-		out = next
-	}
-	return out
-}
-
-func (a expansion) concat(b expansion) expansion {
-	words := append(append([]string{}, a.words...), b.words...)
-	slots := map[string]string{}
-	for k, v := range a.slots {
-		slots[k] = v
-	}
-	for k, v := range b.slots {
-		slots[k] = v
-	}
-	return expansion{words: words, slots: slots}
 }

@@ -24,13 +24,13 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 	if !v.literalOnly() {
 		// Awake, a false command is cheap and a dropped one is not; asleep,
 		// a false wake re-enables editing, so the wake graph keeps the
-		// stricter cost (VERIFICATION.md).
+		// stricter cost.
 		garbage = cfg.AwakeGarbageCost
 		if garbage == 0 {
 			garbage = 8
 		}
 	}
-	g, err := buildCtcGraph(m.Phrases(), m.Prefixes(), tv, garbage, cfg.FreeCost)
+	g, err := buildCtcGraph(m.Graph(), tv, garbage, cfg.FreeCost)
 	if err != nil {
 		return nil, err
 	}
@@ -46,15 +46,16 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 	return rec, nil
 }
 
-// buildCtcGraph compiles phrases into a CTC decoding graph. Input labels are
-// token id + 1, as kaldi-decoder's DecodableCtc numbers them, with 0 as
-// epsilon. Each phrase is a path through a token trie where every token
-// state repeats on its own label and may pass through a blank state before
-// the next token. A garbage state accepts any token at garbageCost per
-// frame, so speech that is not a command has somewhere to go. Prefixes,
-// such as "say", lead into dictation: any tokens at freeCost per token
-// frame, the first starting a word.
-func buildCtcGraph(phrases, prefixes []string, tv *tokens.Vocab, garbageCost, freeCost float32) (*fst, error) {
+// buildCtcGraph compiles a word graph into a CTC decoding graph. Input
+// labels are token id + 1, as kaldi-decoder's DecodableCtc numbers them,
+// with 0 as epsilon. The words leaving each word-graph state form a token
+// trie whose token states repeat on their own label and may pass through
+// a blank state before the next token. A word's last token state leads
+// into the trie of the state the word reaches. A garbage state accepts
+// any token at garbageCost per frame, so speech that is not a command has
+// somewhere to go. Free states, such as after "say", lead into dictation:
+// any tokens at freeCost per token frame, the first starting a word.
+func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost float32) (*fst, error) {
 	blankID := tv.ID("<blk>")
 	if blankID < 0 {
 		blankID = 0
@@ -69,49 +70,70 @@ func buildCtcGraph(phrases, prefixes []string, tv *tokens.Vocab, garbageCost, fr
 	type node struct {
 		token, state, blankState int32
 		children                 map[int32]*node
+		reaches                  int // word-graph state at the end of a word, or -1
 	}
-	insert := func(top *node, pieces []string) *node {
-		cur := top
-		for _, piece := range pieces {
-			label := int32(tv.ID(piece) + 1)
-			child, ok := cur.children[label]
-			if !ok {
-				q := f.addState()
-				b := f.addState()
-				f.addArc(q, fstArc{ilabel: label, next: q})
-				f.addArc(q, fstArc{ilabel: blank, next: b})
-				f.addArc(b, fstArc{ilabel: blank, next: b})
-				f.addArc(cur.blankState, fstArc{ilabel: label, next: q})
-				if cur.state != cur.blankState && cur.token != label {
-					f.addArc(cur.state, fstArc{ilabel: label, next: q})
-				}
-				child = &node{token: label, state: q, blankState: b, children: map[int32]*node{}}
-				cur.children[label] = child
+	newNode := func(token int32) *node {
+		q, b := f.addState(), f.addState()
+		f.addArc(q, fstArc{ilabel: token, next: q})
+		f.addArc(q, fstArc{ilabel: blank, next: b})
+		f.addArc(b, fstArc{ilabel: blank, next: b})
+		return &node{token: token, state: q, blankState: b, children: map[int32]*node{}, reaches: -1}
+	}
+	// link lets from continue with the token of to.
+	link := func(from, to *node) {
+		f.addArc(from.blankState, fstArc{ilabel: to.token, next: to.state})
+		if from.state != from.blankState && from.token != to.token {
+			f.addArc(from.state, fstArc{ilabel: to.token, next: to.state})
+		}
+	}
+	tries := make([]*node, len(words.Next))
+	var ends []*node
+	for s, next := range words.Next {
+		top := &node{token: -1, children: map[int32]*node{}, reaches: -1}
+		if s == 0 {
+			top.state, top.blankState = root, root
+		}
+		tries[s] = top
+		for w, to := range next {
+			pieces, err := tv.Encode(w)
+			if err != nil {
+				return nil, err
 			}
-			cur = child
+			cur := top
+			for _, piece := range pieces {
+				label := int32(tv.ID(piece) + 1)
+				child, ok := cur.children[label]
+				if !ok {
+					child = newNode(label)
+					cur.children[label] = child
+					if cur != top || s == 0 {
+						link(cur, child)
+					}
+				}
+				cur = child
+			}
+			cur.reaches = to
+			ends = append(ends, cur)
 		}
-		return cur
-	}
-	top := &node{token: -1, state: root, blankState: root, children: map[int32]*node{}}
-	var free []*node
-	for i, p := range append(append([]string{}, phrases...), prefixes...) {
-		pieces, err := tv.Encode(p)
-		if err != nil {
-			return nil, err
-		}
-		cur := insert(top, pieces)
-		if i >= len(phrases) {
-			free = append(free, cur)
-			continue
-		}
-		f.finals[cur.state] = 0
-		f.finals[cur.blankState] = 0
 	}
 
 	if freeCost == 0 {
 		// Free enough that "say" plus speech beats garbage, costly enough
 		// that "run save buffer" is not heard as "say ..." (VERIFICATION.md).
 		freeCost = 2
+	}
+	var free []*node
+	for _, e := range ends {
+		for _, first := range tries[e.reaches].children {
+			link(e, first)
+		}
+		if words.Final[e.reaches] {
+			f.finals[e.state] = 0
+			f.finals[e.blankState] = 0
+		}
+		if words.Free[e.reaches] {
+			free = append(free, e)
+		}
 	}
 	if len(free) > 0 {
 		w := f.addState()

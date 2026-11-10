@@ -32,7 +32,7 @@ var (
 	configName  = flag.String("config", "", "config name")
 	set         = flag.String("set", "commands-tts", "test set: commands-tts, commands-spliced, negatives, switch-gap")
 	outDir      = flag.String("out", "", "results directory (default ROOT/testdata/external/bakeoff)")
-	workers     = flag.Int("workers", max(1, runtime.NumCPU()/2), "parallel recognizers; half the cores by default, since saturating every core has hung the author's machine")
+	workers     = flag.Int("workers", testset.HeavyThreads(), "parallel recognizers, one thread each")
 	limit       = flag.Int("limit", 0, "only the first N clips")
 	conditions  = flag.String("conditions", "", "comma-separated conditions to keep (default all)")
 	override    = flag.String("set-param", "", "JSON object merged into the config, e.g. {\"TrailingSilence\":0.4}")
@@ -143,11 +143,9 @@ func (v *vocabs) get(name string) recognizer.Vocabulary {
 	v.mu.Unlock()
 	wake, asleep := strings.CutPrefix(name, "asleep:")
 	if !asleep {
-		slots, templates := v.g.Vocabulary(name, v.g.Wake.Phrase)
-		return recognizer.Vocabulary{Seq: seq, Name: name, Slots: slots, Templates: templates}
+		return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: v.g.Vocabulary(name, v.g.Wake.Phrase)}
 	}
-	_, templates := v.g.Vocabulary("asleep", wake)
-	return recognizer.Vocabulary{Seq: seq, Name: name, Templates: templates}
+	return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: grammar.Grammar{Templates: v.g.Vocabulary("asleep", wake).Templates}}
 }
 
 type job struct {
@@ -298,7 +296,7 @@ func keepCondition(c testset.Clip) bool {
 
 func buildJobs(g *grammar.File) ([]job, error) {
 	switch *set {
-	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts", "dictate-tts", "fmt-tts", "letters2-tts", "letters3-tts", "alpha-syl2-tts":
+	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts", "dictate-tts", "fmt-tts", "letters2-tts", "letters3-tts", "alpha-syl2-tts", "transfer-tts":
 		clips, err := manifest(*set)
 		if err != nil {
 			return nil, err

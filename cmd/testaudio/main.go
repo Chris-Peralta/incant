@@ -6,6 +6,9 @@
 //	testaudio negatives  build the non-command audio
 //	testaudio sessions   build end-to-end session clips
 //	testaudio subset     copy the small CI subset into testdata/ci
+//
+// The *-script and *-tts pairs write and render the focused sets: run,
+// marks, dictate and transfer.
 package main
 
 import (
@@ -14,7 +17,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"voxmacs/helper/internal/testset"
 )
@@ -22,7 +24,7 @@ import (
 var (
 	root       = flag.String("root", "..", "repository root")
 	seed       = flag.Int64("seed", 20261107, "random seed")
-	workers    = flag.Int("workers", max(1, runtime.NumCPU()/4), "parallel workers, each using two threads: half the cores by default")
+	workers    = flag.Int("workers", testset.HeavyThreads()/2, "parallel workers, each using two threads")
 	scriptFile = flag.String("script", "", "script for render")
 	setName    = flag.String("set", "", "set name for render, under testdata/external/sets")
 )
@@ -34,7 +36,7 @@ func ext(parts ...string) string {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|render|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|render|spliced|negatives|sessions|subset")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -81,6 +83,13 @@ func main() {
 		var script *testset.Script
 		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "dictate-script.json")); err == nil {
 			err = renderTTS(script, "dictate-tts")
+		}
+	case "transfer-script":
+		err = writeTransferScript()
+	case "transfer-tts":
+		var script *testset.Script
+		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "transfer-script.json")); err == nil {
+			err = renderTTS(script, "transfer-tts")
 		}
 	case "spliced":
 		err = buildSpliced()

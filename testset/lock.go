@@ -4,8 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 )
+
+// HeavyThreads is the default thread budget of a bake-off or test-audio
+// run: a quarter of the logical CPUs. Half has still hung the author's
+// machine (VERIFICATION.md).
+func HeavyThreads() int { return max(2, runtime.NumCPU()/4) }
 
 // LockHeavy takes the lock that bake-offs and test-audio rendering share,
 // so they never run at once: sustained load on every core has hung the

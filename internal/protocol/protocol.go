@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"sync"
+
+	"voxmacs/helper/internal/grammar"
 )
 
 const Version = 1
@@ -31,10 +33,7 @@ type Out struct {
 func Int(v int64) *int64 { return &v }
 
 // Grammar is the vocabulary payload of set_vocabulary.
-type Grammar struct {
-	Slots     map[string][]string `json:"slots"`
-	Templates []string            `json:"templates"`
-}
+type Grammar = grammar.Grammar
 
 // In is any message from Emacs.
 type In struct {

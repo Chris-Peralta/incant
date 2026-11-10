@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -51,7 +53,7 @@ func TestConformance(t *testing.T) {
 			t.Errorf("%s %q: want rejection, got %+v", c.Vocabulary, c.Input, got)
 		case c.Expect != nil && !ok:
 			t.Errorf("%s %q: want %+v, got rejection", c.Vocabulary, c.Input, *c.Expect)
-		case c.Expect != nil && got != *c.Expect:
+		case c.Expect != nil && !reflect.DeepEqual(got, *c.Expect):
 			t.Errorf("%s %q: want %+v, got %+v", c.Vocabulary, c.Input, *c.Expect, got)
 		}
 	}
@@ -83,7 +85,7 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 }
 
 func TestOptionalAndNestedTemplates(t *testing.T) {
-	m, err := NewMatcher(map[string][]string{"x": {"a", "b"}}, []string{"go [<x> [now]] home"})
+	m, err := NewMatcher(Grammar{Slots: map[string][]string{"x": {"a", "b"}}, Templates: []string{"go [<x> [now]] home"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +97,89 @@ func TestOptionalAndNestedTemplates(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}
+
+func TestRulesBindInSpokenOrder(t *testing.T) {
+	m, err := NewMatcher(Grammar{
+		Slots:     map[string][]string{"letter": {"air", "bomb"}, "color": {"red"}},
+		Rules:     map[string][]string{"target": {"[<color>] <letter>"}},
+		Templates: []string{"swap <target> with <target>"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := m.Match("swap red air with bomb")
+	want := []Binding{
+		{Name: "target", Sub: []Binding{{Name: "color", Value: "red"}, {Name: "letter", Value: "air"}}},
+		{Name: "target", Sub: []Binding{{Name: "letter", Value: "bomb"}}},
+	}
+	if !ok || !reflect.DeepEqual(got.Bindings, want) {
+		t.Fatalf("got %+v, %v", got.Bindings, ok)
+	}
+	if _, ok := m.Match("swap red air with"); ok {
+		t.Error("accepted a missing second target")
+	}
+}
+
+func TestRecursiveRuleIsAnError(t *testing.T) {
+	_, err := NewMatcher(Grammar{
+		Rules:     map[string][]string{"a": {"x <b>"}, "b": {"y [<a>]"}},
+		Templates: []string{"<a>"},
+	})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+// The word graph the recognizer decodes with must accept what the
+// parser accepts, and nothing else.
+func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
+	f, err := Load(repoFile(t, "vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Slots["emacs"] = []string{"save buffer", "save some buffers"}
+	for _, vocab := range []string{"awake", "code"} {
+		m, err := NewMatcher(f.Vocabulary(vocab, f.Wake.Phrase))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := m.Graph()
+		accepts := func(text string) (final, free bool) {
+			s := 0
+			for _, w := range strings.Fields(text) {
+				if g.Free[s] {
+					return false, true
+				}
+				next, ok := g.Next[s][w]
+				if !ok {
+					return false, false
+				}
+				s = next
+			}
+			return g.Final[s], false
+		}
+		for _, text := range []string{
+			"chuck air", "bring red bomb after blue cap", "swap this with that", "move air before bomb",
+			"run save some buffers", "say hello world", "pour this",
+			"bring air", "bring air after", "swap air", "chuck air to bomb", "run save", "say",
+			"take air past red bomb", "chuck past bomb", "chuck tail", "take air past", "take past",
+		} {
+			parsed, ok := m.Match(text)
+			final, free := accepts(text)
+			_, dictated := parsed.Slots[FreeSlot]
+			if ok != (final || free) || (ok && dictated != free) {
+				t.Errorf("%s %q: parser %v, graph final %v free %v", vocab, text, ok, final, free)
+			}
+		}
+		if vocab == "code" {
+			for _, text := range []string{"bring funk air to line this", "swap line with funk", "clone statement"} {
+				if final, _ := accepts(text); !final {
+					t.Errorf("%s %q: graph rejects", vocab, text)
+				}
+			}
 		}
 	}
 }

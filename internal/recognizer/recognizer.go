@@ -14,10 +14,9 @@ import (
 const Rate = 16000
 
 type Vocabulary struct {
-	Seq       int64
-	Name      string
-	Slots     map[string][]string
-	Templates []string
+	Seq  int64
+	Name string
+	grammar.Grammar
 }
 
 // key identifies the content of a vocabulary, ignoring Seq and Name, so a
@@ -28,12 +27,12 @@ func (v Vocabulary) key() string {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	b, _ := json.Marshal([]any{names, v.Slots, v.Templates})
+	b, _ := json.Marshal([]any{names, v.Slots, v.Rules, v.Templates})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
 func (v Vocabulary) matcher() (*grammar.Matcher, error) {
-	return grammar.NewMatcher(v.Slots, v.Templates)
+	return grammar.NewMatcher(v.Grammar)
 }
 
 // literalOnly reports whether every template is fixed text, as in the
