@@ -86,7 +86,10 @@
       "yard",
       "zone"
     ],
-    "emacs": []
+    "emacs": [],
+    "every": [
+      "every"
+    ]
   },
   "letters": {
     "air": "a",
@@ -132,6 +135,9 @@
   "rules": {
     "awake": {
       "target": [
+        "<span> [and <span> [and <span> [and <span>]]]"
+      ],
+      "span": [
         "<primitive> [<range> <primitive>]",
         "<range> <primitive>"
       ],
@@ -143,6 +149,13 @@
     },
     "code": {
       "target": [
+        "<item> [and <item> [and <item> [and <item>]]]"
+      ],
+      "item": [
+        "<span>",
+        "<every> <scope> [<span>]"
+      ],
+      "span": [
         "<primitive> [<range> <primitive>]",
         "<range> <primitive>"
       ],
@@ -158,7 +171,7 @@
     "awake": [
       "<action> <target>",
       "<transfer> <target> [<position> <target>]",
-      "<exchange> <target> with <target>",
+      "<exchange> <span> with <span>",
       "scratch that",
       "sleep now",
       "run <emacs>",
@@ -169,7 +182,7 @@
     "code": [
       "<action> <target>",
       "<transfer> <target> [<position> <target>]",
-      "<exchange> <target> with <target>",
+      "<exchange> <span> with <span>",
       "scratch that",
       "sleep now",
       "run <emacs>",

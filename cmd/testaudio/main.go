@@ -8,7 +8,7 @@
 //	testaudio subset     copy the small CI subset into testdata/ci
 //
 // The *-script and *-tts pairs write and render the focused sets: run,
-// marks, dictate and transfer.
+// marks, dictate, transfer and lists.
 package main
 
 import (
@@ -36,7 +36,7 @@ func ext(parts ...string) string {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|render|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|lists-script|lists-tts|render|spliced|negatives|sessions|subset")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -90,6 +90,13 @@ func main() {
 		var script *testset.Script
 		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "transfer-script.json")); err == nil {
 			err = renderTTS(script, "transfer-tts")
+		}
+	case "lists-script":
+		err = writeListsScript()
+	case "lists-tts":
+		var script *testset.Script
+		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "lists-script.json")); err == nil {
+			err = renderTTS(script, "lists-tts")
 		}
 	case "spliced":
 		err = buildSpliced()

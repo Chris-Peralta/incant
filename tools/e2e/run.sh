@@ -30,7 +30,7 @@ fail=0
 for s in "$sessions"/*.json; do
   for input in $inputs; do
     out=$(VOXMACS_SESSION=$s VOXMACS_INPUT=$input VOXMACS_SINK=$sink VOXMACS_HELPER_ARGS="$helper_args" \
-          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -l tools/e2e/e2e.el 2>/tmp/voxmacs-e2e-$$.log)
+          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -l tools/e2e/e2e.el 2>/tmp/voxmacs-e2e-$$.log)
     status=$?
     echo "$out"
     if [ $status -ne 0 ]; then

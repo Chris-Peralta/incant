@@ -99,6 +99,23 @@
     {"vocabulary": "awake", "input": "take past", "expect": null},
     {"vocabulary": "awake", "input": "take air past bomb past cap", "expect": null},
     {"vocabulary": "awake", "input": "take red head air", "expect": null},
-    {"vocabulary": "code", "input": "take line head air", "expect": null}
+    {"vocabulary": "code", "input": "take line head air", "expect": null},
+    {"vocabulary": "awake", "input": "chuck air and bomb", "expect": {"action": "chuck", "items": [{"color": "default", "letter": "air"}, {"color": "default", "letter": "bomb"}]}},
+    {"vocabulary": "awake", "input": "take air and blue bomb and that and tail", "expect": {"action": "take", "items": [{"color": "default", "letter": "air"}, {"color": "blue", "letter": "bomb"}, {"mark": "that"}, {"modifier": "tail", "mark": "this"}]}},
+    {"vocabulary": "awake", "input": "chuck air past bomb and cap", "expect": {"action": "chuck", "items": [{"color": "default", "letter": "air", "end": {"color": "default", "letter": "bomb"}}, {"color": "default", "letter": "cap"}]}},
+    {"vocabulary": "awake", "input": "bring air after bomb and cap", "expect": {"action": "bring", "color": "default", "letter": "air", "position": "after", "destination": {"items": [{"color": "default", "letter": "bomb"}, {"color": "default", "letter": "cap"}]}}},
+    {"vocabulary": "code", "input": "take every arg", "expect": {"action": "take", "every": "arg", "mark": "this"}},
+    {"vocabulary": "code", "input": "chuck every line funk air", "expect": {"action": "chuck", "every": "line", "scope": "funk", "color": "default", "letter": "air"}},
+    {"vocabulary": "code", "input": "pre every line air past bomb", "expect": {"action": "pre", "every": "line", "color": "default", "letter": "air", "end": {"color": "default", "letter": "bomb"}}},
+    {"vocabulary": "code", "input": "take every arg air and bomb", "expect": {"action": "take", "items": [{"every": "arg", "color": "default", "letter": "air"}, {"color": "default", "letter": "bomb"}]}},
+    {"vocabulary": "awake", "input": "chuck air and", "expect": null},
+    {"vocabulary": "awake", "input": "chuck and air", "expect": null},
+    {"vocabulary": "awake", "input": "chuck air and bomb and cap and drum and elm", "expect": null},
+    {"vocabulary": "awake", "input": "swap air and bomb with cap", "expect": null},
+    {"vocabulary": "awake", "input": "swap air with bomb and cap", "expect": null},
+    {"vocabulary": "awake", "input": "take every arg", "expect": null},
+    {"vocabulary": "code", "input": "take every", "expect": null},
+    {"vocabulary": "code", "input": "take every air", "expect": null},
+    {"vocabulary": "code", "input": "swap every arg with air", "expect": null}
   ]
 }

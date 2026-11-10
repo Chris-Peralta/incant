@@ -14,6 +14,7 @@ import (
 const (
 	subsetCommands = 60
 	subsetTransfer = 15
+	subsetLists    = 15
 	subsetNegative = 90.0 // seconds
 )
 
@@ -33,7 +34,11 @@ func buildSubset() error {
 	if err != nil {
 		return err
 	}
-	picked = append(picked, transfer...)
+	lists, err := pickClips("lists-tts", subsetLists, "lists-", out)
+	if err != nil {
+		return err
+	}
+	picked = append(append(picked, transfer...), lists...)
 	negs, err := testset.ReadManifest(ext("sets", "negatives", "manifest.jsonl"))
 	if err != nil {
 		return err
@@ -54,7 +59,7 @@ func buildSubset() error {
 		picked = append(picked, testset.Clip{Path: name, Set: "ci", Kind: "negative", Source: n.Source, Duration: a.Duration()})
 		break
 	}
-	if len(picked) < subsetCommands+subsetTransfer+1 {
+	if len(picked) < subsetCommands+subsetTransfer+subsetLists+1 {
 		return fmt.Errorf("subset: only %d clips", len(picked))
 	}
 	log.Printf("ci subset: %d clips", len(picked))

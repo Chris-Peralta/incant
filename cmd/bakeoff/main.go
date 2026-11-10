@@ -296,7 +296,7 @@ func keepCondition(c testset.Clip) bool {
 
 func buildJobs(g *grammar.File) ([]job, error) {
 	switch *set {
-	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts", "dictate-tts", "fmt-tts", "letters2-tts", "letters3-tts", "alpha-syl2-tts", "transfer-tts":
+	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts", "dictate-tts", "fmt-tts", "letters2-tts", "letters3-tts", "alpha-syl2-tts", "transfer-tts", "lists-tts":
 		clips, err := manifest(*set)
 		if err != nil {
 			return nil, err
