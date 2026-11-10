@@ -304,8 +304,15 @@ func onlineConfig(cfg Config) (sherpa.OnlineRecognizerConfig, error) {
 	}, nil
 }
 
+// Idle reports that no utterance is pending and the VAD has heard at
+// least the endpoint's trailing silence.
+func (a *asr) Idle() bool {
+	return a.partial == "" && a.vad.silentFor() >= int64(a.cfg.TrailingSilence*Rate)
+}
+
 func (a *asr) Restart() {
 	a.ring = newRing(ringSeconds)
+	a.dither = newDitherer()
 	a.phraseEnd = 0
 	a.vad.reset()
 }

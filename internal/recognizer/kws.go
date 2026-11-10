@@ -161,5 +161,6 @@ func (k *kws) Close() error {
 
 func (k *kws) Restart() {
 	k.ring = newRing(4)
+	k.dither = newDitherer()
 	k.phraseEnd = 0
 }

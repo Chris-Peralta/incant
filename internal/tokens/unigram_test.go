@@ -48,7 +48,7 @@ func readLines(t *testing.T, path string) []string {
 }
 
 // Models without a sentencepiece file fall back to id-based scores. Check
-// the fallback against exact scores on every vocabulary word.
+// the fallbpack against exact scores on every vocabulary word.
 func TestEstimatedScoresAgreeOnVocabulary(t *testing.T) {
 	words := strings.Fields("take chuck bring blue green red pink yellow air bat cap drum each fine gust harp sit jury crunch look made near odd pit quench ram sun trap urge vest whale plex yank zip nope drowse hey voxmacs resume ocean iron north wolf zero victor echo scratch that sleep now")
 	for _, m := range []struct{ tokens, spm string }{

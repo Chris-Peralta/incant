@@ -66,9 +66,16 @@ type Recognizer interface {
 }
 
 // Restarter is implemented by recognizers that can forget buffered audio,
-// so one instance can be reused across independent test clips.
+// so one instance can be reused across independent test clips. A clip's
+// results then do not depend on which clips the instance ran before.
 type Restarter interface {
 	Restart()
+}
+
+// Idler is implemented by recognizers that can tell when more silence
+// cannot produce a result.
+type Idler interface {
+	Idle() bool
 }
 
 // Config selects a mode and model. Zero values pick defaults.

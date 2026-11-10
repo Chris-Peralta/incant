@@ -4,7 +4,7 @@
     "action": [
       "take",
       "chuck",
-      "pre",
+      "front",
       "post",
       "change",
       "clone",
@@ -126,10 +126,11 @@
     "cancel": "cancel"
   },
   "wake": {
-    "phrase": "voxmacs resume",
+    "phrase": "wake up",
     "candidates": [
       "hey voxmacs",
-      "voxmacs resume"
+      "voxmacs resume",
+      "wake up"
     ]
   },
   "rules": {

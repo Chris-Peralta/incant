@@ -38,10 +38,14 @@ var (
 	override    = flag.String("set-param", "", "JSON object merged into the config, e.g. {\"TrailingSilence\":0.4}")
 	tag         = flag.String("tag", "", "suffix for the output file name")
 	match       = flag.String("match", "", "only clips whose path contains this")
-	leadIn      = flag.Float64("lead-in", 3, "seconds of silence fed before each clip, as if the stream had been running")
+	leadIn      = flag.Float64("lead-in", 1, "seconds of silence fed before each clip, as if the stream had been running")
 	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default ROOT/grammar/vocabulary.json)")
 	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives: awake or code; clips marked code always use code")
 	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
+	awakeNeg    = flag.Bool("awake", true, "negatives: also run the awake vocabulary (false to measure only false wakes)")
+	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
+	earlyStop   = flag.Bool("early-stop", true, "stop feeding a clip's trailing silence once the recognizer is idle")
+	sample      = flag.Float64("sample", 1, "keep this fraction of each source's clips, the same ones every run")
 )
 
 const chunk = recognizer.Rate / 20 // 50 ms, about what a microphone callback delivers
@@ -62,6 +66,9 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	if *sample <= 0 || *sample > 1 {
+		log.Fatalf("-sample must be in (0, 1], not %g", *sample)
 	}
 	unlock, err := testset.LockHeavy(*root)
 	if err != nil {
@@ -211,6 +218,7 @@ func run(cfg namedConfig) error {
 	start := time.Now()
 	cpu0 := cpuTime()
 	done := 0
+	var audio float64
 	for w := 0; w < *workers; w++ {
 		wg.Add(1)
 		go func() {
@@ -234,6 +242,7 @@ func run(cfg namedConfig) error {
 				}
 				if err == nil {
 					enc.Encode(r)
+					audio += r.AudioS
 				}
 				done++
 				if done%500 == 0 {
@@ -251,13 +260,10 @@ func run(cfg namedConfig) error {
 	if firstErr != nil {
 		return firstErr
 	}
-	var audio float64
-	for _, j := range jobs {
-		audio += j.clip.Duration + *leadIn + 2 // what was actually fed
-	}
 	cpu := cpuTime() - cpu0
 	meta := map[string]any{
 		"config": cfg, "set": *set, "tag": *tag, "clips": len(jobs), "audio_s": audio,
+		"sample": *sample, "asleep": *asleepWake, "awake": *awakeNeg, "early_stop": *earlyStop,
 		"wall_s": time.Since(start).Seconds(), "cpu_s": cpu, "cpu_per_audio": cpu / audio,
 		"date": time.Now().Format(time.RFC3339),
 	}
@@ -296,35 +302,27 @@ func keepCondition(c testset.Clip) bool {
 
 func buildJobs(g *grammar.File) ([]job, error) {
 	switch *set {
-	case "commands-tts", "commands-spliced", "run-tts", "confirm-tts", "marks-tts", "letters-tts", "alpha-cur-tts", "alpha-syl1-tts", "dictate-tts", "fmt-tts", "letters2-tts", "letters3-tts", "alpha-syl2-tts", "transfer-tts", "lists-tts":
-		clips, err := manifest(*set)
-		if err != nil {
-			return nil, err
-		}
-		var jobs []job
-		for _, c := range clips {
-			if !keepCondition(c) {
-				continue
-			}
-			vocab := *awakeVocab
-			switch c.Vocabulary {
-			case "asleep":
-				vocab = "asleep:" + c.Text
-			case "code":
-				vocab = "code"
-			}
-			jobs = append(jobs, job{clip: c, vocab: vocab})
-		}
-		return jobs, nil
 	case "negatives":
 		clips, err := manifest("negatives")
 		if err != nil {
 			return nil, err
 		}
+		var wakes []string
+		switch *asleepWake {
+		case "phrase":
+			wakes = []string{g.Wake.Phrase}
+		case "candidates":
+			wakes = g.Wake.Candidates
+		case "none":
+		default:
+			return nil, fmt.Errorf("-asleep must be phrase, candidates or none, not %q", *asleepWake)
+		}
 		var jobs []job
-		for _, c := range clips {
-			jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
-			for _, w := range g.Wake.Candidates {
+		for _, c := range sampleClips(clips, *sample) {
+			if *awakeNeg {
+				jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
+			}
+			for _, w := range wakes {
 				jobs = append(jobs, job{clip: c, vocab: "asleep:" + w})
 			}
 		}
@@ -340,19 +338,39 @@ func buildJobs(g *grammar.File) ([]job, error) {
 		}
 		var jobs []job
 		for _, c := range clips {
-			switch {
-			case c.Kind == "negative":
+			if c.Kind == "negative" {
 				jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
 				jobs = append(jobs, job{clip: c, vocab: "asleep:" + g.Wake.Phrase})
-			case c.Vocabulary == "asleep":
-				jobs = append(jobs, job{clip: c, vocab: "asleep:" + c.Text})
-			default:
-				jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
+				continue
 			}
+			jobs = append(jobs, job{clip: c, vocab: clipVocab(c)})
+		}
+		return jobs, nil
+	default: // a generated set, as testaudio renders it
+		clips, err := manifest(*set)
+		if err != nil {
+			return nil, err
+		}
+		var jobs []job
+		for _, c := range sampleClips(clips, *sample) {
+			if !keepCondition(c) {
+				continue
+			}
+			jobs = append(jobs, job{clip: c, vocab: clipVocab(c)})
 		}
 		return jobs, nil
 	}
-	return nil, fmt.Errorf("unknown set %q", *set)
+}
+
+// clipVocab is the vocabulary a command clip was written for.
+func clipVocab(c testset.Clip) string {
+	switch c.Vocabulary {
+	case "asleep":
+		return "asleep:" + c.Text
+	case "code":
+		return "code"
+	}
+	return *awakeVocab
 }
 
 func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {
@@ -375,8 +393,16 @@ func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {
 		return Record{}, err
 	}
 	rec0 := Record{Clip: j.clip, Vocabulary: j.vocab, Command: j.command, GapMs: j.gapMs}
+	clipEnd := len(samples) - 2*recognizer.Rate
+	idler, _ := rec.(recognizer.Idler)
 	switchPending := false
-	for off := 0; off < len(samples); off += chunk {
+	off := 0
+	for ; off < len(samples); off += chunk {
+		// Before a final the model may still hold the clip's last chunk.
+		// Switch-gap jobs need the tail: the command follows the wake phrase.
+		if off >= clipEnd && len(rec0.Emissions) > 0 && j.command == "" && *earlyStop && idler != nil && idler.Idle() {
+			break
+		}
 		if switchPending {
 			if err := rec.SetVocabulary(v.get(*awakeVocab)); err != nil {
 				return Record{}, err
@@ -404,7 +430,7 @@ func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {
 			}
 		}
 	}
-	rec0.AudioS = float64(len(samples)) / recognizer.Rate
+	rec0.AudioS = float64(min(off, len(samples))) / recognizer.Rate
 	rec0.CPUS = threadCPU() - cpu0
 	return rec0, nil
 }

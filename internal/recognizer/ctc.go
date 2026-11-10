@@ -119,7 +119,7 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 
 	if freeCost == 0 {
 		// Free enough that "say" plus speech beats garbage, costly enough
-		// that "run save buffer" is not heard as "say ..." (VERIFICATION.md).
+		// that "run save buffer" is not heard as "say ...".
 		freeCost = 2
 	}
 	var free []*node

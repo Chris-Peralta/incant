@@ -99,10 +99,11 @@ func percentile(xs []float64, p float64) float64 {
 // observing k events.
 func poissonUpper(k int) float64 {
 	cdf := func(lambda float64) float64 {
-		term, sum := math.Exp(-lambda), 0.0
+		// In log space: e^-lambda underflows past about 745.
+		sum := 0.0
 		for i := 0; i <= k; i++ {
-			sum += term
-			term *= lambda / float64(i+1)
+			lg, _ := math.Lgamma(float64(i + 1))
+			sum += math.Exp(-lambda + float64(i)*math.Log(lambda) - lg)
 		}
 		return sum
 	}
@@ -146,6 +147,7 @@ type Summary struct {
 	Negatives map[string]FalseAccepts      `json:"negatives"` // vocabulary -> rates
 	SwitchGap map[string]Metric            `json:"switch_gap"`
 	CPU       map[string]float64           `json:"cpu_per_audio"`
+	Sample    map[string]float64           `json:"sample,omitempty"` // set -> fraction kept, when below 1
 	Words     map[string]float64           `json:"word_error_rates"` // expected word -> share of its clips wrong
 }
 
@@ -173,7 +175,7 @@ func metric(s *commandStats) Metric {
 
 func summarize(dir string) (Summary, error) {
 	sum := Summary{Config: filepath.Base(dir), Commands: map[string]map[string]Metric{}, Wake: map[string]map[string]Metric{},
-		Negatives: map[string]FalseAccepts{}, SwitchGap: map[string]Metric{}, CPU: map[string]float64{}, Words: map[string]float64{}}
+		Negatives: map[string]FalseAccepts{}, SwitchGap: map[string]Metric{}, CPU: map[string]float64{}, Sample: map[string]float64{}, Words: map[string]float64{}}
 	wordBad, wordAll := map[string]int{}, map[string]int{}
 	for _, set := range []string{"commands-tts", "commands-spliced", "negatives", "switch-gap"} {
 		name := set
@@ -189,10 +191,14 @@ func summarize(dir string) (Summary, error) {
 		}
 		if meta, err := os.ReadFile(filepath.Join(dir, name+".meta.json")); err == nil {
 			var m struct {
-				CPU float64 `json:"cpu_per_audio"`
+				CPU    float64  `json:"cpu_per_audio"`
+				Sample *float64 `json:"sample"`
 			}
 			json.Unmarshal(meta, &m)
 			sum.CPU[set] = m.CPU
+			if m.Sample != nil && *m.Sample < 1 {
+				sum.Sample[set] = *m.Sample
+			}
 		}
 		switch set {
 		case "negatives":
@@ -323,6 +329,11 @@ func report() error {
 }
 
 func printMarkdown(sums []Summary) {
+	for _, s := range sums {
+		for _, set := range sortedKeys(s.Sample) {
+			fmt.Printf("**%s %s is a %.0f%% sample: compare it only with runs of the same sample; its false-wake bounds are not gate-grade.**\n\n", s.Config, set, 100*s.Sample[set])
+		}
+	}
 	fmt.Println("### Commands (exact-match accuracy, WER, latency p50/p95 ms)")
 	fmt.Println()
 	fmt.Println("| config | set | condition | n | accuracy | WER | p50 | p95 |")
