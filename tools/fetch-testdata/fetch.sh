@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # Downloads and unpacks pinned models and datasets into testdata/external.
-# Usage: fetch.sh [group...]   groups: models dictation tts devclean datasets alignments (default: all)
+# Usage: fetch.sh [group...]   groups: models dictation tts devclean datasets alignments licenses (default: all)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 ext="$here/../../testdata/external"
-groups=("${@:-models dictation tts devclean datasets alignments}")
+groups=("${@:-models dictation tts devclean datasets alignments licenses}")
+# macOS has shasum, not sha256sum.
+if command -v sha256sum >/dev/null; then sha256() { sha256sum "$@"; }; else sha256() { shasum -a 256 "$@"; }; fi
 want() { [[ " ${groups[*]} " == *" $1 "* ]]; }
 
 fetch() {
   local dir=$1 file=$2 sum=$3 url=$4
   mkdir -p "$dir"
-  if [ ! -f "$dir/$file" ] || ! echo "$sum  $dir/$file" | sha256sum -c --quiet - 2>/dev/null; then
+  if [ ! -f "$dir/$file" ] || ! echo "$sum  $dir/$file" | sha256 -c --quiet - 2>/dev/null; then
     echo "fetching $file"
     curl -sSfL -o "$dir/$file.part" "$url"
-    echo "$sum  $dir/$file.part" | sha256sum -c --quiet -
+    echo "$sum  $dir/$file.part" | sha256 -c --quiet -
     mv "$dir/$file.part" "$dir/$file"
   fi
   local stamp="$dir/.$file.unpacked"

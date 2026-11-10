@@ -17,3 +17,10 @@ models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8.tar.bz2 15101
 models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms-int8.tar.bz2 69d12ec5aba91f2f01a60a00fb94fc9aeac832de4b79df2eac34593b2240ae40 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms-int8.tar.bz2
 dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2
 dictation sherpa-onnx-moonshine-base-en-int8.tar.bz2 21870cecaa2e44e4e2bf63e02d1072bed183ccd10284871353bd9d24dad14e5e https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2
+
+# License texts of the direct dependencies, bundled with releases.
+licenses malgo-LICENSE.txt 386cc42a45b1a239d3abbe6f1223626f8359780affc0cc43494e8acc65fd15a4 https://raw.githubusercontent.com/gen2brain/malgo/v0.11.27/LICENSE
+licenses sherpa-onnx-LICENSE.txt cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE
+licenses onnxruntime-LICENSE.txt 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE
+licenses silero-vad-LICENSE.txt 2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.3/LICENSE
+licenses cc-by-4.0-legalcode.txt 9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411 https://creativecommons.org/licenses/by/4.0/legalcode.txt
