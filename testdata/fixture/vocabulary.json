@@ -9,7 +9,8 @@
       "change",
       "clone",
       "drink",
-      "pour"
+      "pour",
+      "place"
     ],
     "transfer": [
       "bring",
@@ -25,10 +26,25 @@
     ],
     "modifier": [
       "head",
-      "tail"
+      "tail",
+      "inside",
+      "bounds",
+      "leading",
+      "trailing",
+      "just",
+      "visible",
+      "start of",
+      "end of",
+      "content",
+      "empty",
+      "its",
+      "trim"
     ],
     "range": [
-      "past"
+      "past",
+      "until",
+      "between",
+      "slice"
     ],
     "color": [
       "blue",
@@ -38,11 +54,87 @@
       "yellow"
     ],
     "scope": [
+      "full line",
       "line",
+      "short block",
       "block",
+      "code cell",
+      "char",
+      "sub sub section",
+      "sub section",
+      "sub paragraph",
+      "sub",
+      "token",
+      "sentence",
+      "file",
+      "link",
+      "left paint",
+      "right paint",
+      "short paint",
+      "paint",
+      "instance",
+      "string",
+      "pair",
+      "round",
+      "box",
+      "curly",
+      "diamond",
+      "quad",
+      "twin",
+      "skis",
+      "escaped round",
+      "escaped box",
+      "escaped quad",
+      "escaped twin",
+      "section",
+      "part",
+      "chapter",
+      "paragraph",
+      "environment",
+      "command",
+      "element",
+      "tags",
+      "start tag",
+      "end tag"
+    ],
+    "codescope": [
+      "funk name",
+      "class name",
+      "params",
       "funk",
       "arg",
-      "statement"
+      "statement",
+      "class",
+      "call",
+      "comment",
+      "lambda",
+      "list",
+      "map",
+      "item",
+      "key",
+      "value",
+      "name",
+      "type",
+      "condition",
+      "identifier",
+      "invoke",
+      "branch",
+      "if state",
+      "regex",
+      "unit",
+      "selector",
+      "attribute"
+    ],
+    "ordinal": [
+      "first",
+      "second",
+      "third",
+      "fourth",
+      "fifth"
+    ],
+    "relative": [
+      "next",
+      "previous"
     ],
     "mark": [
       "this",
@@ -89,6 +181,32 @@
     "emacs": [],
     "every": [
       "every"
+    ],
+    "grand": [
+      "grand"
+    ],
+    "last": [
+      "last"
+    ],
+    "language": [
+      "python",
+      "java script",
+      "type script",
+      "rust",
+      "go lang",
+      "c plus plus",
+      "c sharp",
+      "java",
+      "ruby",
+      "lua",
+      "bash",
+      "c s s",
+      "c lang",
+      "h t m l",
+      "json",
+      "yaml",
+      "markdown",
+      "emacs lisp"
     ]
   },
   "letters": {
@@ -119,11 +237,39 @@
     "yard": "y",
     "zone": "z"
   },
+  "ordinals": {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5
+  },
+  "languages": {
+    "python": "python",
+    "java script": "js",
+    "type script": "typescript",
+    "rust": "rust",
+    "go lang": "go",
+    "c plus plus": "cpp",
+    "c sharp": "csharp",
+    "c lang": "c",
+    "java": "java",
+    "ruby": "ruby",
+    "lua": "lua",
+    "bash": "sh",
+    "c s s": "css",
+    "h t m l": "html",
+    "json": "json",
+    "yaml": "yaml",
+    "markdown": "markdown",
+    "emacs lisp": "elisp"
+  },
   "commands": {
     "undo": "scratch that",
     "sleep": "sleep now",
     "confirm": "go ahead",
-    "cancel": "cancel"
+    "cancel": "cancel",
+    "clear": "clear language mode"
   },
   "wake": {
     "phrase": "wake up",
@@ -143,28 +289,54 @@
         "<range> <primitive>"
       ],
       "primitive": [
-        "[<modifier>] [<color>] <letter>",
-        "[<modifier>] <mark>",
-        "<modifier>"
+        "[<chain>] [<color>] <letter>",
+        "[<chain>] <mark>",
+        "<chain>"
+      ],
+      "chain": [
+        "<mod> [<mod> [<mod>]]"
+      ],
+      "mod": [
+        "<modifier>",
+        "<kind>",
+        "<every> <kind>",
+        "<grand> <kind>",
+        "<ordinal> <kind>",
+        "[<ordinal>] <last> <kind>",
+        "[<ordinal>] <relative> <kind>"
+      ],
+      "kind": [
+        "<scope>"
       ]
     },
     "code": {
       "target": [
-        "<item> [and <item> [and <item> [and <item>]]]"
-      ],
-      "item": [
-        "<span>",
-        "<every> <scope> [<span>]"
+        "<span> [and <span> [and <span> [and <span>]]]"
       ],
       "span": [
         "<primitive> [<range> <primitive>]",
         "<range> <primitive>"
       ],
       "primitive": [
-        "[<modifier>] [<scope>] [<color>] <letter>",
-        "[<modifier>] [<scope>] <mark>",
-        "[<modifier>] <scope>",
-        "<modifier>"
+        "[<chain>] [<color>] <letter>",
+        "[<chain>] <mark>",
+        "<chain>"
+      ],
+      "chain": [
+        "<mod> [<mod> [<mod>]]"
+      ],
+      "mod": [
+        "<modifier>",
+        "<kind>",
+        "<every> <kind>",
+        "<grand> <kind>",
+        "<ordinal> <kind>",
+        "[<ordinal>] <last> <kind>",
+        "[<ordinal>] <relative> <kind>"
+      ],
+      "kind": [
+        "<scope>",
+        "<codescope>"
       ]
     }
   },
@@ -178,6 +350,8 @@
       "run <emacs>",
       "go ahead",
       "cancel",
+      "force <language>",
+      "clear language mode",
       "<formatter> <text>"
     ],
     "code": [
@@ -189,6 +363,8 @@
       "run <emacs>",
       "go ahead",
       "cancel",
+      "force <language>",
+      "clear language mode",
       "<formatter> <text>"
     ],
     "asleep": [

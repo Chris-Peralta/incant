@@ -65,8 +65,11 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := map[string]string{}
+	// A formatter only starts a command and a scope never does, so they
+	// may share a word ("sentence").
+	shared := func(a, b string) bool { return a == "formatter" && b == "scope" || a == "scope" && b == "formatter" }
 	claim := func(word, by string) {
-		if prev, ok := owner[word]; ok {
+		if prev, ok := owner[word]; ok && !shared(prev, by) {
 			t.Errorf("word %q used by both %s and %s", word, prev, by)
 		}
 		owner[word] = by
@@ -166,6 +169,15 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			"run save some buffers", "say hello world", "pour this",
 			"bring air", "bring air after", "swap air", "chuck air to bomb", "run save", "say",
 			"take air past red bomb", "chuck past bomb", "chuck tail", "take air past", "take past",
+			"take inside round air", "take second last token", "chuck next line", "post end of block",
+			"take air until bomb", "take pair box curly diamond", "take grand", "take first",
+			"take every line", "chuck third previous char that",
+			"take funk name funk name funk name air", "take funk name funk name funk name funk air",
+			"take funk funk funk", "take funk funk funk funk", "take class name params if state",
+			"take full line", "take full", "take if", "take air slice bomb", "bring air after its line",
+			"force c plus plus", "force c lang", "force c", "force", "clear language mode", "clear language", "place funk air",
+			"chuck tags air", "take start tag", "take start", "take sub sub section", "take sub paragraph", "take sub", "take trim left paint",
+			"take escaped round", "take escaped",
 		} {
 			parsed, ok := m.Match(text)
 			final, free := accepts(text)

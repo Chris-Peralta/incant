@@ -2,7 +2,9 @@ package grammar
 
 import (
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 )
 
 // Graph is a deterministic automaton over words that accepts exactly the
@@ -75,7 +77,7 @@ func (m *Matcher) Graph() *Graph {
 			n.final[n.build(m, t, start)] = true
 		}
 	}
-	return n.determinize(start).prune()
+	return n.determinize(start).prune().minimize()
 }
 
 func (n *nfa) closure(states []int) []int {
@@ -169,4 +171,66 @@ func (g *Graph) prune() *Graph {
 		}
 	}
 	return g
+}
+
+// minimize merges states that accept the same continuations (Moore's
+// partition refinement) and drops dead ones. Without it, modifier chains
+// with multi-word scopes ("funk name" beside "funk" and "name") keep a
+// state per way of having counted the words so far.
+func (g *Graph) minimize() *Graph {
+	alive := make([]bool, len(g.Next))
+	alive[0] = true
+	for s := range g.Next {
+		alive[s] = alive[s] || g.Final[s] || g.Free[s] || len(g.Next[s]) > 0
+	}
+	class := make([]int, len(g.Next))
+	for count := 0; ; {
+		ids := map[string]int{}
+		next := make([]int, len(g.Next))
+		for s := range g.Next {
+			words := slices.Sorted(maps.Keys(g.Next[s]))
+			var key strings.Builder
+			fmt.Fprint(&key, class[s], g.Final[s], g.Free[s], alive[s])
+			for _, w := range words {
+				fmt.Fprint(&key, " ", w, ":", class[g.Next[s][w]])
+			}
+			id, ok := ids[key.String()]
+			if !ok {
+				id = len(ids)
+				ids[key.String()] = id
+			}
+			next[s] = id
+		}
+		class = next
+		if len(ids) == count {
+			break
+		}
+		count = len(ids)
+	}
+	out := &Graph{}
+	newID := map[int]int{}
+	var queue []int
+	add := func(s int) int {
+		if id, ok := newID[class[s]]; ok {
+			return id
+		}
+		id := len(out.Next)
+		newID[class[s]] = id
+		out.Next = append(out.Next, map[string]int{})
+		out.Final = append(out.Final, g.Final[s])
+		out.Free = append(out.Free, g.Free[s])
+		queue = append(queue, s)
+		return id
+	}
+	add(0)
+	for i := 0; i < len(queue); i++ {
+		s := queue[i]
+		from := newID[class[s]]
+		for w, t := range g.Next[s] {
+			if alive[t] {
+				out.Next[from][w] = add(t)
+			}
+		}
+	}
+	return out
 }

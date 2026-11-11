@@ -8,7 +8,7 @@
 //	testaudio subset     copy the small CI subset into testdata/ci
 //
 // The *-script and *-tts pairs write and render the focused sets: run,
-// marks, dictate, transfer and lists.
+// marks, dictate, transfer, lists and scopes.
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"voxmacs/helper/internal/testset"
 )
@@ -36,7 +37,7 @@ func ext(parts ...string) string {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|lists-script|lists-tts|render|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|lists-script|lists-tts|scopes-script|scopes-tts|scopes2-script|scopes2-tts|scopes3-script|scopes3-tts|render|spliced|negatives|sessions|subset")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -97,6 +98,18 @@ func main() {
 		var script *testset.Script
 		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "lists-script.json")); err == nil {
 			err = renderTTS(script, "lists-tts")
+		}
+	case "scopes-script":
+		err = writeScopesScript("scopes-script", scopesWords, scopesPerWord)
+	case "scopes2-script":
+		err = writeScopesScript("scopes2-script", scopes2Words, scopes2PerWord)
+	case "scopes3-script":
+		err = writeScopesScript("scopes3-script", scopes3Words, scopes3PerWord)
+	case "scopes-tts", "scopes2-tts", "scopes3-tts":
+		name := strings.TrimSuffix(flag.Arg(0), "-tts")
+		var script *testset.Script
+		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", name+"-script.json")); err == nil {
+			err = renderTTS(script, flag.Arg(0))
 		}
 	case "spliced":
 		err = buildSpliced()

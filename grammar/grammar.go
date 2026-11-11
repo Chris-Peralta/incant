@@ -17,6 +17,7 @@ import (
 type File struct {
 	Slots    map[string][]string `json:"slots"`
 	Letters  map[string]string   `json:"letters"`
+	Ordinals map[string]int      `json:"ordinals"`
 	Commands map[string]string   `json:"commands"`
 	Wake     struct {
 		Phrase     string   `json:"phrase"`
