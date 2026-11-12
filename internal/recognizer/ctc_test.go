@@ -101,3 +101,31 @@ func TestCtcGraphAcceptsPhrasesFreely(t *testing.T) {
 		t.Errorf("dictation cost %v, want the free cost of a few tokens", c)
 	}
 }
+
+func TestCtcGraphTakesAnySpeechInDictationMode(t *testing.T) {
+	tv := ctcTokens(t)
+	m, err := grammar.NewMatcher(grammar.Grammar{Templates: []string{"command mode", "<text>"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := buildCtcGraph(m.Graph(), tv, 8, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := g.cost(frames(t, tv, "command mode")); c != 0 {
+		t.Errorf("command mode: cost %v, want 0", c)
+	}
+	prose := frames(t, tv, "the meeting moved to friday")
+	if c := g.cost(prose); c == 0 || math.IsInf(c, 1) {
+		t.Errorf("prose: cost %v, want the free cost", c)
+	}
+	nonBlank := 0
+	for _, l := range prose {
+		if l != int32(tv.ID("<blk>")+1) {
+			nonBlank++
+		}
+	}
+	if c := g.cost(prose); c >= 8*float64(nonBlank) {
+		t.Errorf("prose: cost %v, no cheaper than garbage", c)
+	}
+}

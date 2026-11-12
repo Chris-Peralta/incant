@@ -773,7 +773,36 @@
     "confirm": "go ahead",
     "cancel": "cancel",
     "clear": "clear language mode",
-    "drop": "cancel cancel"
+    "drop": "cancel cancel",
+    "erase": "scratch selection",
+    "reselect": "select that"
+  },
+  "modes": {
+    "command": "command mode",
+    "dictation": "dictation mode",
+    "mixed": "mixed mode"
+  },
+  "punctuation": {
+    "comma": ",",
+    "period": ".",
+    "full stop": ".",
+    "question mark": "?",
+    "exclamation mark": "!",
+    "exclamation point": "!",
+    "colon": ":",
+    "semicolon": ";",
+    "new line": "\n",
+    "new paragraph": "\n\n"
+  },
+  "mixes": {
+    "mixed": [
+      "awake",
+      "dictation"
+    ],
+    "mixed-code": [
+      "code",
+      "dictation"
+    ]
   },
   "wake": {
     "phrase": "wake up",
@@ -955,6 +984,53 @@
       "letters": [
         "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
       ]
+    },
+    "dictation": {
+      "small": [
+        "<zero>",
+        "<unit>",
+        "<teen>",
+        "<tens> [<unit>]"
+      ],
+      "unmodified": [
+        "<letter>",
+        "<zero>",
+        "<unit>",
+        "<symbol>",
+        "<arrow>",
+        "<specialkey>",
+        "<fkey>"
+      ],
+      "mods": [
+        "<modkey> [<modkey> [<modkey>]]"
+      ],
+      "key": [
+        "[<mods>] <unmodified>"
+      ],
+      "keys": [
+        "<key> [<key> [<key>]]"
+      ],
+      "letters": [
+        "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
+      ],
+      "vertical": [
+        "up",
+        "down"
+      ],
+      "horizontal": [
+        "left",
+        "right"
+      ],
+      "lineunit": [
+        "line",
+        "lines"
+      ],
+      "textunit": [
+        "word",
+        "words",
+        "character",
+        "characters"
+      ]
     }
   },
   "templates": {
@@ -992,6 +1068,8 @@
       "macro stop",
       "macro play [<macro>]",
       "macro save as <text>",
+      "dictation mode",
+      "mixed mode",
       "<formatter> <text>"
     ],
     "code": [
@@ -1028,10 +1106,46 @@
       "macro stop",
       "macro play [<macro>]",
       "macro save as <text>",
+      "dictation mode",
+      "mixed mode",
       "<formatter> <text>"
     ],
     "asleep": [
       "<wake>"
+    ],
+    "dictation": [
+      "command mode",
+      "dictation mode",
+      "mixed mode",
+      "sleep now",
+      "scratch that",
+      "press <keys>",
+      "press <mods>",
+      "capital",
+      "no cap",
+      "no space",
+      "capital that",
+      "no cap that",
+      "no space that",
+      "go <vertical> <small> <lineunit>",
+      "go <horizontal> <small> <textunit>",
+      "go line start",
+      "go line end",
+      "select <horizontal> <small> <textunit>",
+      "clear <horizontal> <small> <textunit>",
+      "scratch selection",
+      "select that",
+      "spell that [<formatter>] <letters>",
+      "format selection <formatter>",
+      "recent list",
+      "recent repeat <small>",
+      "recent copy <small>",
+      "copy to vocabulary",
+      "copy to vocabulary as <text>",
+      "copy to replacements as <text>",
+      "formatted <formatter> <text>",
+      "escape <text>",
+      "<text>"
     ]
   }
 }

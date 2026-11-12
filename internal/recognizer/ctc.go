@@ -54,7 +54,8 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 // into the trie of the state the word reaches. A garbage state accepts
 // any token at garbageCost per frame, so speech that is not a command has
 // somewhere to go. Free states, such as after "say", lead into dictation:
-// any tokens at freeCost per token frame, the first starting a word.
+// any tokens at freeCost per token frame, the first starting a word. A
+// free start state, as in dictation mode, leads there from the root.
 func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost float32) (*fst, error) {
 	blankID := tv.ID("<blk>")
 	if blankID < 0 {
@@ -123,6 +124,9 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		freeCost = 2
 	}
 	var free []*node
+	if words.Free[0] {
+		free = append(free, tries[0])
+	}
 	for _, e := range ends {
 		for _, first := range tries[e.reaches].children {
 			link(e, first)
@@ -150,7 +154,7 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 			}
 			for _, n := range free {
 				f.addArc(n.blankState, fstArc{ilabel: label, weight: freeCost, next: w})
-				if n.token != label {
+				if n.state != n.blankState && n.token != label {
 					f.addArc(n.state, fstArc{ilabel: label, weight: freeCost, next: w})
 				}
 			}

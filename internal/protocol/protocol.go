@@ -19,6 +19,7 @@ type Out struct {
 	Recognizer   string   `json:"recognizer,omitempty"`
 	Mode         string   `json:"mode,omitempty"`
 	Version      string   `json:"version,omitempty"`
+	Dictation    bool     `json:"dictation,omitempty"` // hello: a dictation model is loaded
 	Text         string   `json:"text,omitempty"`
 	Seq          *int64   `json:"seq,omitempty"`
 	StartMs      *int64   `json:"start_ms,omitempty"`

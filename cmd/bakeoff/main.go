@@ -40,7 +40,7 @@ var (
 	match       = flag.String("match", "", "only clips whose path contains this")
 	leadIn      = flag.Float64("lead-in", 1, "seconds of silence fed before each clip, as if the stream had been running")
 	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default ROOT/grammar/vocabulary.json)")
-	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives: awake or code; clips marked code always use code")
+	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives, such as code or dictation; clips marked with another vocabulary use theirs")
 	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
 	awakeNeg    = flag.Bool("awake", true, "negatives: also run the awake vocabulary (false to measure only false wakes)")
 	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
@@ -367,10 +367,10 @@ func clipVocab(c testset.Clip) string {
 	switch c.Vocabulary {
 	case "asleep":
 		return "asleep:" + c.Text
-	case "code":
-		return "code"
+	case "", "awake":
+		return *awakeVocab
 	}
-	return *awakeVocab
+	return c.Vocabulary
 }
 
 func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {

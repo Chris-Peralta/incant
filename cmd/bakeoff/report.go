@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -159,9 +160,13 @@ type Metric struct {
 	P95      float64 `json:"latency_p95_ms"`
 }
 
+// FalseAccepts counts results on negatives. In a vocabulary that types
+// any speech (dictation and mixed modes), typed prose is Typed, and only
+// commands are Events.
 type FalseAccepts struct {
 	Hours    float64        `json:"hours"`
 	Events   int            `json:"events"`
+	Typed    int            `json:"typed,omitempty"`
 	Raw      int            `json:"raw_emissions"`
 	Rate     float64        `json:"per_hour"`
 	Upper95  float64        `json:"upper95_per_hour"`
@@ -171,6 +176,28 @@ type FalseAccepts struct {
 
 func metric(s *commandStats) Metric {
 	return Metric{N: s.N, Accuracy: s.acc(), WER: s.wer(), P50: percentile(s.Latencies, 0.5), P95: percentile(s.Latencies, 0.95)}
+}
+
+// proseCheck tells typed prose from commands in vocabularies with a bare
+// <text> template.
+type proseCheck struct {
+	file    *grammar.File
+	parsers map[string]*grammar.Parser
+}
+
+func (p *proseCheck) prose(vocab, text string) bool {
+	parser, ok := p.parsers[vocab]
+	if !ok {
+		if g := p.file.Vocabulary(vocab, p.file.Wake.Phrase); slices.Contains(g.Templates, "<"+grammar.FreeSlot+">") {
+			parser, _ = grammar.NewParser(p.file, vocab, p.file.Wake.Phrase)
+		}
+		p.parsers[vocab] = parser
+	}
+	if parser == nil {
+		return false
+	}
+	c, ok := parser.Parse(text)
+	return ok && c.Command == "prose"
 }
 
 func summarize(dir string) (Summary, error) {
@@ -202,6 +229,15 @@ func summarize(dir string) (Summary, error) {
 		}
 		switch set {
 		case "negatives":
+			vocabFile := *grammarFile
+			if vocabFile == "" {
+				vocabFile = filepath.Join(*root, "grammar", "vocabulary.json")
+			}
+			g, err := grammar.Load(vocabFile)
+			if err != nil {
+				return sum, err
+			}
+			check := &proseCheck{file: g, parsers: map[string]*grammar.Parser{}}
 			fa := map[string]*FalseAccepts{}
 			for _, r := range recs {
 				f := fa[r.Vocabulary]
@@ -215,7 +251,9 @@ func summarize(dir string) (Summary, error) {
 						continue
 					}
 					f.Raw++
-					if !e.Rejected {
+					if !e.Rejected && check.prose(r.Vocabulary, e.Text) {
+						f.Typed++
+					} else if !e.Rejected {
 						f.Events++
 						src := strings.SplitN(r.Clip.Source, "/", 2)[0]
 						f.BySource[src]++
@@ -353,12 +391,12 @@ func printMarkdown(sums []Summary) {
 	fmt.Println()
 	fmt.Println("### False accepts on negatives")
 	fmt.Println()
-	fmt.Println("| config | vocabulary | hours | events | raw | per hour | 95% upper | by source |")
-	fmt.Println("|---|---|---|---|---|---|---|---|")
+	fmt.Println("| config | vocabulary | hours | events | typed | raw | per hour | 95% upper | by source |")
+	fmt.Println("|---|---|---|---|---|---|---|---|---|")
 	for _, s := range sums {
 		for _, v := range sortedKeys(s.Negatives) {
 			f := s.Negatives[v]
-			fmt.Printf("| %s | %s | %.1f | %d | %d | %.2f | %.2f | %v |\n", s.Config, v, f.Hours, f.Events, f.Raw, f.Rate, f.Upper95, f.BySource)
+			fmt.Printf("| %s | %s | %.1f | %d | %d | %d | %.2f | %.2f | %v |\n", s.Config, v, f.Hours, f.Events, f.Typed, f.Raw, f.Rate, f.Upper95, f.BySource)
 		}
 	}
 	fmt.Println()

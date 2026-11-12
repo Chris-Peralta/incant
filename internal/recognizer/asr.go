@@ -201,16 +201,18 @@ const (
 // whole utterance than a cut. It also checks the prefix: speech whose
 // transcript does not start with it, or something close, is not
 // dictation, and is rejected. Without that check any speech while awake
-// would be typed, since the graph only needs to fake one word.
+// would be typed, since the graph only needs to fake one word. In
+// dictation mode, where the whole utterance may be prose, the model's
+// reading wins, even when it heard a command.
 func (a *asr) redictate(res *sherpa.OnlineRecognizerResult, phrase, words string) (string, bool) {
-	prefix := strings.Fields(strings.TrimSuffix(phrase, " "+words))
+	prefix := strings.Fields(strings.TrimSuffix(phrase, words))
 	from := a.uttStart(res) - int64(utteranceLead*Rate)
 	text := a.dict.transcribe(a.ring.since(from))
-	if m, ok := a.cur.matcher.Match(text); ok && m.Slots[grammar.FreeSlot] != "" {
+	if m, ok := a.cur.matcher.Match(text); ok && (m.Slots[grammar.FreeSlot] != "" || len(prefix) == 0) {
 		return m.Text, false
 	}
 	heard := strings.Fields(text)
-	if n := len(prefix); len(heard) >= n {
+	if n := len(prefix); n > 0 && len(heard) >= n {
 		// "camelfetch": the model ran the formatter into the next word.
 		if last, w := prefix[n-1], heard[n-1]; len(w) > len(last) && strings.HasPrefix(w, last) {
 			split := append(append([]string{}, heard[:n-1]...), last, w[len(last):])

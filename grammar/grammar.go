@@ -23,7 +23,11 @@ type File struct {
 	Plurals  map[string]string   `json:"plurals"`
 	Typed    map[string]string   `json:"typed"`
 	Commands map[string]string   `json:"commands"`
-	Wake     struct {
+	Modes    map[string]string   `json:"modes"`
+	// Mixes name vocabularies made of others: their templates in order,
+	// and their rules.
+	Mixes map[string][]string `json:"mixes"`
+	Wake  struct {
 		Phrase     string   `json:"phrase"`
 		Candidates []string `json:"candidates"`
 	} `json:"wake"`
@@ -55,15 +59,36 @@ func Load(path string) (*File, error) {
 // wake phrase. Commands may end with the drop phrase ("cancel cancel"),
 // which throws the utterance away.
 func (f *File) Vocabulary(name, wake string) Grammar {
+	parts := f.Mixes[name]
+	if parts == nil {
+		parts = []string{name}
+	}
+	var raw []string
+	var rules map[string][]string
+	for _, part := range parts {
+		for _, t := range f.Templates[part] {
+			if !slices.Contains(raw, t) {
+				raw = append(raw, t)
+			}
+		}
+		for r, alts := range f.Rules[part] {
+			if rules == nil {
+				rules = map[string][]string{}
+			}
+			if _, ok := rules[r]; !ok {
+				rules[r] = alts
+			}
+		}
+	}
 	var templates []string
 	drop := f.Commands["drop"]
-	for _, t := range f.Templates[name] {
+	for _, t := range raw {
 		if drop != "" && t != drop && !strings.Contains(t, "<wake>") && !strings.Contains(t, "<"+FreeSlot+">") {
 			t += " [" + drop + "]"
 		}
 		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
 	}
-	return Grammar{Slots: f.Slots, Rules: f.Rules[name], Templates: templates}
+	return Grammar{Slots: f.Slots, Rules: rules, Templates: templates}
 }
 
 // Binding is what one slot, rule or free text matched. A rule's

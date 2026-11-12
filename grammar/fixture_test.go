@@ -154,25 +154,24 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Slots["emacs"] = []string{"save buffer", "save some buffers"}
-	for _, vocab := range []string{"awake", "code"} {
+	for _, vocab := range []string{"awake", "code", "dictation", "mixed-code"} {
 		m, err := NewMatcher(f.Vocabulary(vocab, f.Wake.Phrase))
 		if err != nil {
 			t.Fatal(err)
 		}
 		g := m.Graph()
+		// free: some state before a word starts dictation.
 		accepts := func(text string) (final, free bool) {
 			s := 0
 			for _, w := range strings.Fields(text) {
-				if g.Free[s] {
-					return false, true
-				}
+				free = free || g.Free[s]
 				next, ok := g.Next[s][w]
 				if !ok {
-					return false, false
+					return false, free
 				}
 				s = next
 			}
-			return g.Final[s], false
+			return g.Final[s], free
 		}
 		for _, text := range []string{
 			"chuck air", "bring red bomb after blue cap", "swap this with that", "move air before bomb",
@@ -192,11 +191,14 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			"take row five past ten", "take up three until down two", "take long row one hundred five", "take row",
 			"number zero five", "three times", "repeat that four times", "twice", "times",
 			"take air cancel cancel", "cancel cancel", "take air cancel", "say hello cancel cancel",
+			"command mode", "dictation mode", "the cat sat", "capital", "capital that", "go up three lines", "go up",
+			"spell that air bomb", "spell that", "escape command mode", "formatted snake hello there",
+			"recent repeat two", "copy to vocabulary as kubernetes", "select left two words",
 		} {
 			parsed, ok := m.Match(text)
 			final, free := accepts(text)
 			_, dictated := parsed.Slots[FreeSlot]
-			if ok != (final || free) || (ok && dictated != free) {
+			if ok != (final || free) || (ok && !dictated && !final) || (ok && dictated && !free) {
 				t.Errorf("%s %q: parser %v, graph final %v free %v", vocab, text, ok, final, free)
 			}
 		}

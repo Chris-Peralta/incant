@@ -34,7 +34,10 @@ func (m *Mic) Start(ctx context.Context) (<-chan []float32, error) {
 	cfg.Capture.Channels = 1
 	cfg.SampleRate = Rate
 	cfg.PeriodSizeInMilliseconds = 20
-	ch := make(chan []float32, 64)
+	// Ten seconds of 20 ms chunks: the first switch to a large vocabulary
+	// (mixed mode) builds its graph for over a second, and speech then
+	// must wait, not be dropped.
+	ch := make(chan []float32, 500)
 	cb := malgo.DeviceCallbacks{
 		Data: func(_, in []byte, _ uint32) {
 			select {
