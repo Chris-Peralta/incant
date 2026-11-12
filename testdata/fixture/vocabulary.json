@@ -130,7 +130,22 @@
       "second",
       "third",
       "fourth",
-      "fifth"
+      "fifth",
+      "sixth",
+      "seventh",
+      "eighth",
+      "ninth",
+      "tenth",
+      "eleventh",
+      "twelfth",
+      "thirteenth",
+      "fourteenth",
+      "fifteenth",
+      "sixteenth",
+      "seventeenth",
+      "eighteenth",
+      "nineteenth",
+      "twentieth"
     ],
     "relative": [
       "next",
@@ -138,7 +153,29 @@
     ],
     "mark": [
       "this",
-      "that"
+      "that",
+      "source",
+      "nothing",
+      "clip",
+      "primary"
+    ],
+    "row": [
+      "row",
+      "up",
+      "down"
+    ],
+    "longrow": [
+      "long row"
+    ],
+    "side": [
+      "inside",
+      "outside"
+    ],
+    "car": [
+      "car"
+    ],
+    "numb": [
+      "number"
     ],
     "formatter": [
       "say",
@@ -148,7 +185,21 @@
       "camel",
       "pascal",
       "dash",
-      "constant"
+      "constant",
+      "all cap",
+      "all down",
+      "dotted",
+      "dub string",
+      "string",
+      "dunder",
+      "packed",
+      "padded",
+      "slasher",
+      "conga",
+      "smash",
+      "trot",
+      "proud",
+      "leap"
     ],
     "letter": [
       "air",
@@ -178,7 +229,84 @@
       "yard",
       "zone"
     ],
+    "symbol": [
+      "dot",
+      "comma",
+      "semi",
+      "colon",
+      "question",
+      "bang",
+      "star",
+      "pound",
+      "percent",
+      "at sign",
+      "amper",
+      "minus",
+      "equals",
+      "plus",
+      "tilde",
+      "underscore",
+      "left paren",
+      "right paren",
+      "left square",
+      "right square",
+      "left brace",
+      "right brace",
+      "left angle",
+      "right angle",
+      "slash",
+      "backslash",
+      "caret",
+      "pipe",
+      "quote",
+      "double quote",
+      "grave",
+      "dollar"
+    ],
+    "special": [
+      "special"
+    ],
     "emacs": [],
+    "abbreviation": [
+      "argument",
+      "arguments",
+      "attribute",
+      "boolean",
+      "buffer",
+      "character",
+      "configuration",
+      "context",
+      "database",
+      "directory",
+      "document",
+      "environment",
+      "error",
+      "expression",
+      "function",
+      "index",
+      "information",
+      "initialize",
+      "iterator",
+      "length",
+      "library",
+      "maximum",
+      "message",
+      "minimum",
+      "number",
+      "object",
+      "parameter",
+      "pointer",
+      "previous",
+      "reference",
+      "request",
+      "response",
+      "source",
+      "temporary",
+      "utilities",
+      "value",
+      "variable"
+    ],
+    "macro": [],
     "every": [
       "every"
     ],
@@ -207,6 +335,182 @@
       "yaml",
       "markdown",
       "emacs lisp"
+    ],
+    "modkey": [
+      "control",
+      "shift",
+      "meta",
+      "super"
+    ],
+    "arrow": [
+      "up",
+      "down",
+      "left",
+      "right"
+    ],
+    "specialkey": [
+      "enter",
+      "escape",
+      "tab",
+      "space",
+      "wipe",
+      "delete",
+      "forward delete",
+      "home",
+      "end",
+      "page up",
+      "page down",
+      "insert"
+    ],
+    "fkey": [
+      "f one",
+      "f two",
+      "f three",
+      "f four",
+      "f five",
+      "f six",
+      "f seven",
+      "f eight",
+      "f nine",
+      "f ten",
+      "f eleven",
+      "f twelve"
+    ],
+    "typed": [
+      "new line",
+      "double dash",
+      "triple quote",
+      "triple grave",
+      "dot dot",
+      "ellipsis",
+      "comma and",
+      "arrow",
+      "dub arrow"
+    ],
+    "pair": [
+      "round",
+      "box",
+      "curly",
+      "diamond",
+      "quad",
+      "twin",
+      "skis",
+      "escaped round",
+      "escaped box",
+      "escaped quad",
+      "escaped twin"
+    ],
+    "plural": [
+      "full lines",
+      "lines",
+      "short blocks",
+      "blocks",
+      "code cells",
+      "chars",
+      "sub sub sections",
+      "sub sections",
+      "sub paragraphs",
+      "subs",
+      "tokens",
+      "sentences",
+      "files",
+      "links",
+      "left paints",
+      "right paints",
+      "short paints",
+      "paints",
+      "instances",
+      "strings",
+      "pairs",
+      "rounds",
+      "boxes",
+      "curlies",
+      "diamonds",
+      "quads",
+      "twins",
+      "skis",
+      "escaped rounds",
+      "escaped boxes",
+      "escaped quads",
+      "escaped twins",
+      "sections",
+      "parts",
+      "chapters",
+      "paragraphs",
+      "environments",
+      "commands",
+      "elements",
+      "tags",
+      "start tags",
+      "end tags"
+    ],
+    "codeplural": [
+      "funk names",
+      "class names",
+      "params",
+      "funks",
+      "args",
+      "statements",
+      "classes",
+      "calls",
+      "comments",
+      "lambdas",
+      "lists",
+      "maps",
+      "items",
+      "keys",
+      "values",
+      "names",
+      "types",
+      "conditions",
+      "identifiers",
+      "invokes",
+      "branches",
+      "if states",
+      "regexes",
+      "units",
+      "selectors",
+      "attributes"
+    ],
+    "direction": [
+      "forward",
+      "backward"
+    ],
+    "zero": [
+      "zero"
+    ],
+    "unit": [
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine"
+    ],
+    "teen": [
+      "ten",
+      "eleven",
+      "twelve",
+      "thirteen",
+      "fourteen",
+      "fifteen",
+      "sixteen",
+      "seventeen",
+      "eighteen",
+      "nineteen"
+    ],
+    "tens": [
+      "twenty",
+      "thirty",
+      "forty",
+      "fifty",
+      "sixty",
+      "seventy",
+      "eighty",
+      "ninety"
     ]
   },
   "letters": {
@@ -237,12 +541,211 @@
     "yard": "y",
     "zone": "z"
   },
+  "symbols": {
+    "dot": ".",
+    "comma": ",",
+    "semi": ";",
+    "colon": ":",
+    "question": "?",
+    "bang": "!",
+    "star": "*",
+    "pound": "#",
+    "percent": "%",
+    "at sign": "@",
+    "amper": "&",
+    "minus": "-",
+    "equals": "=",
+    "plus": "+",
+    "tilde": "~",
+    "underscore": "_",
+    "left paren": "(",
+    "right paren": ")",
+    "left square": "[",
+    "right square": "]",
+    "left brace": "{",
+    "right brace": "}",
+    "left angle": "<",
+    "right angle": ">",
+    "slash": "/",
+    "backslash": "\\",
+    "caret": "^",
+    "pipe": "|",
+    "quote": "'",
+    "double quote": "\"",
+    "grave": "`",
+    "dollar": "$"
+  },
   "ordinals": {
     "first": 1,
     "second": 2,
     "third": 3,
     "fourth": 4,
-    "fifth": 5
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+    "eleventh": 11,
+    "twelfth": 12,
+    "thirteenth": 13,
+    "fourteenth": 14,
+    "fifteenth": 15,
+    "sixteenth": 16,
+    "seventeenth": 17,
+    "eighteenth": 18,
+    "nineteenth": 19,
+    "twentieth": 20
+  },
+  "numbers": {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90
+  },
+  "plurals": {
+    "full lines": "full line",
+    "lines": "line",
+    "short blocks": "short block",
+    "blocks": "block",
+    "code cells": "code cell",
+    "chars": "char",
+    "sub sub sections": "sub sub section",
+    "sub sections": "sub section",
+    "sub paragraphs": "sub paragraph",
+    "subs": "sub",
+    "tokens": "token",
+    "sentences": "sentence",
+    "files": "file",
+    "links": "link",
+    "left paints": "left paint",
+    "right paints": "right paint",
+    "short paints": "short paint",
+    "paints": "paint",
+    "instances": "instance",
+    "strings": "string",
+    "pairs": "pair",
+    "rounds": "round",
+    "boxes": "box",
+    "curlies": "curly",
+    "diamonds": "diamond",
+    "quads": "quad",
+    "twins": "twin",
+    "skis": "skis",
+    "escaped rounds": "escaped round",
+    "escaped boxes": "escaped box",
+    "escaped quads": "escaped quad",
+    "escaped twins": "escaped twin",
+    "sections": "section",
+    "parts": "part",
+    "chapters": "chapter",
+    "paragraphs": "paragraph",
+    "environments": "environment",
+    "commands": "command",
+    "elements": "element",
+    "tags": "tags",
+    "start tags": "start tag",
+    "end tags": "end tag",
+    "funk names": "funk name",
+    "class names": "class name",
+    "params": "params",
+    "funks": "funk",
+    "args": "arg",
+    "statements": "statement",
+    "classes": "class",
+    "calls": "call",
+    "comments": "comment",
+    "lambdas": "lambda",
+    "lists": "list",
+    "maps": "map",
+    "items": "item",
+    "keys": "key",
+    "values": "value",
+    "names": "name",
+    "types": "type",
+    "conditions": "condition",
+    "identifiers": "identifier",
+    "invokes": "invoke",
+    "branches": "branch",
+    "if states": "if state",
+    "regexes": "regex",
+    "units": "unit",
+    "selectors": "selector",
+    "attributes": "attribute"
+  },
+  "typed": {
+    "new line": "\n",
+    "double dash": "--",
+    "triple quote": "'''",
+    "triple grave": "```",
+    "dot dot": "..",
+    "ellipsis": "...",
+    "comma and": ", ",
+    "arrow": "->",
+    "dub arrow": "=>"
+  },
+  "abbreviations": {
+    "argument": "arg",
+    "arguments": "args",
+    "attribute": "attr",
+    "boolean": "bool",
+    "buffer": "buf",
+    "character": "char",
+    "configuration": "config",
+    "context": "ctx",
+    "database": "db",
+    "directory": "dir",
+    "document": "doc",
+    "environment": "env",
+    "error": "err",
+    "expression": "expr",
+    "function": "func",
+    "index": "idx",
+    "information": "info",
+    "initialize": "init",
+    "iterator": "iter",
+    "length": "len",
+    "library": "lib",
+    "maximum": "max",
+    "message": "msg",
+    "minimum": "min",
+    "number": "num",
+    "object": "obj",
+    "parameter": "param",
+    "pointer": "ptr",
+    "previous": "prev",
+    "reference": "ref",
+    "request": "req",
+    "response": "resp",
+    "source": "src",
+    "temporary": "temp",
+    "utilities": "utils",
+    "value": "val",
+    "variable": "var"
   },
   "languages": {
     "python": "python",
@@ -269,7 +772,8 @@
     "sleep": "sleep now",
     "confirm": "go ahead",
     "cancel": "cancel",
-    "clear": "clear language mode"
+    "clear": "clear language mode",
+    "drop": "cancel cancel"
   },
   "wake": {
     "phrase": "wake up",
@@ -285,28 +789,84 @@
         "<span> [and <span> [and <span> [and <span>]]]"
       ],
       "span": [
+        "[<chain>] <line> <range> <number>",
         "<primitive> [<range> <primitive>]",
         "<range> <primitive>"
       ],
       "primitive": [
-        "[<chain>] [<color>] <letter>",
+        "[<chain>] [<color>] <grapheme>",
         "[<chain>] <mark>",
-        "<chain>"
+        "[<chain>] <line>",
+        "<chain>",
+        "[<chain>] <car> <grapheme>",
+        "[<chain>] <numb> <number>"
       ],
       "chain": [
         "<mod> [<mod> [<mod>]]"
       ],
       "mod": [
         "<modifier>",
+        "<side> car <grapheme>",
         "<kind>",
         "<every> <kind>",
         "<grand> <kind>",
         "<ordinal> <kind>",
         "[<ordinal>] <last> <kind>",
-        "[<ordinal>] <relative> <kind>"
+        "[<ordinal>] <relative> <kind>",
+        "[<every>] <small> <pkind> [<direction>]",
+        "<kind> <direction>",
+        "[<every>] <ordinal> <small> <pkind>",
+        "[<every>] <last> <small> <pkind>",
+        "[<every>] <relative> <small> <pkind>"
       ],
       "kind": [
-        "<scope>"
+        "<scope>",
+        "glyph <grapheme>"
+      ],
+      "pkind": [
+        "<plural>"
+      ],
+      "line": [
+        "<row> <small>",
+        "<longrow> <number>"
+      ],
+      "small": [
+        "<zero>",
+        "<unit>",
+        "<teen>",
+        "<tens> [<unit>]"
+      ],
+      "number": [
+        "<unit> hundred [<small>]",
+        "<small> [<small> [<small>]]"
+      ],
+      "grapheme": [
+        "<letter>",
+        "<zero>",
+        "<unit>",
+        "<symbol>",
+        "<special>"
+      ],
+      "unmodified": [
+        "<letter>",
+        "<zero>",
+        "<unit>",
+        "<symbol>",
+        "<arrow>",
+        "<specialkey>",
+        "<fkey>"
+      ],
+      "mods": [
+        "<modkey> [<modkey> [<modkey>]]"
+      ],
+      "key": [
+        "[<mods>] <unmodified>"
+      ],
+      "keys": [
+        "<key> [<key> [<key>]]"
+      ],
+      "letters": [
+        "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
       ]
     },
     "code": {
@@ -314,29 +874,86 @@
         "<span> [and <span> [and <span> [and <span>]]]"
       ],
       "span": [
+        "[<chain>] <line> <range> <number>",
         "<primitive> [<range> <primitive>]",
         "<range> <primitive>"
       ],
       "primitive": [
-        "[<chain>] [<color>] <letter>",
+        "[<chain>] [<color>] <grapheme>",
         "[<chain>] <mark>",
-        "<chain>"
+        "[<chain>] <line>",
+        "<chain>",
+        "[<chain>] <car> <grapheme>",
+        "[<chain>] <numb> <number>"
       ],
       "chain": [
         "<mod> [<mod> [<mod>]]"
       ],
       "mod": [
         "<modifier>",
+        "<side> car <grapheme>",
         "<kind>",
         "<every> <kind>",
         "<grand> <kind>",
         "<ordinal> <kind>",
         "[<ordinal>] <last> <kind>",
-        "[<ordinal>] <relative> <kind>"
+        "[<ordinal>] <relative> <kind>",
+        "[<every>] <small> <pkind> [<direction>]",
+        "<kind> <direction>",
+        "[<every>] <ordinal> <small> <pkind>",
+        "[<every>] <last> <small> <pkind>",
+        "[<every>] <relative> <small> <pkind>"
       ],
       "kind": [
         "<scope>",
-        "<codescope>"
+        "<codescope>",
+        "glyph <grapheme>"
+      ],
+      "pkind": [
+        "<plural>",
+        "<codeplural>"
+      ],
+      "line": [
+        "<row> <small>",
+        "<longrow> <number>"
+      ],
+      "small": [
+        "<zero>",
+        "<unit>",
+        "<teen>",
+        "<tens> [<unit>]"
+      ],
+      "number": [
+        "<unit> hundred [<small>]",
+        "<small> [<small> [<small>]]"
+      ],
+      "grapheme": [
+        "<letter>",
+        "<zero>",
+        "<unit>",
+        "<symbol>",
+        "<special>"
+      ],
+      "unmodified": [
+        "<letter>",
+        "<zero>",
+        "<unit>",
+        "<symbol>",
+        "<arrow>",
+        "<specialkey>",
+        "<fkey>"
+      ],
+      "mods": [
+        "<modkey> [<modkey> [<modkey>]]"
+      ],
+      "key": [
+        "[<mods>] <unmodified>"
+      ],
+      "keys": [
+        "<key> [<key> [<key>]]"
+      ],
+      "letters": [
+        "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
       ]
     }
   },
@@ -352,6 +969,29 @@
       "cancel",
       "force <language>",
       "clear language mode",
+      "number <number>",
+      "<small> times",
+      "repeat that [<small> [times]]",
+      "twice",
+      "again",
+      "cancel cancel",
+      "<letter>",
+      "<symbol>",
+      "<arrow>",
+      "<specialkey>",
+      "<fkey>",
+      "<mods> <unmodified>",
+      "press <keys>",
+      "press <mods>",
+      "spell <letters>",
+      "ship <letters>",
+      "<typed>",
+      "<pair>",
+      "brief <abbreviation>",
+      "macro record",
+      "macro stop",
+      "macro play [<macro>]",
+      "macro save as <text>",
       "<formatter> <text>"
     ],
     "code": [
@@ -365,6 +1005,29 @@
       "cancel",
       "force <language>",
       "clear language mode",
+      "number <number>",
+      "<small> times",
+      "repeat that [<small> [times]]",
+      "twice",
+      "again",
+      "cancel cancel",
+      "<letter>",
+      "<symbol>",
+      "<arrow>",
+      "<specialkey>",
+      "<fkey>",
+      "<mods> <unmodified>",
+      "press <keys>",
+      "press <mods>",
+      "spell <letters>",
+      "ship <letters>",
+      "<typed>",
+      "<pair>",
+      "brief <abbreviation>",
+      "macro record",
+      "macro stop",
+      "macro play [<macro>]",
+      "macro save as <text>",
       "<formatter> <text>"
     ],
     "asleep": [

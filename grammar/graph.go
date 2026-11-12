@@ -31,20 +31,52 @@ func (n *nfa) add() int {
 	return len(n.next) - 1
 }
 
-func (n *nfa) build(m *Matcher, s seq, from int) int {
+// embed copies the automaton g between from and to.
+func (n *nfa) embed(g *Graph, from, to int) {
+	ids := make([]int, len(g.Next))
+	for s := range g.Next {
+		ids[s] = n.add()
+		if g.Final[s] {
+			n.eps[ids[s]] = append(n.eps[ids[s]], to)
+		}
+	}
+	n.eps[from] = append(n.eps[from], ids[0])
+	for s, next := range g.Next {
+		for w, t := range next {
+			n.next[ids[s]][w] = append(n.next[ids[s]][w], ids[t])
+		}
+	}
+}
+
+// ruleGraph compiles a rule once into a minimal automaton, so that a
+// rule used in many places is not expanded again in each.
+func (m *Matcher) ruleGraph(name string, cache map[string]*Graph) *Graph {
+	if g, ok := cache[name]; ok {
+		return g
+	}
+	var n nfa
+	start, end := n.add(), n.add()
+	n.final[end] = true
+	for _, a := range m.rules[name] {
+		last := n.build(m, a, start, cache)
+		n.eps[last] = append(n.eps[last], end)
+	}
+	g := n.determinize(start).prune().minimize()
+	cache[name] = g
+	return g
+}
+
+func (n *nfa) build(m *Matcher, s seq, from int, cache map[string]*Graph) int {
 	for _, nd := range s {
 		to := n.add()
 		switch {
 		case nd.isOpt:
 			n.eps[from] = append(n.eps[from], to)
-			end := n.build(m, nd.optional, from)
+			end := n.build(m, nd.optional, from, cache)
 			n.eps[end] = append(n.eps[end], to)
 		case nd.slot != "":
-			if alts, ok := m.rules[nd.slot]; ok {
-				for _, a := range alts {
-					end := n.build(m, a, from)
-					n.eps[end] = append(n.eps[end], to)
-				}
+			if _, ok := m.rules[nd.slot]; ok {
+				n.embed(m.ruleGraph(nd.slot, cache), from, to)
 				break
 			}
 			for _, e := range m.slots[nd.slot] {
@@ -70,11 +102,12 @@ func (n *nfa) build(m *Matcher, s seq, from int) int {
 func (m *Matcher) Graph() *Graph {
 	var n nfa
 	start := n.add()
+	cache := map[string]*Graph{}
 	for _, t := range m.templates {
 		if t.endsFree() {
-			n.free[n.build(m, t[:len(t)-1], start)] = true
+			n.free[n.build(m, t[:len(t)-1], start, cache)] = true
 		} else {
-			n.final[n.build(m, t, start)] = true
+			n.final[n.build(m, t, start, cache)] = true
 		}
 	}
 	return n.determinize(start).prune().minimize()

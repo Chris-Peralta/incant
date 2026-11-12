@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 models=testdata/external/models
-ctc=sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8
+ctc=sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
 dict=sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 os=$(uname -s | tr A-Z a-z) arch=$(uname -m)
 [ "$arch" = aarch64 ] && arch=arm64
@@ -21,7 +21,7 @@ mkdir -p "$stage/voxmacs-helper/models/$ctc"
 
 h=$stage/voxmacs-helper
 cp dist/voiced dist/lib* "$h/"
-cp "$models/$ctc/model.int8.onnx" "$models/$ctc/tokens.txt" "$h/models/$ctc/"
+cp "$models/$ctc/model.onnx" "$models/$ctc/tokens.txt" "$h/models/$ctc/"
 cp "$models/silero_vad.onnx" "$h/models/"
 notices() { cp LICENSE tools/release/THIRD_PARTY_NOTICES.md "$1/" && cp -R testdata/external/licenses "$1/licenses" && rm -f "$1"/licenses/.*.unpacked; }
 notices "$h"

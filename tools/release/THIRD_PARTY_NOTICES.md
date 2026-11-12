@@ -11,7 +11,7 @@ Their full license texts are in `licenses/`.
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime): `libonnxruntime` | 1.28.2 | MIT | `onnxruntime-LICENSE.txt` |
 | [malgo](https://github.com/gen2brain/malgo): microphone capture in `voiced` | v0.11.27 | Unlicense | `malgo-LICENSE.txt` |
 | [Silero VAD](https://github.com/snakers4/silero-vad): `models/silero_vad.onnx` | as published by Sherpa-ONNX | MIT | `silero-vad-LICENSE.txt` |
-| NVIDIA NeMo streaming FastConformer CTC, 480 ms: `models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8` | | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
+| NVIDIA NeMo streaming FastConformer CTC, 480 ms: `models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms` | | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2): `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` (dictation archive) | v2 | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
 
 Both NVIDIA models are by NVIDIA and were changed by Sherpa-ONNX: exported

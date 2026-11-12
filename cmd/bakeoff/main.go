@@ -104,7 +104,7 @@ func loadConfig() (namedConfig, error) {
 					return c, err
 				}
 			}
-			for _, p := range []*string{&c.ModelDir, &c.BPEModel, &c.VADModel} {
+			for _, p := range []*string{&c.ModelDir, &c.BPEModel, &c.VADModel, &c.DictationModel} {
 				if *p != "" && !filepath.IsAbs(*p) {
 					*p = filepath.Join(*root, *p)
 				}

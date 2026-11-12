@@ -18,6 +18,10 @@ type File struct {
 	Slots    map[string][]string `json:"slots"`
 	Letters  map[string]string   `json:"letters"`
 	Ordinals map[string]int      `json:"ordinals"`
+	Symbols  map[string]string   `json:"symbols"`
+	Numbers  map[string]int      `json:"numbers"`
+	Plurals  map[string]string   `json:"plurals"`
+	Typed    map[string]string   `json:"typed"`
 	Commands map[string]string   `json:"commands"`
 	Wake     struct {
 		Phrase     string   `json:"phrase"`
@@ -48,10 +52,15 @@ func Load(path string) (*File, error) {
 }
 
 // Vocabulary returns a named vocabulary with <wake> replaced by the given
-// wake phrase.
+// wake phrase. Commands may end with the drop phrase ("cancel cancel"),
+// which throws the utterance away.
 func (f *File) Vocabulary(name, wake string) Grammar {
 	var templates []string
+	drop := f.Commands["drop"]
 	for _, t := range f.Templates[name] {
+		if drop != "" && t != drop && !strings.Contains(t, "<wake>") && !strings.Contains(t, "<"+FreeSlot+">") {
+			t += " [" + drop + "]"
+		}
 		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
 	}
 	return Grammar{Slots: f.Slots, Rules: f.Rules[name], Templates: templates}

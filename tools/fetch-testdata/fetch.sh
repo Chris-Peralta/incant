@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads and unpacks pinned models and datasets into testdata/external.
-# Usage: fetch.sh [group...]   groups: models dictation tts devclean datasets alignments licenses (default: all)
+# Usage: fetch.sh [group...]   groups: models dictation tts devclean datasets alignments licenses (default: all), candidates (models only for comparison, only on request)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 ext="$here/../../testdata/external"
@@ -32,7 +32,7 @@ fetch() {
 while read -r group file sum url; do
   [[ -z $group || $group == \#* ]] && continue
   want "$group" || continue
-  case $group in tts|dictation) dir="$ext/models" ;; devclean) dir="$ext/datasets" ;; *) dir="$ext/$group" ;; esac
+  case $group in tts|dictation|candidates) dir="$ext/models" ;; devclean) dir="$ext/datasets" ;; *) dir="$ext/$group" ;; esac
   fetch "$dir" "$file" "$sum" "$url"
 done < "$here/manifest.txt"
 

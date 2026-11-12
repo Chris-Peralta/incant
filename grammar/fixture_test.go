@@ -65,9 +65,16 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := map[string]string{}
-	// A formatter only starts a command and a scope never does, so they
-	// may share a word ("sentence").
-	shared := func(a, b string) bool { return a == "formatter" && b == "scope" || a == "scope" && b == "formatter" }
+	// Words in slots that never stand in the same place may be shared: a
+	// formatter or a paired symbol only starts a command and a scope
+	// never does ("sentence", "round"); a plural only follows a number
+	// ("skis"); a line mark is in a target and an arrow key is not
+	// ("up"); "inside" is a modifier alone or before "car".
+	pairs := map[[2]string]bool{
+		{"formatter", "scope"}: true, {"plural", "scope"}: true, {"codeplural", "codescope"}: true,
+		{"pair", "scope"}: true, {"pair", "plural"}: true, {"arrow", "row"}: true, {"side", "modifier"}: true,
+	}
+	shared := func(a, b string) bool { return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] }
 	claim := func(word, by string) {
 		if prev, ok := owner[word]; ok && !shared(prev, by) {
 			t.Errorf("word %q used by both %s and %s", word, prev, by)
@@ -75,6 +82,9 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 		owner[word] = by
 	}
 	for slot, words := range f.Slots {
+		if slot == "abbreviation" {
+			continue // a user's list, only ever after "brief"
+		}
 		for _, w := range words {
 			claim(w, slot)
 		}
@@ -178,6 +188,10 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			"force c plus plus", "force c lang", "force c", "force", "clear language mode", "clear language", "place funk air",
 			"chuck tags air", "take start tag", "take start", "take sub sub section", "take sub paragraph", "take sub", "take trim left paint",
 			"take escaped round", "take escaped",
+			"take three lines", "take three lines backward", "take funk backward", "take first two lines", "take lines",
+			"take row five past ten", "take up three until down two", "take long row one hundred five", "take row",
+			"number zero five", "three times", "repeat that four times", "twice", "times",
+			"take air cancel cancel", "cancel cancel", "take air cancel", "say hello cancel cancel",
 		} {
 			parsed, ok := m.Match(text)
 			final, free := accepts(text)

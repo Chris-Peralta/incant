@@ -10,7 +10,7 @@ import (
 )
 
 func ctcTokens(t *testing.T) *tokens.Vocab {
-	dir := filepath.Join("..", "..", "..", "testdata", "external", "models", "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8")
+	dir := filepath.Join("..", "..", "..", "testdata", "external", "models", "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms")
 	tv, err := tokens.Load(filepath.Join(dir, "tokens.txt"), "")
 	if err != nil {
 		t.Skip("model not downloaded:", err)
