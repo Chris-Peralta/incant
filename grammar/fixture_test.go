@@ -69,10 +69,12 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 	// formatter or a paired symbol only starts a command and a scope
 	// never does ("sentence", "round"); a plural only follows a number
 	// ("skis"); a line mark is in a target and an arrow key is not
-	// ("up"); "inside" is a modifier alone or before "car".
+	// ("up"); "inside" is a modifier alone or before "car"; an action
+	// only starts a command ("comment").
 	pairs := map[[2]string]bool{
 		{"formatter", "scope"}: true, {"plural", "scope"}: true, {"codeplural", "codescope"}: true,
 		{"pair", "scope"}: true, {"pair", "plural"}: true, {"arrow", "row"}: true, {"side", "modifier"}: true,
+		{"action", "codescope"}: true,
 	}
 	shared := func(a, b string) bool { return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] }
 	claim := func(word, by string) {
