@@ -29,7 +29,7 @@ func TestConformance(t *testing.T) {
 		Cases        []struct {
 			Vocabulary string   `json:"vocabulary"`
 			Input      string   `json:"input"`
-			Expect     *Command `json:"expect"`
+			Expect     *Command `json:"expect"` // only its command or action; Elisp checks the rest
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &conf); err != nil {

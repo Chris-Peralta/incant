@@ -15,13 +15,9 @@ import (
 // filled at runtime by the Emacs side. The slot <text> is reserved: it
 // ends a template and stands for any words, as in dictation.
 type File struct {
-	Slots    map[string][]string `json:"slots"`
-	Letters  map[string]string   `json:"letters"`
-	Ordinals map[string]int      `json:"ordinals"`
-	Symbols  map[string]string   `json:"symbols"`
-	Numbers  map[string]int      `json:"numbers"`
-	Plurals  map[string]string   `json:"plurals"`
-	Typed    map[string]string   `json:"typed"`
+	Slots   map[string][]string `json:"slots"`
+	Letters map[string]string   `json:"letters"`
+	Numbers map[string]int      `json:"numbers"`
 	// Drop ends a command to throw the utterance away.
 	Drop string `json:"drop"`
 	// Mixes name vocabularies made of others: their templates in order,
@@ -30,11 +26,10 @@ type File struct {
 	// Meanings say what a phrase's top-level bindings mean: Actions are
 	// the slots whose word is the action; Commands the slots and rules
 	// that name the command, the first one bound winning, as the word
-	// itself when empty; Fields the command field each fills.
+	// itself when empty.
 	Meanings struct {
 		Actions  []string          `json:"actions"`
 		Commands map[string]string `json:"commands"`
-		Fields   map[string]string `json:"fields"`
 	} `json:"meanings"`
 	Wake struct {
 		Phrase     string   `json:"phrase"`
