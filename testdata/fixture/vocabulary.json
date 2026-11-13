@@ -22,7 +22,15 @@
       "float",
       "puff",
       "clone up",
-      "give"
+      "give",
+      "increment",
+      "decrement",
+      "arrange",
+      "shuffle",
+      "reverse",
+      "extend",
+      "extend front",
+      "extend post"
     ],
     "transfer": [
       "bring",
@@ -37,6 +45,19 @@
     "drag": [
       "drag up",
       "drag down"
+    ],
+    "wrap": [
+      "wrap",
+      "repack"
+    ],
+    "void": [
+      "void"
+    ],
+    "callaction": [
+      "call"
+    ],
+    "reformat": [
+      "format"
     ],
     "position": [
       "to",
@@ -233,6 +254,10 @@
       "trot",
       "proud",
       "leap"
+    ],
+    "reformatter": [
+      "capital",
+      "unformat"
     ],
     "letter": [
       "air",
@@ -829,14 +854,38 @@
     "new paragraph": "\n\n"
   },
   "mixes": {
+    "code": [
+      "code-scopes",
+      "awake"
+    ],
     "mixed": [
       "awake",
       "dictation"
     ],
     "mixed-code": [
-      "code",
+      "code-scopes",
+      "awake",
       "dictation"
     ]
+  },
+  "actions": {
+    "slots": [
+      "action",
+      "transfer",
+      "exchange",
+      "paste",
+      "drag",
+      "wrap",
+      "callaction",
+      "reformat"
+    ],
+    "fields": {
+      "position": "position",
+      "pair": "name",
+      "void": "name",
+      "formatter": "formatter",
+      "reformatter": "formatter"
+    }
   },
   "wake": {
     "phrase": "wake up",
@@ -933,42 +982,7 @@
         "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
       ]
     },
-    "code": {
-      "target": [
-        "<span> [and <span> [and <span> [and <span>]]]"
-      ],
-      "span": [
-        "[<chain>] <line> <range> <number>",
-        "<primitive> [<range> <primitive>]",
-        "<range> <primitive>"
-      ],
-      "primitive": [
-        "[<chain>] [<color>] [<shape>] <grapheme>",
-        "[<chain>] [this] split <small>",
-        "[<chain>] <mark>",
-        "[<chain>] <line>",
-        "<chain>",
-        "[<chain>] <car> <grapheme>",
-        "[<chain>] <numb> <number>"
-      ],
-      "chain": [
-        "<mod> [<mod> [<mod>]]"
-      ],
-      "mod": [
-        "<modifier>",
-        "<side> car <grapheme>",
-        "<kind>",
-        "<every> <kind>",
-        "<grand> <kind>",
-        "<ordinal> <kind>",
-        "[<ordinal>] <last> <kind>",
-        "[<ordinal>] <relative> <kind>",
-        "[<every>] <small> <pkind> [<direction>]",
-        "<kind> <direction>",
-        "[<every>] <ordinal> <small> <pkind>",
-        "[<every>] <last> <small> <pkind>",
-        "[<every>] <relative> <small> <pkind>"
-      ],
+    "code-scopes": {
       "kind": [
         "<scope>",
         "<codescope>",
@@ -977,48 +991,6 @@
       "pkind": [
         "<plural>",
         "<codeplural>"
-      ],
-      "line": [
-        "<row> <small>",
-        "<longrow> <number>"
-      ],
-      "small": [
-        "<zero>",
-        "<unit>",
-        "<teen>",
-        "<tens> [<unit>]"
-      ],
-      "number": [
-        "<unit> hundred [<small>]",
-        "<small> [<small> [<small>]]"
-      ],
-      "grapheme": [
-        "<letter>",
-        "<zero>",
-        "<unit>",
-        "<symbol>",
-        "<special>"
-      ],
-      "unmodified": [
-        "<letter>",
-        "<zero>",
-        "<unit>",
-        "<symbol>",
-        "<arrow>",
-        "<specialkey>",
-        "<fkey>"
-      ],
-      "mods": [
-        "<modkey> [<modkey> [<modkey>]]"
-      ],
-      "key": [
-        "[<mods>] <unmodified>"
-      ],
-      "keys": [
-        "<key> [<key> [<key>]]"
-      ],
-      "letters": [
-        "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
       ]
     },
     "dictation": {
@@ -1076,61 +1048,11 @@
       "<exchange> <span> with <span>",
       "<paste> <position> <target>",
       "<drag> [<target>]",
-      "scratch that",
-      "redo that",
-      "sleep now",
-      "run <emacs>",
-      "go ahead",
-      "cancel",
-      "force <language>",
-      "clear language mode",
-      "number <number>",
-      "<small> times",
-      "repeat that [<small> [times]]",
-      "twice",
-      "again",
-      "cancel cancel",
-      "<letter>",
-      "<symbol>",
-      "<arrow>",
-      "<specialkey>",
-      "<fkey>",
-      "<mods> <unmodified>",
-      "press <keys>",
-      "press <mods>",
-      "spell <letters>",
-      "ship <letters>",
-      "<typed>",
-      "<pair>",
-      "brief <abbreviation>",
-      "macro record",
-      "macro stop",
-      "macro play [<macro>]",
-      "macro save as <text>",
-      "split right",
-      "split down",
-      "split next",
-      "split last",
-      "split solo",
-      "split max",
-      "split rebalance",
-      "split grow [<small>]",
-      "split shrink [<small>]",
-      "go split <small>",
-      "tab next",
-      "tab previous",
-      "tab close",
-      "tab open",
-      "dictation mode",
-      "mixed mode",
-      "<formatter> <text>"
-    ],
-    "code": [
-      "<action> <target>",
-      "<transfer> <target> [<position> <target>]",
-      "<exchange> <span> with <span>",
-      "<paste> <position> <target>",
-      "<drag> [<target>]",
+      "<pair> <wrap> <target>",
+      "<void> <wrap> <target>",
+      "<callaction> <target> [on <target>]",
+      "<reformat> <formatter> at <target>",
+      "<reformat> <reformatter> at <target>",
       "scratch that",
       "redo that",
       "sleep now",

@@ -25,9 +25,15 @@ type File struct {
 	Commands map[string]string   `json:"commands"`
 	Modes    map[string]string   `json:"modes"`
 	// Mixes name vocabularies made of others: their templates in order,
-	// and their rules.
+	// and their rules, the first part's winning.
 	Mixes map[string][]string `json:"mixes"`
-	Wake  struct {
+	// Actions name the slots whose word is an action, and the command
+	// field ("position", "name" or "formatter") each other slot fills.
+	Actions struct {
+		Slots  []string          `json:"slots"`
+		Fields map[string]string `json:"fields"`
+	} `json:"actions"`
+	Wake struct {
 		Phrase     string   `json:"phrase"`
 		Candidates []string `json:"candidates"`
 	} `json:"wake"`
