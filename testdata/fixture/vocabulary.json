@@ -671,30 +671,25 @@
     "split": [
       "split"
     ],
-    "splitto": [
-      "right",
-      "down",
-      "next",
-      "last",
-      "solo",
-      "max",
-      "rebalance"
+    "rowcommand": [
+      "split right",
+      "split down",
+      "split next",
+      "split last",
+      "split solo",
+      "split max",
+      "split rebalance",
+      "tab next",
+      "tab previous",
+      "tab close",
+      "tab open"
     ],
-    "splitsize": [
-      "grow",
-      "shrink"
+    "countcommand": [
+      "split grow",
+      "split shrink"
     ],
     "gosplit": [
       "go split"
-    ],
-    "tab": [
-      "tab"
-    ],
-    "tabto": [
-      "next",
-      "previous",
-      "close",
-      "open"
     ],
     "nextcap": [
       "capital",
@@ -1059,9 +1054,9 @@
       "macroplay": "",
       "macrosave": "",
       "scroll": "",
-      "split": "",
+      "rowcommand": "",
+      "countcommand": "",
       "gosplit": "",
-      "tab": "",
       "nextcap": "",
       "lastcap": "",
       "lineedge": "",
@@ -1100,9 +1095,6 @@
       "abbreviation": "name",
       "macro": "text",
       "text": "text",
-      "splitto": "name",
-      "splitsize": "name",
-      "tabto": "name",
       "vertical": "name",
       "horizontal": "name",
       "lineunit": "unit",
@@ -1286,11 +1278,10 @@
       "<macrocmd>",
       "<macroplay> [<macro>]",
       "<macrosave> as <text>",
-      "<split> <splitto>",
-      "<split> <splitsize> [<small>]",
+      "<rowcommand>",
+      "<countcommand> [<small>]",
       "<gosplit> <small>",
       "<scroll> [<small>]",
-      "<tab> <tabto>",
       "<mode>",
       "<formatter> <text>"
     ],

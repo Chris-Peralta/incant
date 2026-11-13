@@ -18,6 +18,7 @@ type engineFactory func(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens
 type asrEngine struct {
 	rec     *sherpa.OnlineRecognizer
 	matcher *grammar.Matcher
+	dir     string
 	// early emits a phrase as soon as a partial matches, without waiting
 	// for the endpoint. Used for the wake-only vocabulary, so a command
 	// spoken right after the wake phrase is not glued onto it.
@@ -31,7 +32,7 @@ type asr struct {
 	factory engineFactory
 	tv      *tokens.Vocab
 	dir     string
-	engines map[string]*asrEngine
+	engines *cache[*asrEngine]
 
 	cur    *asrEngine
 	seq    int64
@@ -48,6 +49,15 @@ type asr struct {
 	phraseEnd   int64 // absolute sample just after the last emitted phrase
 }
 
+// maxEngines keeps every shipped vocabulary built (asleep, awake, code,
+// dictation, mixed, mixed-code) with room for a changed runtime slot.
+const maxEngines = 8
+
+func closeEngine(e *asrEngine) {
+	sherpa.DeleteOnlineRecognizer(e.rec)
+	os.RemoveAll(e.dir)
+}
+
 func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	tv, err := loadVocab(cfg)
 	if err != nil {
@@ -61,7 +71,7 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: map[string]*asrEngine{}, ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
+	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: newCache(maxEngines, closeEngine), ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	if cfg.DictationModel != "" {
 		if a.dict, err = newDictation(cfg.DictationModel, cfg.Threads); err != nil {
 			return nil, err
@@ -72,7 +82,7 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 
 func (a *asr) engine(v Vocabulary) (*asrEngine, error) {
 	k := v.key()
-	if e, ok := a.engines[k]; ok {
+	if e, ok := a.engines.get(k); ok {
 		return e, nil
 	}
 	m, err := v.matcher()
@@ -87,8 +97,8 @@ func (a *asr) engine(v Vocabulary) (*asrEngine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &asrEngine{rec: rec, matcher: m, early: v.literalOnly()}
-	a.engines[k] = e
+	e := &asrEngine{rec: rec, matcher: m, dir: dir, early: v.literalOnly()}
+	a.engines.put(k, e)
 	return e, nil
 }
 
@@ -282,9 +292,7 @@ func (a *asr) Close() error {
 	if a.stream != nil {
 		sherpa.DeleteOnlineStream(a.stream)
 	}
-	for _, e := range a.engines {
-		sherpa.DeleteOnlineRecognizer(e.rec)
-	}
+	a.engines.clear()
 	a.vad.close()
 	if a.dict != nil {
 		a.dict.close()

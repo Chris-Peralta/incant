@@ -71,17 +71,16 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 	// never does ("sentence", "round"); a plural only follows a number
 	// ("skis"); a line mark is in a target and an arrow key is not
 	// ("up"); "inside" is a modifier alone or before "car"; an action
-	// only starts a command ("comment", "call"); "tab" is a key alone and
-	// a command before its argument; "capital" is a dictation command
+	// only starts a command ("comment", "call"); "capital" is a dictation command
 	// and a reformatter after "format"; "go" starts two motions. A
-	// command's argument only follows its command word ("split next").
+	// command's argument only follows its command word.
 	pairs := map[[2]string]bool{
 		{"formatter", "scope"}: true, {"plural", "scope"}: true, {"codeplural", "codescope"}: true,
 		{"pair", "scope"}: true, {"pair", "plural"}: true, {"arrow", "row"}: true, {"side", "modifier"}: true,
-		{"action", "codescope"}: true, {"callaction", "codescope"}: true, {"tab", "specialkey"}: true,
+		{"action", "codescope"}: true, {"callaction", "codescope"}: true,
 		{"nextcap", "reformatter"}: true, {"go", "motion"}: true,
 	}
-	arguments := []string{"splitto", "splitsize", "tabto", "vertical", "horizontal", "lineunit", "textunit"}
+	arguments := []string{"vertical", "horizontal", "lineunit", "textunit"}
 	shared := func(a, b string) bool {
 		return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] || slices.Contains(arguments, a) || slices.Contains(arguments, b)
 	}
