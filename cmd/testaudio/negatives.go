@@ -35,9 +35,7 @@ func buildNegatives() error {
 			vocab[w] = true
 		}
 	}
-	for _, w := range g.Commands {
-		vocab[w] = true
-	}
+	vocab[g.Drop] = true
 	var clips []testset.Clip
 	for _, b := range []func(string, map[string]bool) ([]testset.Clip, error){librispeechNegatives, speechCommandNegatives, noiseNegatives} {
 		c, err := b(out, vocab)

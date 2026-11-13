@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,13 +71,20 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 	// never does ("sentence", "round"); a plural only follows a number
 	// ("skis"); a line mark is in a target and an arrow key is not
 	// ("up"); "inside" is a modifier alone or before "car"; an action
-	// only starts a command ("comment", "call").
+	// only starts a command ("comment", "call"); "tab" is a key alone and
+	// a command before its argument; "capital" is a dictation command
+	// and a reformatter after "format"; "go" starts two motions. A
+	// command's argument only follows its command word ("split next").
 	pairs := map[[2]string]bool{
 		{"formatter", "scope"}: true, {"plural", "scope"}: true, {"codeplural", "codescope"}: true,
 		{"pair", "scope"}: true, {"pair", "plural"}: true, {"arrow", "row"}: true, {"side", "modifier"}: true,
-		{"action", "codescope"}: true, {"callaction", "codescope"}: true,
+		{"action", "codescope"}: true, {"callaction", "codescope"}: true, {"tab", "specialkey"}: true,
+		{"nextcap", "reformatter"}: true, {"go", "motion"}: true,
 	}
-	shared := func(a, b string) bool { return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] }
+	arguments := []string{"splitto", "splitsize", "tabto", "vertical", "horizontal", "lineunit", "textunit"}
+	shared := func(a, b string) bool {
+		return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] || slices.Contains(arguments, a) || slices.Contains(arguments, b)
+	}
 	claim := func(word, by string) {
 		if prev, ok := owner[word]; ok && !shared(prev, by) {
 			t.Errorf("word %q used by both %s and %s", word, prev, by)
@@ -90,9 +98,6 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 		for _, w := range words {
 			claim(w, slot)
 		}
-	}
-	for name, w := range f.Commands {
-		claim(w, name)
 	}
 	if len(f.Slots["letter"]) != 26 || len(f.Letters) != 26 {
 		t.Errorf("want 26 letter words, got %d slot words and %d mappings", len(f.Slots["letter"]), len(f.Letters))

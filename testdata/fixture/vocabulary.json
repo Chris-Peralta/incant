@@ -365,6 +365,7 @@
       "variable"
     ],
     "macro": [],
+    "customaction": [],
     "every": [
       "every"
     ],
@@ -569,6 +570,150 @@
       "seventy",
       "eighty",
       "ninety"
+    ],
+    "vertical": [
+      "up",
+      "down"
+    ],
+    "horizontal": [
+      "left",
+      "right"
+    ],
+    "lineunit": [
+      "line",
+      "lines"
+    ],
+    "textunit": [
+      "word",
+      "words",
+      "character",
+      "characters"
+    ],
+    "control": [
+      "scratch that",
+      "sleep now"
+    ],
+    "phrase": [
+      "redo that",
+      "go ahead",
+      "cancel",
+      "clear language mode"
+    ],
+    "selection": [
+      "scratch selection",
+      "select that"
+    ],
+    "mode": [
+      "dictation mode",
+      "mixed mode"
+    ],
+    "commandmode": [
+      "command mode"
+    ],
+    "run": [
+      "run"
+    ],
+    "force": [
+      "force"
+    ],
+    "times": [
+      "times"
+    ],
+    "repeat": [
+      "repeat that"
+    ],
+    "again": [
+      "twice",
+      "again"
+    ],
+    "press": [
+      "press"
+    ],
+    "spell": [
+      "spell",
+      "ship"
+    ],
+    "brief": [
+      "brief"
+    ],
+    "macrocmd": [
+      "macro record",
+      "macro stop"
+    ],
+    "macroplay": [
+      "macro play"
+    ],
+    "macrosave": [
+      "macro save"
+    ],
+    "split": [
+      "split"
+    ],
+    "splitto": [
+      "right",
+      "down",
+      "next",
+      "last",
+      "solo",
+      "max",
+      "rebalance"
+    ],
+    "splitsize": [
+      "grow",
+      "shrink"
+    ],
+    "gosplit": [
+      "go split"
+    ],
+    "tab": [
+      "tab"
+    ],
+    "tabto": [
+      "next",
+      "previous",
+      "close",
+      "open"
+    ],
+    "nextcap": [
+      "capital",
+      "no cap",
+      "no space"
+    ],
+    "lastcap": [
+      "capital that",
+      "no cap that",
+      "no space that"
+    ],
+    "go": [
+      "go"
+    ],
+    "motion": [
+      "go",
+      "select",
+      "clear"
+    ],
+    "lineedge": [
+      "go line start",
+      "go line end"
+    ],
+    "spellthat": [
+      "spell that"
+    ],
+    "formatselection": [
+      "format selection"
+    ],
+    "recentlist": [
+      "recent list"
+    ],
+    "recent": [
+      "recent repeat",
+      "recent copy"
+    ],
+    "vocab": [
+      "copy to vocabulary"
+    ],
+    "replacements": [
+      "copy to replacements"
     ]
   },
   "letters": {
@@ -825,22 +970,6 @@
     "markdown": "markdown",
     "emacs lisp": "elisp"
   },
-  "commands": {
-    "undo": "scratch that",
-    "sleep": "sleep now",
-    "confirm": "go ahead",
-    "cancel": "cancel",
-    "clear": "clear language mode",
-    "drop": "cancel cancel",
-    "erase": "scratch selection",
-    "reselect": "select that",
-    "redo": "redo that"
-  },
-  "modes": {
-    "command": "command mode",
-    "dictation": "dictation mode",
-    "mixed": "mixed mode"
-  },
   "punctuation": {
     "comma": ",",
     "period": ".",
@@ -853,6 +982,7 @@
     "new line": "\n",
     "new paragraph": "\n\n"
   },
+  "drop": "cancel cancel",
   "mixes": {
     "code": [
       "code-scopes",
@@ -868,8 +998,8 @@
       "dictation"
     ]
   },
-  "actions": {
-    "slots": [
+  "meanings": {
+    "actions": [
       "action",
       "transfer",
       "exchange",
@@ -877,14 +1007,82 @@
       "drag",
       "wrap",
       "callaction",
-      "reformat"
+      "reformat",
+      "customaction"
     ],
+    "commands": {
+      "control": "",
+      "phrase": "",
+      "selection": "",
+      "mode": "",
+      "commandmode": "",
+      "run": "",
+      "force": "",
+      "numb": "",
+      "times": "",
+      "repeat": "",
+      "again": "",
+      "press": "key",
+      "letter": "key",
+      "symbol": "key",
+      "arrow": "key",
+      "specialkey": "key",
+      "fkey": "key",
+      "chord": "key",
+      "spell": "",
+      "typed": "type",
+      "pair": "pair",
+      "brief": "",
+      "macrocmd": "",
+      "macroplay": "",
+      "macrosave": "",
+      "split": "",
+      "gosplit": "",
+      "tab": "",
+      "nextcap": "",
+      "lastcap": "",
+      "lineedge": "",
+      "go": "",
+      "motion": "",
+      "spellthat": "",
+      "formatselection": "",
+      "recentlist": "",
+      "recent": "",
+      "vocab": "",
+      "replacements": "",
+      "formatter": "dictate",
+      "text": "prose"
+    },
     "fields": {
       "position": "position",
       "pair": "name",
       "void": "name",
       "formatter": "formatter",
-      "reformatter": "formatter"
+      "reformatter": "formatter",
+      "emacs": "name",
+      "language": "language",
+      "number": "text",
+      "small": "count",
+      "letter": "keys",
+      "symbol": "keys",
+      "arrow": "keys",
+      "specialkey": "keys",
+      "fkey": "keys",
+      "chord": "keys",
+      "keys": "keys",
+      "mods": "keys",
+      "letters": "text",
+      "typed": "text",
+      "abbreviation": "name",
+      "macro": "text",
+      "text": "text",
+      "splitto": "name",
+      "splitsize": "name",
+      "tabto": "name",
+      "vertical": "name",
+      "horizontal": "name",
+      "lineunit": "unit",
+      "textunit": "unit"
     }
   },
   "wake": {
@@ -907,7 +1105,7 @@
       ],
       "primitive": [
         "[<chain>] [<color>] [<shape>] <grapheme>",
-        "[<chain>] [this] split <small>",
+        "[<chain>] [this] <split> <small>",
         "[<chain>] <mark>",
         "[<chain>] <line>",
         "<chain>",
@@ -980,6 +1178,9 @@
       ],
       "letters": [
         "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
+      ],
+      "chord": [
+        "<mods> <unmodified>"
       ]
     },
     "code-scopes": {
@@ -1020,24 +1221,6 @@
       ],
       "letters": [
         "<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter> [<letter>]]]]]]]]]"
-      ],
-      "vertical": [
-        "up",
-        "down"
-      ],
-      "horizontal": [
-        "left",
-        "right"
-      ],
-      "lineunit": [
-        "line",
-        "lines"
-      ],
-      "textunit": [
-        "word",
-        "words",
-        "character",
-        "characters"
       ]
     }
   },
@@ -1051,90 +1234,62 @@
       "<pair> <wrap> <target>",
       "<void> <wrap> <target>",
       "<callaction> <target> [on <target>]",
+      "<customaction> <target>",
       "<reformat> <formatter> at <target>",
       "<reformat> <reformatter> at <target>",
-      "scratch that",
-      "redo that",
-      "sleep now",
-      "run <emacs>",
-      "go ahead",
-      "cancel",
-      "force <language>",
-      "clear language mode",
-      "number <number>",
-      "<small> times",
-      "repeat that [<small> [times]]",
-      "twice",
-      "again",
+      "<control>",
+      "<phrase>",
+      "<run> <emacs>",
+      "<force> <language>",
+      "<numb> <number>",
+      "<small> <times>",
+      "<repeat> [<small> [<times>]]",
+      "<again>",
       "cancel cancel",
       "<letter>",
       "<symbol>",
       "<arrow>",
       "<specialkey>",
       "<fkey>",
-      "<mods> <unmodified>",
-      "press <keys>",
-      "press <mods>",
-      "spell <letters>",
-      "ship <letters>",
+      "<chord>",
+      "<press> <keys>",
+      "<press> <mods>",
+      "<spell> <letters>",
       "<typed>",
       "<pair>",
-      "brief <abbreviation>",
-      "macro record",
-      "macro stop",
-      "macro play [<macro>]",
-      "macro save as <text>",
-      "split right",
-      "split down",
-      "split next",
-      "split last",
-      "split solo",
-      "split max",
-      "split rebalance",
-      "split grow [<small>]",
-      "split shrink [<small>]",
-      "go split <small>",
-      "tab next",
-      "tab previous",
-      "tab close",
-      "tab open",
-      "dictation mode",
-      "mixed mode",
+      "<brief> <abbreviation>",
+      "<macrocmd>",
+      "<macroplay> [<macro>]",
+      "<macrosave> as <text>",
+      "<split> <splitto>",
+      "<split> <splitsize> [<small>]",
+      "<gosplit> <small>",
+      "<tab> <tabto>",
+      "<mode>",
       "<formatter> <text>"
     ],
     "asleep": [
       "<wake>"
     ],
     "dictation": [
-      "command mode",
-      "dictation mode",
-      "mixed mode",
-      "sleep now",
-      "scratch that",
-      "press <keys>",
-      "press <mods>",
-      "capital",
-      "no cap",
-      "no space",
-      "capital that",
-      "no cap that",
-      "no space that",
-      "go <vertical> <small> <lineunit>",
-      "go <horizontal> <small> <textunit>",
-      "go line start",
-      "go line end",
-      "select <horizontal> <small> <textunit>",
-      "clear <horizontal> <small> <textunit>",
-      "scratch selection",
-      "select that",
-      "spell that [<formatter>] <letters>",
-      "format selection <formatter>",
-      "recent list",
-      "recent repeat <small>",
-      "recent copy <small>",
-      "copy to vocabulary",
-      "copy to vocabulary as <text>",
-      "copy to replacements as <text>",
+      "<commandmode>",
+      "<mode>",
+      "<control>",
+      "<press> <keys>",
+      "<press> <mods>",
+      "<nextcap>",
+      "<lastcap>",
+      "<go> <vertical> <small> <lineunit>",
+      "<motion> <horizontal> <small> <textunit>",
+      "<lineedge>",
+      "<selection>",
+      "<spellthat> [<formatter>] <letters>",
+      "<formatselection> <formatter>",
+      "<recentlist>",
+      "<recent> <small>",
+      "<vocab>",
+      "<vocab> as <text>",
+      "<replacements> as <text>",
       "formatted <formatter> <text>",
       "escape <text>",
       "<text>"

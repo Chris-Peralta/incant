@@ -22,17 +22,20 @@ type File struct {
 	Numbers  map[string]int      `json:"numbers"`
 	Plurals  map[string]string   `json:"plurals"`
 	Typed    map[string]string   `json:"typed"`
-	Commands map[string]string   `json:"commands"`
-	Modes    map[string]string   `json:"modes"`
+	// Drop ends a command to throw the utterance away.
+	Drop string `json:"drop"`
 	// Mixes name vocabularies made of others: their templates in order,
 	// and their rules, the first part's winning.
 	Mixes map[string][]string `json:"mixes"`
-	// Actions name the slots whose word is an action, and the command
-	// field ("position", "name" or "formatter") each other slot fills.
-	Actions struct {
-		Slots  []string          `json:"slots"`
-		Fields map[string]string `json:"fields"`
-	} `json:"actions"`
+	// Meanings say what a phrase's top-level bindings mean: Actions are
+	// the slots whose word is the action; Commands the slots and rules
+	// that name the command, the first one bound winning, as the word
+	// itself when empty; Fields the command field each fills.
+	Meanings struct {
+		Actions  []string          `json:"actions"`
+		Commands map[string]string `json:"commands"`
+		Fields   map[string]string `json:"fields"`
+	} `json:"meanings"`
 	Wake struct {
 		Phrase     string   `json:"phrase"`
 		Candidates []string `json:"candidates"`
@@ -87,7 +90,7 @@ func (f *File) Vocabulary(name, wake string) Grammar {
 		}
 	}
 	var templates []string
-	drop := f.Commands["drop"]
+	drop := f.Drop
 	for _, t := range raw {
 		if drop != "" && t != drop && !strings.Contains(t, "<wake>") && !strings.Contains(t, "<"+FreeSlot+">") {
 			t += " [" + drop + "]"

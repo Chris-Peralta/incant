@@ -129,7 +129,7 @@ func buildSpliced() error {
 	for _, ws := range g.Slots {
 		vocabWords = append(vocabWords, ws...)
 	}
-	vocabWords = append(vocabWords, strings.Fields(g.Commands["undo"]+" "+g.Commands["sleep"])...)
+	vocabWords = append(vocabWords, strings.Fields(strings.Join(g.Slots["control"], " "))...)
 	for _, c := range g.Wake.Candidates {
 		vocabWords = append(vocabWords, strings.Fields(c)...)
 	}
