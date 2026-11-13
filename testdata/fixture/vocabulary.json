@@ -30,7 +30,24 @@
       "reverse",
       "extend",
       "extend front",
-      "extend post"
+      "extend post",
+      "crown",
+      "center",
+      "bottom",
+      "fold",
+      "unfold",
+      "flash",
+      "highlight",
+      "follow",
+      "scout",
+      "scout all",
+      "define",
+      "reference",
+      "hover",
+      "type deaf",
+      "rename",
+      "quick fix",
+      "extract"
     ],
     "transfer": [
       "bring",
@@ -646,6 +663,10 @@
     "macrosave": [
       "macro save"
     ],
+    "scroll": [
+      "scroll up",
+      "scroll down"
+    ],
     "split": [
       "split"
     ],
@@ -1036,6 +1057,7 @@
       "macrocmd": "",
       "macroplay": "",
       "macrosave": "",
+      "scroll": "",
       "split": "",
       "gosplit": "",
       "tab": "",
@@ -1264,6 +1286,7 @@
       "<split> <splitto>",
       "<split> <splitsize> [<small>]",
       "<gosplit> <small>",
+      "<scroll> [<small>]",
       "<tab> <tabto>",
       "<mode>",
       "<formatter> <text>"

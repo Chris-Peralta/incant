@@ -8,7 +8,7 @@
 //	testaudio subset     copy the small CI subset into testdata/ci
 //
 // The *-script and *-tts pairs write and render the focused sets: run,
-// marks, dictate, transfer, lists, scopes, counts, keys, modes, windows, edits and edits2.
+// marks, dictate, transfer, lists, scopes, counts, keys, modes, windows, edits, edits2 and edits3.
 package main
 
 import (
@@ -37,7 +37,7 @@ func ext(parts ...string) string {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|lists-script|lists-tts|scopes-script|scopes-tts|scopes2-script|scopes2-tts|scopes3-script|scopes3-tts|counts-script|counts-tts|keys-script|keys-tts|modes-script|modes-tts|windows-script|windows-tts|edits-script|edits-tts|edits2-script|edits2-tts|render|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|lists-script|lists-tts|scopes-script|scopes-tts|scopes2-script|scopes2-tts|scopes3-script|scopes3-tts|counts-script|counts-tts|keys-script|keys-tts|modes-script|modes-tts|windows-script|windows-tts|edits-script|edits-tts|edits2-script|edits2-tts|edits3-script|edits3-tts|render|spliced|negatives|sessions|subset")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -113,9 +113,9 @@ func main() {
 		err = writeModesScript()
 	case "windows-script":
 		err = writeWindowsScript()
-	case "edits-script", "edits2-script":
+	case "edits-script", "edits2-script", "edits3-script":
 		err = writeEditsScript(flag.Arg(0))
-	case "scopes-tts", "scopes2-tts", "scopes3-tts", "counts-tts", "keys-tts", "modes-tts", "windows-tts", "edits-tts", "edits2-tts":
+	case "scopes-tts", "scopes2-tts", "scopes3-tts", "counts-tts", "keys-tts", "modes-tts", "windows-tts", "edits-tts", "edits2-tts", "edits3-tts":
 		name := strings.TrimSuffix(flag.Arg(0), "-tts")
 		var script *testset.Script
 		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", name+"-script.json")); err == nil {
