@@ -1,7 +1,9 @@
 {
-  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"], "customaction": ["push down"]},
+  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"], "customaction": ["push down"], "customcommand": ["git stage"]},
   "cases": [
     {"vocabulary": "awake", "input": "push down air", "expect": {"action": "push down", "color": "default", "letter": "air"}},
+    {"vocabulary": "awake", "input": "git stage", "expect": {"command": "git stage"}},
+    {"vocabulary": "awake", "input": "git stage air", "expect": null},
     {"vocabulary": "code", "input": "push down funk this", "expect": {"action": "push down", "modifiers": [{"type": "containing", "scope": "funk"}], "mark": "this"}},
     {"vocabulary": "awake", "input": "round wrap air", "expect": {"action": "wrap", "name": "round", "color": "default", "letter": "air"}},
     {"vocabulary": "awake", "input": "void wrap line bomb", "expect": {"action": "wrap", "name": "void", "modifiers": [{"type": "containing", "scope": "line"}], "color": "default", "letter": "bomb"}},

@@ -383,6 +383,7 @@
     ],
     "macro": [],
     "customaction": [],
+    "customcommand": [],
     "every": [
       "every"
     ],
@@ -1072,6 +1073,7 @@
       "recent": "",
       "vocab": "",
       "replacements": "",
+      "customcommand": "",
       "formatter": "dictate",
       "text": "prose"
     },
@@ -1257,6 +1259,7 @@
       "<void> <wrap> <target>",
       "<callaction> <target> [on <target>]",
       "<customaction> <target>",
+      "<customcommand>",
       "<reformat> <formatter> at <target>",
       "<reformat> <reformatter> at <target>",
       "<control>",
