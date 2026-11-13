@@ -34,7 +34,7 @@
       "crown",
       "center",
       "bottom",
-      "fold",
+      "collapse",
       "unfold",
       "flash",
       "highlight",
@@ -45,7 +45,7 @@
       "reference",
       "hover",
       "type deaf",
-      "rename",
+      "relabel",
       "quick fix",
       "extract"
     ],
