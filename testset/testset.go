@@ -39,6 +39,22 @@ type Clip struct {
 	Duration   float64 `json:"duration_s"`
 }
 
+// Set is an entry of testdata/sets.json, the generated command sets:
+// testaudio writes NAME-script.json and renders NAME-tts.
+type Set struct {
+	Name   string `json:"name"`
+	Covers string `json:"covers"`
+}
+
+func ReadSets(root string) ([]Set, error) {
+	data, err := os.ReadFile(filepath.Join(root, "testdata", "sets.json"))
+	if err != nil {
+		return nil, err
+	}
+	var sets []Set
+	return sets, json.Unmarshal(data, &sets)
+}
+
 func ReadScript(path string) (*Script, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

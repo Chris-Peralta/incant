@@ -30,7 +30,7 @@ var (
 	root        = flag.String("root", "..", "repository root")
 	configFile  = flag.String("configs", "", "config file (default ROOT/tools/bakeoff/configs.json)")
 	configName  = flag.String("config", "", "config name")
-	set         = flag.String("set", "commands-tts", "test set: commands-tts, commands-spliced, negatives, switch-gap")
+	set         = flag.String("set", "commands-tts", "test set: NAME-tts for a set in testdata/sets.json, commands-spliced, negatives, switch-gap, ci")
 	outDir      = flag.String("out", "", "results directory (default ROOT/testdata/external/bakeoff)")
 	workers     = flag.Int("workers", testset.HeavyThreads(), "parallel recognizers, one thread each")
 	limit       = flag.Int("limit", 0, "only the first N clips")

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/internal/testset"
 )
 
 var (
@@ -204,7 +205,15 @@ func summarize(dir string) (Summary, error) {
 	sum := Summary{Config: filepath.Base(dir), Commands: map[string]map[string]Metric{}, Wake: map[string]map[string]Metric{},
 		Negatives: map[string]FalseAccepts{}, SwitchGap: map[string]Metric{}, CPU: map[string]float64{}, Sample: map[string]float64{}, Words: map[string]float64{}}
 	wordBad, wordAll := map[string]int{}, map[string]int{}
-	for _, set := range []string{"commands-tts", "commands-spliced", "negatives", "switch-gap"} {
+	sets := []string{"commands-spliced", "negatives", "switch-gap"}
+	listed, err := testset.ReadSets(*root)
+	if err != nil {
+		return sum, err
+	}
+	for _, s := range listed {
+		sets = append(sets, s.Name+"-tts")
+	}
+	for _, set := range sets {
 		name := set
 		if *reportTag != "" {
 			name += "-" + *reportTag
@@ -303,7 +312,7 @@ func summarize(dir string) (Summary, error) {
 					cond["all"] = orNew(cond["all"])
 					cond["all"].add(r)
 				}
-				if r.Clip.Vocabulary != "asleep" {
+				if r.Clip.Vocabulary != "asleep" && (set == "commands-tts" || set == "commands-spliced") {
 					ok := correct(r)
 					for _, w := range strings.Fields(r.Clip.Text) {
 						wordAll[w]++

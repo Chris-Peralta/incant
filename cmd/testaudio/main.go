@@ -1,14 +1,14 @@
 // Command testaudio generates the seeded, deterministic test sets.
 //
-//	testaudio script     write testdata/commands-script.json
-//	testaudio tts        render commands-tts
-//	testaudio spliced    assemble commands-spliced from LibriSpeech words
-//	testaudio negatives  build the non-command audio
-//	testaudio sessions   build end-to-end session clips
-//	testaudio subset     copy the small CI subset into testdata/ci
+//	testaudio NAME-script  write testdata/NAME-script.json, for a set in testdata/sets.json
+//	testaudio NAME-tts     render it to testdata/external/sets/NAME-tts
+//	testaudio render       render any script: -script FILE -set NAME
+//	testaudio spliced      assemble commands-spliced from LibriSpeech words
+//	testaudio negatives    build the non-command audio
+//	testaudio sessions     build end-to-end session clips
+//	testaudio subset       copy the small CI subset into testdata/ci
 //
-// The *-script and *-tts pairs write and render the focused sets: run,
-// marks, dictate, transfer, lists, scopes, counts, keys, modes, windows, edits, edits2 and edits3.
+// "script" and "tts" are commands-script and commands-tts.
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"voxmacs/helper/internal/testset"
@@ -34,10 +35,37 @@ func ext(parts ...string) string {
 	return filepath.Join(append([]string{*root, "testdata", "external"}, parts...)...)
 }
 
+// scriptWriters write each set of testdata/sets.json.
+var scriptWriters = map[string]func() error{
+	"commands": writeScript,
+	"run":      writeRunScript,
+	"marks":    writeMarksScript,
+	"marks2":   writeMarks2Script,
+	"transfer": writeTransferScript,
+	"lists":    writeListsScript,
+	"scopes":   func() error { return writeScopesScript("scopes-script", scopesWords, scopesPerWord) },
+	"scopes2":  func() error { return writeScopesScript("scopes2-script", scopes2Words, scopes2PerWord) },
+	"scopes3":  func() error { return writeScopesScript("scopes3-script", scopes3Words, scopes3PerWord) },
+	"counts":   writeCountsScript,
+	"keys":     writeKeysScript,
+	"dictate":  writeDictationScript,
+	"modes":    writeModesScript,
+	"windows":  writeWindowsScript,
+	"edits":    func() error { return writeEditsScript("edits-script") },
+	"edits2":   func() error { return writeEditsScript("edits2-script") },
+	"edits3":   func() error { return writeEditsScript("edits3-script") },
+}
+
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] script|tts|run-script|run-tts|marks-script|marks-tts|dictate-script|dictate-tts|transfer-script|transfer-tts|lists-script|lists-tts|scopes-script|scopes-tts|scopes2-script|scopes2-tts|scopes3-script|scopes3-tts|counts-script|counts-tts|keys-script|keys-tts|modes-script|modes-tts|windows-script|windows-tts|edits-script|edits-tts|edits2-script|edits2-tts|edits3-script|edits3-tts|render|spliced|negatives|sessions|subset")
+		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] NAME-script|NAME-tts|render|spliced|negatives|sessions|subset")
+		if sets, err := testset.ReadSets(*root); err == nil {
+			fmt.Fprintln(os.Stderr, "sets (testdata/sets.json):")
+			for _, s := range sets {
+				fmt.Fprintf(os.Stderr, "  %-9s %s\n", s.Name, s.Covers)
+			}
+		}
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -45,81 +73,21 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
+	cmd := flag.Arg(0)
+	switch cmd {
+	case "script", "tts":
+		cmd = "commands-" + cmd
+	}
 	unlock, err := testset.LockHeavy(*root)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer unlock()
-	switch flag.Arg(0) {
-	case "script":
-		err = writeScript()
-	case "tts":
-		var script *testset.Script
-		if script, err = readScript(); err == nil {
-			err = renderTTS(script, "commands-tts")
-		}
-	case "run-script":
-		err = writeRunScript()
+	switch cmd {
 	case "render":
-		// Any script, for one-off measurements: -script FILE -set NAME.
 		var script *testset.Script
 		if script, err = testset.ReadScript(*scriptFile); err == nil {
 			err = renderTTS(script, *setName)
-		}
-	case "run-tts":
-		var script *testset.Script
-		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "run-script.json")); err == nil {
-			err = renderTTS(script, "run-tts")
-		}
-	case "marks-script":
-		err = writeMarksScript()
-	case "marks-tts":
-		var script *testset.Script
-		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "marks-script.json")); err == nil {
-			err = renderTTS(script, "marks-tts")
-		}
-	case "dictate-script":
-		err = writeDictationScript()
-	case "dictate-tts":
-		var script *testset.Script
-		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "dictate-script.json")); err == nil {
-			err = renderTTS(script, "dictate-tts")
-		}
-	case "transfer-script":
-		err = writeTransferScript()
-	case "transfer-tts":
-		var script *testset.Script
-		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "transfer-script.json")); err == nil {
-			err = renderTTS(script, "transfer-tts")
-		}
-	case "lists-script":
-		err = writeListsScript()
-	case "lists-tts":
-		var script *testset.Script
-		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", "lists-script.json")); err == nil {
-			err = renderTTS(script, "lists-tts")
-		}
-	case "scopes-script":
-		err = writeScopesScript("scopes-script", scopesWords, scopesPerWord)
-	case "scopes2-script":
-		err = writeScopesScript("scopes2-script", scopes2Words, scopes2PerWord)
-	case "scopes3-script":
-		err = writeScopesScript("scopes3-script", scopes3Words, scopes3PerWord)
-	case "counts-script":
-		err = writeCountsScript()
-	case "keys-script":
-		err = writeKeysScript()
-	case "modes-script":
-		err = writeModesScript()
-	case "windows-script":
-		err = writeWindowsScript()
-	case "edits-script", "edits2-script", "edits3-script":
-		err = writeEditsScript(flag.Arg(0))
-	case "scopes-tts", "scopes2-tts", "scopes3-tts", "counts-tts", "keys-tts", "modes-tts", "windows-tts", "edits-tts", "edits2-tts", "edits3-tts":
-		name := strings.TrimSuffix(flag.Arg(0), "-tts")
-		var script *testset.Script
-		if script, err = testset.ReadScript(filepath.Join(*root, "testdata", name+"-script.json")); err == nil {
-			err = renderTTS(script, flag.Arg(0))
 		}
 	case "spliced":
 		err = buildSpliced()
@@ -130,10 +98,34 @@ func main() {
 	case "subset":
 		err = buildSubset()
 	default:
-		flag.Usage()
-		os.Exit(2)
+		err = runSet(cmd)
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// runSet writes or renders a set of testdata/sets.json, cmd being
+// NAME-script or NAME-tts.
+func runSet(cmd string) error {
+	name, render := strings.CutSuffix(cmd, "-tts")
+	if !render {
+		name = strings.TrimSuffix(cmd, "-script")
+	}
+	sets, err := testset.ReadSets(*root)
+	if err != nil {
+		return err
+	}
+	if name == cmd || !slices.ContainsFunc(sets, func(s testset.Set) bool { return s.Name == name }) {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if !render {
+		return scriptWriters[name]()
+	}
+	script, err := testset.ReadScript(filepath.Join(*root, "testdata", name+"-script.json"))
+	if err != nil {
+		return err
+	}
+	return renderTTS(script, cmd)
 }

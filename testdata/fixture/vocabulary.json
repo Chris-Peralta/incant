@@ -228,7 +228,11 @@
       "source",
       "nothing",
       "clip",
-      "primary"
+      "primary",
+      "mark",
+      "yank",
+      "match",
+      "problem"
     ],
     "row": [
       "row",
