@@ -404,6 +404,9 @@
     "customaction": [],
     "customcommand": [],
     "customcount": [],
+    "customscope": [],
+    "customplural": [],
+    "custommark": [],
     "every": [
       "every"
     ],
@@ -876,6 +879,7 @@
         "[<chain>] [<color>] [<shape>] <grapheme>",
         "[<chain>] [this] <split> <small>",
         "[<chain>] <mark>",
+        "[<chain>] <custommark>",
         "[<chain>] <register> <letter>",
         "[<chain>] <line>",
         "<chain>",
@@ -902,10 +906,12 @@
       ],
       "kind": [
         "<scope>",
+        "<customscope>",
         "glyph <grapheme>"
       ],
       "pkind": [
-        "<plural>"
+        "<plural>",
+        "<customplural>"
       ],
       "line": [
         "<row> <small>",
@@ -957,11 +963,13 @@
       "kind": [
         "<scope>",
         "<codescope>",
+        "<customscope>",
         "glyph <grapheme>"
       ],
       "pkind": [
         "<plural>",
-        "<codeplural>"
+        "<codeplural>",
+        "<customplural>"
       ]
     },
     "dictation": {

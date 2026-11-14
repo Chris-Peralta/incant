@@ -1,5 +1,6 @@
 {
-  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"], "customaction": ["push down"], "customcommand": ["git stage"], "customcount": ["step over"], "snippet": ["for", "if"]},
+  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"], "customaction": ["push down"], "customcommand": ["git stage"], "customcount": ["step over"], "snippet": ["for", "if"], "customscope": ["member"], "customplural": ["members"], "custommark": ["anchor"]},
+  "custom_plurals": {"members": "member"},
   "cases": [
     {"vocabulary": "awake", "input": "push down air", "expect": {"action": "push down", "color": "default", "letter": "air"}},
     {"vocabulary": "awake", "input": "git stage", "expect": {"command": "git stage"}},
@@ -290,6 +291,13 @@
     {"vocabulary": "awake", "input": "take three lines", "expect": {"action": "take", "modifiers": [{"type": "count", "scope": "line", "count": 3}], "mark": "this"}},
     {"vocabulary": "awake", "input": "take three lines backward", "expect": {"action": "take", "modifiers": [{"type": "count", "scope": "line", "count": -3}], "mark": "this"}},
     {"vocabulary": "awake", "input": "chuck token backward air", "expect": {"action": "chuck", "modifiers": [{"type": "count", "scope": "token", "count": -1}], "color": "default", "letter": "air"}},
+    {"vocabulary": "awake", "input": "take member air", "expect": {"action": "take", "modifiers": [{"type": "containing", "scope": "member"}], "color": "default", "letter": "air"}},
+    {"vocabulary": "code", "input": "chuck every member funk air", "expect": {"action": "chuck", "modifiers": [{"type": "every", "scope": "member"}, {"type": "containing", "scope": "funk"}], "color": "default", "letter": "air"}},
+    {"vocabulary": "awake", "input": "take three members", "expect": {"action": "take", "modifiers": [{"type": "count", "scope": "member", "count": 3}], "mark": "this"}},
+    {"vocabulary": "code", "input": "take three members", "expect": {"action": "take", "modifiers": [{"type": "count", "scope": "member", "count": 3}], "mark": "this"}},
+    {"vocabulary": "awake", "input": "chuck anchor", "expect": {"action": "chuck", "mark": "anchor"}},
+    {"vocabulary": "code", "input": "take line anchor", "expect": {"action": "take", "modifiers": [{"type": "containing", "scope": "line"}], "mark": "anchor"}},
+    {"vocabulary": "awake", "input": "take member", "expect": {"action": "take", "modifiers": [{"type": "containing", "scope": "member"}], "mark": "this"}},
     {"vocabulary": "awake", "input": "take every twenty two lines", "expect": {"action": "take", "modifiers": [{"type": "count", "scope": "line", "count": 22, "every": true}], "mark": "this"}},
     {"vocabulary": "code", "input": "take first two args", "expect": {"action": "take", "modifiers": [{"type": "ordinal", "scope": "arg", "index": 1, "count": 2}], "mark": "this"}},
     {"vocabulary": "code", "input": "take last two funks blue air", "expect": {"action": "take", "modifiers": [{"type": "ordinal", "scope": "funk", "index": -2, "count": 2}], "color": "blue", "letter": "air"}},
