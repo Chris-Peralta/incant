@@ -51,9 +51,12 @@ var scriptWriters = map[string]func() error{
 	"dictate":  writeDictationScript,
 	"modes":    writeModesScript,
 	"windows":  writeWindowsScript,
+	"families": writeFamiliesScript,
 	"edits":    func() error { return writeEditsScript("edits-script") },
 	"edits2":   func() error { return writeEditsScript("edits2-script") },
 	"edits3":   func() error { return writeEditsScript("edits3-script") },
+	"edits4":   writeEdits4Script,
+	"edits5":   writeEdits5Script,
 }
 
 func main() {

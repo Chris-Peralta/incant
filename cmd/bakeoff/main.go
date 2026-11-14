@@ -42,6 +42,7 @@ var (
 	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default ROOT/grammar/vocabulary.json)")
 	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives, such as code or dictation; clips marked with another vocabulary use theirs")
 	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
+	familyCmds  = flag.String("family-commands", "", "file of the families' spoken commands (tools/emacs-commands.sh) filling the customcommand slot, as if every family's mode were on")
 	awakeNeg    = flag.Bool("awake", true, "negatives: also run the awake vocabulary (false to measure only false wakes)")
 	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
 	earlyStop   = flag.Bool("early-stop", true, "stop feeding a clip's trailing silence once the recognizer is idle")
@@ -178,6 +179,13 @@ func run(cfg namedConfig) error {
 			return err
 		}
 		g.Slots["emacs"] = names
+	}
+	if *familyCmds != "" {
+		names, err := testset.ReadLines(*familyCmds)
+		if err != nil {
+			return err
+		}
+		g.Slots["customcommand"] = names
 	}
 	jobs, err := buildJobs(g)
 	if err != nil {

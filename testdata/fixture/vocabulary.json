@@ -234,6 +234,9 @@
       "match",
       "problem"
     ],
+    "register": [
+      "register"
+    ],
     "row": [
       "row",
       "up",
@@ -689,11 +692,38 @@
       "tab next",
       "tab previous",
       "tab close",
-      "tab open"
+      "tab open",
+      "mark",
+      "go back",
+      "global go back",
+      "rectangle kill",
+      "rectangle copy",
+      "rectangle yank",
+      "rectangle open",
+      "rectangle clear",
+      "rectangle type",
+      "rectangle mark",
+      "rectangle number"
     ],
     "countcommand": [
       "split grow",
-      "split shrink"
+      "split shrink",
+      "term left",
+      "term right",
+      "term up",
+      "term down",
+      "term kill",
+      "transpose char",
+      "transpose word",
+      "transpose line",
+      "transpose term",
+      "transpose sentence"
+    ],
+    "lookup": [
+      "describe function",
+      "describe variable",
+      "apropos",
+      "manual"
     ],
     "gosplit": [
       "go split"
@@ -1064,6 +1094,7 @@
       "prefix": "",
       "rowcommand": "",
       "countcommand": "",
+      "lookup": "",
       "gosplit": "",
       "nextcap": "",
       "lastcap": "",
@@ -1131,6 +1162,7 @@
         "[<chain>] [<color>] [<shape>] <grapheme>",
         "[<chain>] [this] <split> <small>",
         "[<chain>] <mark>",
+        "[<chain>] <register> <letter>",
         "[<chain>] <line>",
         "<chain>",
         "[<chain>] <car> <grapheme>",
@@ -1288,6 +1320,7 @@
       "<macrosave> as <text>",
       "<rowcommand>",
       "<countcommand> [<small>]",
+      "<lookup> <text>",
       "<gosplit> <small>",
       "<scroll> [<small>]",
       "<prefix> [<small>]",
