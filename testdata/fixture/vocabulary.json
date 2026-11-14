@@ -668,6 +668,9 @@
       "scroll up",
       "scroll down"
     ],
+    "prefix": [
+      "prefix"
+    ],
     "split": [
       "split"
     ],
@@ -1054,6 +1057,7 @@
       "macroplay": "",
       "macrosave": "",
       "scroll": "",
+      "prefix": "",
       "rowcommand": "",
       "countcommand": "",
       "gosplit": "",
@@ -1282,6 +1286,7 @@
       "<countcommand> [<small>]",
       "<gosplit> <small>",
       "<scroll> [<small>]",
+      "<prefix> [<small>]",
       "<mode>",
       "<formatter> <text>"
     ],

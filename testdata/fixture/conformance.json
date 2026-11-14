@@ -53,6 +53,8 @@
     {"vocabulary": "awake", "input": "split shrink five", "expect": {"command": "split shrink", "count": 5}},
     {"vocabulary": "code", "input": "go split two", "expect": {"command": "go split", "count": 2}},
     {"vocabulary": "awake", "input": "tab next", "expect": {"command": "tab next"}},
+    {"vocabulary": "awake", "input": "prefix", "expect": {"command": "prefix"}},
+    {"vocabulary": "awake", "input": "prefix three", "expect": {"command": "prefix", "count": 3}},
     {"vocabulary": "awake", "input": "tab open", "expect": {"command": "tab open"}},
     {"vocabulary": "awake", "input": "tab", "expect": {"command": "key", "keys": [["tab"]]}},
     {"vocabulary": "mixed", "input": "split down", "expect": {"command": "split down"}},
