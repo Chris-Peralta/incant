@@ -25,3 +25,18 @@ func TestCacheClosesTheLeastRecentlyUsed(t *testing.T) {
 		t.Errorf("closed %v after clear", closed)
 	}
 }
+
+func TestCacheTakeHandsOverWithoutClosing(t *testing.T) {
+	var closed []string
+	c := newCache(2, func(v string) { closed = append(closed, v) })
+	c.put("a", "A")
+	c.put("b", "B")
+	if v, ok := c.take("a"); !ok || v != "A" {
+		t.Fatalf("take a = %q, %v", v, ok)
+	}
+	c.put("c", "C")
+	c.put("d", "D")
+	if _, ok := c.get("a"); ok || !slices.Equal(closed, []string{"B"}) {
+		t.Fatalf("closed %v, want only B", closed)
+	}
+}

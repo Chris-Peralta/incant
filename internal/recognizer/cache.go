@@ -1,5 +1,7 @@
 package recognizer
 
+import "slices"
+
 // cache keeps the most recently used values up to a size, closing those
 // it drops. The current value is never dropped, since it is the newest.
 type cache[V any] struct {
@@ -17,6 +19,16 @@ func (c *cache[V]) get(k string) (V, bool) {
 	v, ok := c.values[k]
 	if ok {
 		c.touch(k)
+	}
+	return v, ok
+}
+
+// take removes and returns k's value without closing it.
+func (c *cache[V]) take(k string) (V, bool) {
+	v, ok := c.values[k]
+	if ok {
+		delete(c.values, k)
+		c.order = slices.DeleteFunc(c.order, func(o string) bool { return o == k })
 	}
 	return v, ok
 }

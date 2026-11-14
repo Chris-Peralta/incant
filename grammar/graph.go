@@ -74,6 +74,16 @@ func (n *nfa) build(m *Matcher, s seq, from int, cache map[string]*Graph) int {
 			n.eps[from] = append(n.eps[from], to)
 			end := n.build(m, nd.optional, from, cache)
 			n.eps[end] = append(n.eps[end], to)
+		case nd.literal != nil:
+			cur := from
+			for i, w := range nd.literal {
+				next := to
+				if i < len(nd.literal)-1 {
+					next = n.add()
+				}
+				n.next[cur][w] = append(n.next[cur][w], next)
+				cur = next
+			}
 		case nd.slot != "":
 			if _, ok := m.rules[nd.slot]; ok {
 				n.embed(m.ruleGraph(nd.slot, cache), from, to)

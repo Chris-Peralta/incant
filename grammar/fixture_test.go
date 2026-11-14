@@ -72,21 +72,23 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 	// ("skis"); a line mark is in a target and an arrow key is not
 	// ("up"); "inside" is a modifier alone or before "car"; an action
 	// only starts a command ("comment", "call"); "capital" is a dictation command
-	// and a reformatter after "format"; "go" starts two motions; a row
+	// and a reformatter after "format"; a row
 	// command is said alone and a mark only in a target ("mark"). A
-	// command's argument only follows its command word.
+	// command's argument only follows its command word. "wrap" after a
+	// snippet is the same action as after a pair.
 	pairs := map[[2]string]bool{
 		{"formatter", "scope"}: true, {"plural", "scope"}: true, {"codeplural", "codescope"}: true,
 		{"pair", "scope"}: true, {"pair", "plural"}: true, {"arrow", "row"}: true, {"side", "modifier"}: true,
 		{"action", "codescope"}: true, {"callaction", "codescope"}: true,
-		{"nextcap", "reformatter"}: true, {"go", "motion"}: true, {"rowcommand", "mark"}: true,
+		{"{capital}", "reformatter"}: true, {"rowcommand", "mark"}: true,
+		{"wrap", "snipwrap"}: true,
 	}
 	arguments := []string{"vertical", "horizontal", "lineunit", "textunit"}
 	shared := func(a, b string) bool {
 		return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] || slices.Contains(arguments, a) || slices.Contains(arguments, b)
 	}
 	claim := func(word, by string) {
-		if prev, ok := owner[word]; ok && !shared(prev, by) {
+		if prev, ok := owner[word]; ok && prev != by && !shared(prev, by) {
 			t.Errorf("word %q used by both %s and %s", word, prev, by)
 		}
 		owner[word] = by
@@ -97,6 +99,15 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 		}
 		for _, w := range words {
 			claim(w, slot)
+		}
+	}
+	for _, ts := range f.Templates {
+		for _, tm := range ts {
+			for _, tok := range tokenize(tm) {
+				if strings.HasPrefix(tok, "{") {
+					claim(tok[1:len(tok)-1], tok)
+				}
+			}
 		}
 	}
 	if len(f.Slots["letter"]) != 26 || len(f.Letters) != 26 {

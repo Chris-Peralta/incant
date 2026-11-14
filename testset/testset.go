@@ -42,8 +42,31 @@ type Clip struct {
 // Set is an entry of testdata/sets.json, the generated command sets:
 // testaudio writes NAME-script.json and renders NAME-tts.
 type Set struct {
-	Name   string `json:"name"`
-	Covers string `json:"covers"`
+	Name   string  `json:"name"`
+	Covers string  `json:"covers"`
+	Sample *Sample `json:"sample,omitempty"`
+}
+
+// Sample writes a set's script from phrases sampled from the grammar
+// instead of a hand-written generator: PerEntry phrases for each entry of
+// each slot in Entries (all its entries when the list is empty), in
+// Vocabulary (awake by default). Fill names a JSON file under testdata
+// mapping runtime slots to words, as the bake-off's -slots fills them.
+type Sample struct {
+	Vocabulary string              `json:"vocabulary,omitempty"`
+	Entries    map[string][]string `json:"entries"`
+	PerEntry   int                 `json:"per_entry"`
+	Fill       string              `json:"fill,omitempty"`
+}
+
+// ReadSlots reads a JSON file mapping slot names to words.
+func ReadSlots(path string) (map[string][]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var slots map[string][]string
+	return slots, json.Unmarshal(data, &slots)
 }
 
 func ReadSets(root string) ([]Set, error) {

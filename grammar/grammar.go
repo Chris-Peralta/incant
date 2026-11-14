@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -26,7 +27,7 @@ type File struct {
 	// Meanings say what a phrase's top-level bindings mean: Actions are
 	// the slots whose word is the action; Commands the slots and rules
 	// that name the command, the first one bound winning, as the word
-	// itself when empty.
+	// itself when empty. A template's {literal} names the command too.
 	Meanings struct {
 		Actions  []string          `json:"actions"`
 		Commands map[string]string `json:"commands"`
@@ -93,6 +94,26 @@ func (f *File) Vocabulary(name, wake string) Grammar {
 		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
 	}
 	return Grammar{Slots: f.Slots, Rules: rules, Templates: templates}
+}
+
+// Literals returns the {literal} phrases of every template, in order.
+func (f *File) Literals() []string {
+	var out []string
+	names := make([]string, 0, len(f.Templates))
+	for name := range f.Templates {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for _, t := range f.Templates[name] {
+			for _, tok := range tokenize(t) {
+				if lit := strings.Trim(tok, "{}"); strings.HasPrefix(tok, "{") && !slices.Contains(out, lit) {
+					out = append(out, lit)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Binding is what one slot, rule or free text matched. A rule's
@@ -250,6 +271,11 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 	case n.isOpt:
 		m.seq(n.optional, words, bs, next)
 		next(words, bs)
+	case n.literal != nil:
+		if len(words) >= len(n.literal) && slices.Equal(words[:len(n.literal)], n.literal) {
+			lit := strings.Join(n.literal, " ")
+			next(words[len(n.literal):], bind(Binding{Name: Literal(lit), Value: lit}))
+		}
 	case n.slot == FreeSlot:
 		if len(words) > 0 {
 			k(nil, bind(Binding{Name: FreeSlot, Value: strings.Join(words, " ")}))
@@ -313,9 +339,14 @@ func (m *Matcher) Words() []string {
 type node struct {
 	word     string
 	slot     string
+	literal  []string // a {renamable literal}'s words
 	optional []node
 	isOpt    bool
 }
+
+// Literal is the binding name of a {renamable literal}: a phrase written
+// in the template, which names the command as a slot entry would.
+func Literal(words string) string { return "{" + words + "}" }
 
 type seq []node
 
@@ -338,11 +369,23 @@ func parseTemplate(t string) (seq, error) {
 	return s, nil
 }
 
+// tokenize splits a template into words, brackets, <slots> and
+// {literals}, a literal's words joined by single spaces.
 func tokenize(t string) []string {
-	t = strings.ReplaceAll(t, "[", " [ ")
-	t = strings.ReplaceAll(t, "]", " ] ")
-	return strings.Fields(strings.ToLower(t))
+	var toks []string
+	for _, part := range literalRE.FindAllString(strings.ToLower(t), -1) {
+		if strings.HasPrefix(part, "{") {
+			toks = append(toks, Literal(strings.Join(strings.Fields(part[1:len(part)-1]), " ")))
+			continue
+		}
+		part = strings.ReplaceAll(part, "[", " [ ")
+		part = strings.ReplaceAll(part, "]", " ] ")
+		toks = append(toks, strings.Fields(part)...)
+	}
+	return toks
 }
+
+var literalRE = regexp.MustCompile(`\{[^}]*\}|[^{]+`)
 
 func parseSeq(toks []string) (seq, []string, error) {
 	var s seq
@@ -361,6 +404,9 @@ func parseSeq(toks []string) (seq, []string, error) {
 			}
 			s = append(s, node{isOpt: true, optional: inner})
 			toks = rest[1:]
+		case strings.HasPrefix(tok, "{"):
+			s = append(s, node{literal: strings.Fields(tok[1 : len(tok)-1])})
+			toks = toks[1:]
 		case strings.HasPrefix(tok, "<") && strings.HasSuffix(tok, ">"):
 			s = append(s, node{slot: tok[1 : len(tok)-1]})
 			toks = toks[1:]

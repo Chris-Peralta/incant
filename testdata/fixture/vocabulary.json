@@ -47,7 +47,12 @@
       "type deaf",
       "relabel",
       "quick fix",
-      "extract"
+      "extract",
+      "narrow",
+      "tidy",
+      "fuse",
+      "break point",
+      "snip make"
     ],
     "transfer": [
       "bring",
@@ -67,6 +72,13 @@
       "wrap",
       "repack"
     ],
+    "snipwrap": [
+      "wrap"
+    ],
+    "snip": [
+      "snip"
+    ],
+    "snippet": [],
     "void": [
       "void"
     ],
@@ -391,6 +403,7 @@
     "macro": [],
     "customaction": [],
     "customcommand": [],
+    "customcount": [],
     "every": [
       "every"
     ],
@@ -614,69 +627,8 @@
       "character",
       "characters"
     ],
-    "control": [
-      "scratch that",
-      "sleep now"
-    ],
-    "phrase": [
-      "redo that",
-      "go ahead",
-      "cancel",
-      "clear language mode"
-    ],
-    "selection": [
-      "scratch selection",
-      "select that"
-    ],
-    "mode": [
-      "dictation mode",
-      "mixed mode"
-    ],
-    "commandmode": [
-      "command mode"
-    ],
-    "run": [
-      "run"
-    ],
-    "force": [
-      "force"
-    ],
-    "times": [
-      "times"
-    ],
-    "repeat": [
-      "repeat that"
-    ],
-    "again": [
-      "twice",
-      "again"
-    ],
     "press": [
       "press"
-    ],
-    "spell": [
-      "spell",
-      "ship"
-    ],
-    "brief": [
-      "brief"
-    ],
-    "macrocmd": [
-      "macro record",
-      "macro stop"
-    ],
-    "macroplay": [
-      "macro play"
-    ],
-    "macrosave": [
-      "macro save"
-    ],
-    "scroll": [
-      "scroll up",
-      "scroll down"
-    ],
-    "prefix": [
-      "prefix"
     ],
     "split": [
       "split"
@@ -703,7 +655,18 @@
       "rectangle clear",
       "rectangle type",
       "rectangle mark",
-      "rectangle number"
+      "rectangle number",
+      "find next",
+      "find last",
+      "widen buffer",
+      "debug start",
+      "tutorial resume",
+      "command history",
+      "help voxmacs",
+      "help alphabet",
+      "help symbols",
+      "help formatters",
+      "help scopes"
     ],
     "countcommand": [
       "split grow",
@@ -723,51 +686,13 @@
       "describe function",
       "describe variable",
       "apropos",
-      "manual"
-    ],
-    "gosplit": [
-      "go split"
-    ],
-    "nextcap": [
-      "capital",
-      "no cap",
-      "no space"
-    ],
-    "lastcap": [
-      "capital that",
-      "no cap that",
-      "no space that"
-    ],
-    "go": [
-      "go"
-    ],
-    "motion": [
-      "go",
-      "select",
-      "clear"
-    ],
-    "lineedge": [
-      "go line start",
-      "go line end"
-    ],
-    "spellthat": [
-      "spell that"
-    ],
-    "formatselection": [
-      "format selection"
-    ],
-    "recentlist": [
-      "recent list"
-    ],
-    "recent": [
-      "recent repeat",
-      "recent copy"
-    ],
-    "vocab": [
-      "copy to vocabulary"
-    ],
-    "replacements": [
-      "copy to replacements"
+      "manual",
+      "find",
+      "find back",
+      "replace",
+      "switch buffer",
+      "occur",
+      "help search"
     ]
   },
   "letters": {
@@ -797,40 +722,6 @@
     "lex": "x",
     "yard": "y",
     "zone": "z"
-  },
-  "symbols": {
-    "dot": ".",
-    "comma": ",",
-    "semi": ";",
-    "colon": ":",
-    "question": "?",
-    "bang": "!",
-    "star": "*",
-    "pound": "#",
-    "percent": "%",
-    "at sign": "@",
-    "amper": "&",
-    "minus": "-",
-    "equals": "=",
-    "plus": "+",
-    "tilde": "~",
-    "underscore": "_",
-    "left paren": "(",
-    "right paren": ")",
-    "left square": "[",
-    "right square": "]",
-    "left brace": "{",
-    "right brace": "}",
-    "left angle": "<",
-    "right angle": ">",
-    "slash": "/",
-    "backslash": "\\",
-    "caret": "^",
-    "pipe": "|",
-    "quote": "'",
-    "double quote": "\"",
-    "grave": "`",
-    "dollar": "$"
   },
   "ordinals": {
     "first": 1,
@@ -884,158 +775,6 @@
     "eighty": 80,
     "ninety": 90
   },
-  "plurals": {
-    "full lines": "full line",
-    "lines": "line",
-    "short blocks": "short block",
-    "blocks": "block",
-    "code cells": "code cell",
-    "chars": "char",
-    "sub sub sections": "sub sub section",
-    "sub sections": "sub section",
-    "sub paragraphs": "sub paragraph",
-    "subs": "sub",
-    "tokens": "token",
-    "sentences": "sentence",
-    "files": "file",
-    "links": "link",
-    "left paints": "left paint",
-    "right paints": "right paint",
-    "short paints": "short paint",
-    "paints": "paint",
-    "instances": "instance",
-    "strings": "string",
-    "pairs": "pair",
-    "rounds": "round",
-    "boxes": "box",
-    "curlies": "curly",
-    "diamonds": "diamond",
-    "quads": "quad",
-    "twins": "twin",
-    "skis": "skis",
-    "escaped rounds": "escaped round",
-    "escaped boxes": "escaped box",
-    "escaped quads": "escaped quad",
-    "escaped twins": "escaped twin",
-    "sections": "section",
-    "parts": "part",
-    "chapters": "chapter",
-    "paragraphs": "paragraph",
-    "environments": "environment",
-    "commands": "command",
-    "elements": "element",
-    "tags": "tags",
-    "start tags": "start tag",
-    "end tags": "end tag",
-    "funk names": "funk name",
-    "class names": "class name",
-    "params": "params",
-    "funks": "funk",
-    "args": "arg",
-    "statements": "statement",
-    "classes": "class",
-    "calls": "call",
-    "comments": "comment",
-    "lambdas": "lambda",
-    "lists": "list",
-    "maps": "map",
-    "items": "item",
-    "keys": "key",
-    "values": "value",
-    "names": "name",
-    "types": "type",
-    "conditions": "condition",
-    "identifiers": "identifier",
-    "invokes": "invoke",
-    "branches": "branch",
-    "if states": "if state",
-    "regexes": "regex",
-    "units": "unit",
-    "selectors": "selector",
-    "attributes": "attribute"
-  },
-  "typed": {
-    "new line": "\n",
-    "double dash": "--",
-    "triple quote": "'''",
-    "triple grave": "```",
-    "dot dot": "..",
-    "ellipsis": "...",
-    "comma and": ", ",
-    "arrow": "->",
-    "dub arrow": "=>"
-  },
-  "abbreviations": {
-    "argument": "arg",
-    "arguments": "args",
-    "attribute": "attr",
-    "boolean": "bool",
-    "buffer": "buf",
-    "character": "char",
-    "configuration": "config",
-    "context": "ctx",
-    "database": "db",
-    "directory": "dir",
-    "document": "doc",
-    "environment": "env",
-    "error": "err",
-    "expression": "expr",
-    "function": "func",
-    "index": "idx",
-    "information": "info",
-    "initialize": "init",
-    "iterator": "iter",
-    "length": "len",
-    "library": "lib",
-    "maximum": "max",
-    "message": "msg",
-    "minimum": "min",
-    "number": "num",
-    "object": "obj",
-    "parameter": "param",
-    "pointer": "ptr",
-    "previous": "prev",
-    "reference": "ref",
-    "request": "req",
-    "response": "resp",
-    "source": "src",
-    "temporary": "temp",
-    "utilities": "utils",
-    "value": "val",
-    "variable": "var"
-  },
-  "languages": {
-    "python": "python",
-    "java script": "js",
-    "type script": "typescript",
-    "rust": "rust",
-    "go lang": "go",
-    "c plus plus": "cpp",
-    "c sharp": "csharp",
-    "c lang": "c",
-    "java": "java",
-    "ruby": "ruby",
-    "lua": "lua",
-    "bash": "sh",
-    "c s s": "css",
-    "h t m l": "html",
-    "json": "json",
-    "yaml": "yaml",
-    "markdown": "markdown",
-    "emacs lisp": "elisp"
-  },
-  "punctuation": {
-    "comma": ",",
-    "period": ".",
-    "full stop": ".",
-    "question mark": "?",
-    "exclamation mark": "!",
-    "exclamation point": "!",
-    "colon": ":",
-    "semicolon": ";",
-    "new line": "\n",
-    "new paragraph": "\n\n"
-  },
   "drop": "cancel cancel",
   "mixes": {
     "code": [
@@ -1060,22 +799,14 @@
       "paste",
       "drag",
       "wrap",
+      "snipwrap",
+      "snip",
       "callaction",
       "reformat",
       "customaction"
     ],
     "commands": {
-      "control": "",
-      "phrase": "",
-      "selection": "",
-      "mode": "",
-      "commandmode": "",
-      "run": "",
-      "force": "",
       "numb": "",
-      "times": "",
-      "repeat": "",
-      "again": "",
       "press": "key",
       "letter": "key",
       "symbol": "key",
@@ -1083,31 +814,13 @@
       "specialkey": "key",
       "fkey": "key",
       "chord": "key",
-      "spell": "",
       "typed": "type",
       "pair": "pair",
-      "brief": "",
-      "macrocmd": "",
-      "macroplay": "",
-      "macrosave": "",
-      "scroll": "",
-      "prefix": "",
       "rowcommand": "",
       "countcommand": "",
       "lookup": "",
-      "gosplit": "",
-      "nextcap": "",
-      "lastcap": "",
-      "lineedge": "",
-      "go": "",
-      "motion": "",
-      "spellthat": "",
-      "formatselection": "",
-      "recentlist": "",
-      "recent": "",
-      "vocab": "",
-      "replacements": "",
       "customcommand": "",
+      "customcount": "",
       "formatter": "dictate",
       "text": "prose"
     },
@@ -1137,7 +850,8 @@
       "vertical": "name",
       "horizontal": "name",
       "lineunit": "unit",
-      "textunit": "unit"
+      "textunit": "unit",
+      "snippet": "snippet"
     }
   },
   "wake": {
@@ -1289,19 +1003,27 @@
       "<drag> [<target>]",
       "<pair> <wrap> <target>",
       "<void> <wrap> <target>",
+      "<snippet> <snipwrap> <target>",
+      "<snip> <snippet> [<position> <target>]",
       "<callaction> <target> [on <target>]",
       "<customaction> <target>",
       "<customcommand>",
+      "<customcount> [<small>]",
       "<reformat> <formatter> at <target>",
       "<reformat> <reformatter> at <target>",
-      "<control>",
-      "<phrase>",
-      "<run> <emacs>",
-      "<force> <language>",
+      "{scratch that}",
+      "{sleep now}",
+      "{redo that}",
+      "{go ahead}",
+      "{cancel}",
+      "{clear language mode}",
+      "{run} <emacs>",
+      "{force} <language>",
       "<numb> <number>",
-      "<small> <times>",
-      "<repeat> [<small> [<times>]]",
-      "<again>",
+      "<small> {times}",
+      "{repeat that} [<small> [{times}]]",
+      "{twice}",
+      "{again}",
       "cancel cancel",
       "<letter>",
       "<symbol>",
@@ -1311,44 +1033,59 @@
       "<chord>",
       "<press> <keys>",
       "<press> <mods>",
-      "<spell> <letters>",
+      "{spell} <letters>",
+      "{ship} <letters>",
       "<typed>",
       "<pair>",
-      "<brief> <abbreviation>",
-      "<macrocmd>",
-      "<macroplay> [<macro>]",
-      "<macrosave> as <text>",
+      "{brief} <abbreviation>",
+      "{macro record}",
+      "{macro stop}",
+      "{macro play} [<macro>]",
+      "{macro save} as <text>",
       "<rowcommand>",
       "<countcommand> [<small>]",
       "<lookup> <text>",
-      "<gosplit> <small>",
-      "<scroll> [<small>]",
-      "<prefix> [<small>]",
-      "<mode>",
+      "{go split} <small>",
+      "{scroll up} [<small>]",
+      "{scroll down} [<small>]",
+      "{prefix} [<small>]",
+      "{dictation mode}",
+      "{mixed mode}",
       "<formatter> <text>"
     ],
     "asleep": [
       "<wake>"
     ],
     "dictation": [
-      "<commandmode>",
-      "<mode>",
-      "<control>",
+      "{command mode}",
+      "{dictation mode}",
+      "{mixed mode}",
+      "{scratch that}",
+      "{sleep now}",
       "<press> <keys>",
       "<press> <mods>",
-      "<nextcap>",
-      "<lastcap>",
-      "<go> <vertical> <small> <lineunit>",
-      "<motion> <horizontal> <small> <textunit>",
-      "<lineedge>",
-      "<selection>",
-      "<spellthat> [<formatter>] <letters>",
-      "<formatselection> <formatter>",
-      "<recentlist>",
-      "<recent> <small>",
-      "<vocab>",
-      "<vocab> as <text>",
-      "<replacements> as <text>",
+      "{capital}",
+      "{no cap}",
+      "{no space}",
+      "{capital that}",
+      "{no cap that}",
+      "{no space that}",
+      "{go} <vertical> <small> <lineunit>",
+      "{go} <horizontal> <small> <textunit>",
+      "{select} <horizontal> <small> <textunit>",
+      "{clear} <horizontal> <small> <textunit>",
+      "{go line start}",
+      "{go line end}",
+      "{scratch selection}",
+      "{select that}",
+      "{spell that} [<formatter>] <letters>",
+      "{format selection} <formatter>",
+      "{recent list}",
+      "{recent repeat} <small>",
+      "{recent copy} <small>",
+      "{copy to vocabulary}",
+      "{copy to vocabulary} as <text>",
+      "{copy to replacements} as <text>",
       "formatted <formatter> <text>",
       "escape <text>",
       "<text>"

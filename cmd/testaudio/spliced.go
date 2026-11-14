@@ -125,14 +125,13 @@ func buildSpliced() error {
 	if err != nil {
 		return err
 	}
-	var vocabWords []string
+	var phrases []string
 	for _, ws := range g.Slots {
-		vocabWords = append(vocabWords, ws...)
+		phrases = append(phrases, ws...)
 	}
-	vocabWords = append(vocabWords, strings.Fields(strings.Join(g.Slots["control"], " "))...)
-	for _, c := range g.Wake.Candidates {
-		vocabWords = append(vocabWords, strings.Fields(c)...)
-	}
+	phrases = append(phrases, g.Literals()...)
+	phrases = append(phrases, g.Wake.Candidates...)
+	vocabWords := strings.Fields(strings.Join(phrases, " "))
 	sort.Strings(vocabWords)
 	var found, missing []string
 	for _, w := range uniq(vocabWords) {

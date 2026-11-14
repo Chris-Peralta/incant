@@ -1,6 +1,7 @@
 // Command testaudio generates the seeded, deterministic test sets.
 //
-//	testaudio NAME-script  write testdata/NAME-script.json, for a set in testdata/sets.json
+//	testaudio NAME-script  write testdata/NAME-script.json, for a set in testdata/sets.json,
+//	                       with its writer or from its "sample"
 //	testaudio NAME-tts     render it to testdata/external/sets/NAME-tts
 //	testaudio render       render any script: -script FILE -set NAME
 //	testaudio spliced      assemble commands-spliced from LibriSpeech words
@@ -124,7 +125,11 @@ func runSet(cmd string) error {
 		os.Exit(2)
 	}
 	if !render {
-		return scriptWriters[name]()
+		if w := scriptWriters[name]; w != nil {
+			return w()
+		}
+		i := slices.IndexFunc(sets, func(s testset.Set) bool { return s.Name == name })
+		return writeSampledScript(name, sets[i].Sample)
 	}
 	script, err := testset.ReadScript(filepath.Join(*root, "testdata", name+"-script.json"))
 	if err != nil {

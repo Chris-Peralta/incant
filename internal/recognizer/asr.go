@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"unicode"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
@@ -34,6 +35,13 @@ type asr struct {
 	dir     string
 	engines *cache[*asrEngine]
 
+	// Warmed engines are built off the main loop and kept apart, so they
+	// never evict an engine in use; switching to one moves it to engines.
+	warmMu    sync.Mutex
+	warmed    *cache[*asrEngine]
+	warmQueue chan Vocabulary
+	warmDone  chan struct{}
+
 	cur    *asrEngine
 	seq    int64
 	stream *sherpa.OnlineStream
@@ -53,6 +61,9 @@ type asr struct {
 // dictation, mixed, mixed-code) with room for a changed runtime slot.
 const maxEngines = 8
 
+// maxWarm is how many vocabularies are kept built ahead of use.
+const maxWarm = 3
+
 func closeEngine(e *asrEngine) {
 	sherpa.DeleteOnlineRecognizer(e.rec)
 	os.RemoveAll(e.dir)
@@ -71,7 +82,10 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: newCache(maxEngines, closeEngine), ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
+	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: newCache(maxEngines, closeEngine),
+		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
+		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
+	go a.warmLoop()
 	if cfg.DictationModel != "" {
 		if a.dict, err = newDictation(cfg.DictationModel, cfg.Threads); err != nil {
 			return nil, err
@@ -85,6 +99,20 @@ func (a *asr) engine(v Vocabulary) (*asrEngine, error) {
 	if e, ok := a.engines.get(k); ok {
 		return e, nil
 	}
+	a.warmMu.Lock()
+	e, ok := a.warmed.take(k)
+	a.warmMu.Unlock()
+	if !ok {
+		var err error
+		if e, err = a.build(v); err != nil {
+			return nil, err
+		}
+	}
+	a.engines.put(k, e)
+	return e, nil
+}
+
+func (a *asr) build(v Vocabulary) (*asrEngine, error) {
 	m, err := v.matcher()
 	if err != nil {
 		return nil, err
@@ -97,9 +125,44 @@ func (a *asr) engine(v Vocabulary) (*asrEngine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &asrEngine{rec: rec, matcher: m, dir: dir, early: v.literalOnly()}
-	a.engines.put(k, e)
-	return e, nil
+	return &asrEngine{rec: rec, matcher: m, dir: dir, early: v.literalOnly()}, nil
+}
+
+// Warm queues building the recognizer for v in the background, unless it
+// is built or the queue is full. It never delays recognition.
+func (a *asr) Warm(v Vocabulary) {
+	if _, ok := a.engines.values[v.key()]; ok {
+		return
+	}
+	select {
+	case a.warmQueue <- v:
+	default:
+	}
+}
+
+func (a *asr) warmLoop() {
+	defer close(a.warmDone)
+	for v := range a.warmQueue {
+		k := v.key()
+		a.warmMu.Lock()
+		_, ok := a.warmed.values[k]
+		a.warmMu.Unlock()
+		if ok {
+			continue
+		}
+		// A failed build is reported when the vocabulary is switched to.
+		e, err := a.build(v)
+		if err != nil {
+			continue
+		}
+		a.warmMu.Lock()
+		if _, ok := a.warmed.values[k]; ok {
+			closeEngine(e)
+		} else {
+			a.warmed.put(k, e)
+		}
+		a.warmMu.Unlock()
+	}
 }
 
 // SetVocabulary switches to a recognizer built for v and replays buffered
@@ -292,6 +355,9 @@ func (a *asr) Close() error {
 	if a.stream != nil {
 		sherpa.DeleteOnlineStream(a.stream)
 	}
+	close(a.warmQueue)
+	<-a.warmDone
+	a.warmed.clear()
 	a.engines.clear()
 	a.vad.close()
 	if a.dict != nil {

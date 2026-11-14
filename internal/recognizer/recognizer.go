@@ -72,6 +72,13 @@ type Restarter interface {
 	Restart()
 }
 
+// Warmer is implemented by recognizers that can build a vocabulary's
+// recognizer in the background, ahead of a switch to it, so the switch
+// is immediate.
+type Warmer interface {
+	Warm(v Vocabulary)
+}
+
 // Idler is implemented by recognizers that can tell when more silence
 // cannot produce a result.
 type Idler interface {
