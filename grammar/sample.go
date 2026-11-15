@@ -8,10 +8,11 @@ import (
 // sampleWords fill <text> in sampled phrases.
 var sampleWords = []string{"buffer", "window", "next", "line", "value", "file", "list", "name", "error", "test"}
 
-// Sample returns a random phrase in which slot binds entry, or false when
-// no template can say it. So that phrases stay short, optional parts are
-// said one time in five and a rule takes its shortest alternative three
-// times in four; slots no phrase can fill are avoided.
+// Sample returns a random phrase in which slot binds entry, or that says
+// the literal when slot is a Literal, or false when no template can say
+// it. So that phrases stay short, optional parts are said one time in
+// five and a rule takes its shortest alternative three times in four;
+// slots no phrase can fill are avoided.
 func (m *Matcher) Sample(r *rand.Rand, slot, entry string) (string, bool) {
 	s := sampler{m: m, r: r, slot: slot, entry: strings.Fields(entry), reach: map[string]bool{}, fill: map[string]bool{}}
 	var ok []seq
@@ -41,7 +42,7 @@ func (s *sampler) nodeReaches(n node) bool {
 	switch {
 	case n.isOpt:
 		return s.seqReaches(n.optional) && s.seqFills(n.optional)
-	case n.slot == s.slot:
+	case n.slot == s.slot, n.literal != nil && Literal(strings.Join(n.literal, " ")) == s.slot:
 		return true
 	case n.slot != "":
 		alts, ok := s.m.rules[n.slot]
