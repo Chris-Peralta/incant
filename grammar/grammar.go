@@ -16,9 +16,12 @@ import (
 // filled at runtime by the Emacs side. The slot <text> is reserved: it
 // ends a template and stands for any words, as in dictation.
 type File struct {
-	Slots   map[string][]string `json:"slots"`
-	Letters map[string]string   `json:"letters"`
-	Numbers map[string]int      `json:"numbers"`
+	Slots map[string][]string `json:"slots"`
+	// Copies are slots with another slot's words, so Emacs can empty one
+	// without the other.
+	Copies  map[string]string `json:"copies"`
+	Letters map[string]string `json:"letters"`
+	Numbers map[string]int    `json:"numbers"`
 	// Drop ends a command to throw the utterance away.
 	Drop string `json:"drop"`
 	// Mixes name vocabularies made of others: their templates in order,
@@ -56,6 +59,9 @@ func Load(path string) (*File, error) {
 	var f File
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for copy, original := range f.Copies {
+		f.Slots[copy] = f.Slots[original]
 	}
 	return &f, nil
 }

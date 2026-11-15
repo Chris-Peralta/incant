@@ -2,6 +2,7 @@ package grammar
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,9 +28,10 @@ func TestConformance(t *testing.T) {
 	var conf struct {
 		RuntimeSlots map[string][]string `json:"runtime_slots"`
 		Cases        []struct {
-			Vocabulary string   `json:"vocabulary"`
-			Input      string   `json:"input"`
-			Expect     *Command `json:"expect"` // only its command or action; Elisp checks the rest
+			Vocabulary string              `json:"vocabulary"`
+			Slots      map[string][]string `json:"slots"` // runtime slots of this case alone
+			Input      string              `json:"input"`
+			Expect     *Command            `json:"expect"` // only its command or action; Elisp checks the rest
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &conf); err != nil {
@@ -41,12 +43,17 @@ func TestConformance(t *testing.T) {
 	parsers := map[string]*Parser{}
 	for _, c := range conf.Cases {
 		p, ok := parsers[c.Vocabulary]
-		if !ok {
-			p, err = NewParser(f, c.Vocabulary, f.Wake.Phrase)
+		if !ok || c.Slots != nil {
+			g := *f
+			g.Slots = maps.Clone(f.Slots)
+			maps.Copy(g.Slots, c.Slots)
+			p, err = NewParser(&g, c.Vocabulary, f.Wake.Phrase)
 			if err != nil {
 				t.Fatal(err)
 			}
-			parsers[c.Vocabulary] = p
+			if c.Slots == nil {
+				parsers[c.Vocabulary] = p
+			}
 		}
 		got, ok := p.Parse(c.Input)
 		switch {
@@ -97,6 +104,9 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 	for slot, words := range f.Slots {
 		if slot == "abbreviation" {
 			continue // a user's list, only ever after "brief"
+		}
+		if _, ok := f.Copies[slot]; ok {
+			continue
 		}
 		for _, w := range words {
 			claim(w, slot)

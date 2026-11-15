@@ -1,5 +1,5 @@
 {
-  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"], "customaction": ["push down"], "customcommand": ["git stage"], "customcount": ["step over"], "snippet": ["for", "if"], "customscope": ["member"], "customplural": ["members"], "custommark": ["anchor"]},
+  "runtime_slots": {"emacs": ["save buffer", "kill line", "kill whole line", "go to line"], "customaction": ["push down"], "customcommand": ["git stage"], "customcount": ["step over"], "snippet": ["for", "if", "switch"], "customscope": ["member"], "customplural": ["members"], "custommark": ["anchor"]},
   "custom_plurals": {"members": "member"},
   "cases": [
     {"vocabulary": "awake", "input": "push down air", "expect": {"action": "push down", "color": "default", "letter": "air"}},
@@ -365,6 +365,11 @@
     {"vocabulary": "awake", "input": "spell", "expect": null},
     {"vocabulary": "awake", "input": "new line", "expect": {"command": "typed", "text": "\n"}},
     {"vocabulary": "awake", "input": "dub arrow", "expect": {"command": "typed", "text": "=>"}},
+    {"vocabulary": "awake", "input": "math dereference", "expect": {"command": "math", "name": "dereference"}},
+    {"vocabulary": "awake", "input": "is weak not equal", "expect": {"command": "is", "name": "weak not equal"}},
+    {"vocabulary": "code", "input": "put fall through", "expect": {"command": "put", "name": "fall through"}},
+    {"vocabulary": "awake", "input": "returns slice", "expect": {"command": "returns", "name": "slice"}},
+    {"vocabulary": "code", "input": "snip switch", "expect": {"action": "snip", "mark": "this", "snippet": "switch"}},
     {"vocabulary": "awake", "input": "math plus", "expect": {"command": "math", "name": "plus"}},
     {"vocabulary": "awake", "input": "math bit ex or", "expect": {"command": "math", "name": "bit ex or"}},
     {"vocabulary": "code", "input": "math plus equals", "expect": {"command": "math", "name": "plus equals"}},
@@ -469,6 +474,16 @@
     {"vocabulary": "dictation", "input": "recent news", "expect": {"command": "prose", "text": "recent news"}},
     {"vocabulary": "dictation", "input": "copy to vocabulary now", "expect": {"command": "prose", "text": "copy to vocabulary now"}},
     {"vocabulary": "dictation", "input": "cap", "expect": {"command": "prose", "text": "cap"}},
-    {"vocabulary": "mixed", "input": "macro economics", "expect": {"command": "prose", "text": "macro economics"}}
+    {"vocabulary": "mixed", "input": "macro economics", "expect": {"command": "prose", "text": "macro economics"}},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take air", "expect": null},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take blue bomb", "expect": null},
+    {"vocabulary": "code", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "chuck apricot glim zone", "expect": null},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take every glyph dot air", "expect": null},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take glyph dollar", "expect": {"action": "take", "modifiers": [{"type": "containing", "scope": "glyph", "char": "dollar"}], "mark": "this"}},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take car bomb", "expect": {"action": "take", "literal": "b"}},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "chuck inside car pipe", "expect": {"action": "chuck", "modifiers": [{"type": "inside", "char": "pipe"}], "mark": "this"}},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take row five", "expect": {"action": "take", "mark": "row", "number": 5}},
+    {"vocabulary": "code", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "take next funk", "expect": {"action": "take", "modifiers": [{"type": "relative", "scope": "funk", "offset": 1}], "mark": "this"}},
+    {"vocabulary": "awake", "slots": {"hatletter": [], "hatzero": [], "hatunit": [], "hatsymbol": [], "hatspecial": [], "color": [], "shape": []}, "input": "press air", "expect": {"command": "key", "keys": [["air"]]}}
   ]
 }
