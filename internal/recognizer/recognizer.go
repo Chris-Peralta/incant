@@ -111,6 +111,10 @@ type Config struct {
 	// Seconds after a phrase's last token where audio replay starts when
 	// the vocabulary switches.
 	SwitchMargin float32
+
+	// FrontEnd processes input before anything hears it, for the ctc and
+	// hotwords modes: "highpass", "normalize", both joined by "+", or none.
+	FrontEnd string
 }
 
 func New(cfg Config) (Recognizer, error) {

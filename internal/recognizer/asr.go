@@ -48,6 +48,7 @@ type asr struct {
 	stream *sherpa.OnlineStream
 	ring   *ring
 	dither *ditherer
+	front  frontEnd // kept across Restart: it follows the microphone
 	vad    *vad
 	dict   *dictation // nil without a dictation model
 
@@ -75,6 +76,10 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
+	front, err := newFrontEnd(cfg.FrontEnd)
+	if err != nil {
+		return nil, err
+	}
 	dir, lock, err := workDir()
 	if err != nil {
 		return nil, err
@@ -83,7 +88,7 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, lock: lock, engines: newCache(maxEngines, closeEngine),
+	a := &asr{front: front, cfg: cfg, factory: factory, tv: tv, dir: dir, lock: lock, engines: newCache(maxEngines, closeEngine),
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	go a.warmLoop()
@@ -196,7 +201,7 @@ func (a *asr) Accept(samples []float32) ([]Result, error) {
 	if a.cur == nil {
 		return nil, fmt.Errorf("no vocabulary set")
 	}
-	samples = a.dither.apply(samples)
+	samples = a.dither.apply(a.front.apply(samples))
 	a.ring.write(samples)
 	return a.feed(samples)
 }

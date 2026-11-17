@@ -152,3 +152,41 @@ func fft(a []complex128, inverse bool) {
 		}
 	}
 }
+
+// Biquad is a second-order filter from the RBJ cookbook. It keeps its
+// state between calls, so a stream can be filtered chunk by chunk.
+type Biquad struct{ b0, b1, b2, a1, a2, z1, z2 float64 }
+
+func biquad(rate int, hz, q float64, high bool) *Biquad {
+	w := 2 * math.Pi * hz / float64(rate)
+	alpha := math.Sin(w) / (2 * q)
+	c := math.Cos(w)
+	a0 := 1 + alpha
+	f := &Biquad{a1: -2 * c / a0, a2: (1 - alpha) / a0}
+	if high {
+		f.b0, f.b1 = (1+c)/2/a0, -(1+c)/a0
+	} else {
+		f.b0, f.b1 = (1-c)/2/a0, (1-c)/a0
+	}
+	f.b2 = f.b0
+	return f
+}
+
+// Butterworth is a fourth-order high- or low-pass filter at hz.
+func Butterworth(rate int, hz float64, high bool) []*Biquad {
+	return []*Biquad{biquad(rate, hz, 0.5412, high), biquad(rate, hz, 1.3066, high)}
+}
+
+// Filter runs s through each filter in turn, in place.
+func Filter(s []float32, fs ...*Biquad) []float32 {
+	for _, f := range fs {
+		for i, v := range s {
+			x := float64(v)
+			y := f.b0*x + f.z1
+			f.z1 = f.b1*x - f.a1*y + f.z2
+			f.z2 = f.b2*x - f.a2*y
+			s[i] = float32(y)
+		}
+	}
+	return s
+}

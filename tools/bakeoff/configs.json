@@ -63,6 +63,16 @@
   "VADModel": "testdata/external/models/silero_vad.onnx"
  },
  {
+  "Name": "ctc-nemo-480-fp32-norm",
+  "Mode": "ctc",
+  "ModelDir": "testdata/external/models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
+  "TrailingSilence": 0.9,
+  "GarbageCost": 4,
+  "SwitchMargin": 0.05,
+  "VADModel": "testdata/external/models/silero_vad.onnx",
+  "FrontEnd": "normalize"
+ },
+ {
   "Name": "ctc-nemo-1040-fp32",
   "Mode": "ctc",
   "ModelDir": "testdata/external/models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms",

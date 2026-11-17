@@ -2,8 +2,9 @@
 //
 //	bakeoff -config hotwords-20m -set commands-tts -out DIR
 //
-// Each run writes DIR/<config>/<set>.jsonl with one record per clip (and
-// per vocabulary for negatives); `bakeoff report` summarizes them.
+// Each run writes DIR/<config>/<set>[-<mic>][-<tag>].jsonl with one record
+// per clip (and per vocabulary for negatives); `bakeoff report` summarizes
+// them, given the mic and tag as -report-tag.
 package main
 
 import (
@@ -48,6 +49,7 @@ var (
 	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
 	earlyStop   = flag.Bool("early-stop", true, "stop feeding a clip's trailing silence once the recognizer is idle")
 	sample      = flag.Float64("sample", 1, "keep this fraction of each source's clips, the same ones every run")
+	mic         = flag.String("mic", "", "pass each clip through a simulated poor microphone: band, agc, clip, quiet or cheap (band then agc)")
 )
 
 const chunk = recognizer.Rate / 20 // 50 ms, about what a microphone callback delivers
@@ -68,6 +70,9 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	if _, ok := wav.Mics[*mic]; *mic != "" && !ok {
+		log.Fatalf("-mic must be band, agc, clip, quiet or cheap, not %q", *mic)
 	}
 	if *sample <= 0 || *sample > 1 {
 		log.Fatalf("-sample must be in (0, 1], not %g", *sample)
@@ -218,8 +223,10 @@ func run(cfg namedConfig) error {
 		return err
 	}
 	name := *set
-	if *tag != "" {
-		name += "-" + *tag
+	for _, s := range []string{*mic, *tag} {
+		if s != "" {
+			name += "-" + s
+		}
 	}
 	out, err := os.Create(filepath.Join(dir, name+".jsonl"))
 	if err != nil {
@@ -280,7 +287,7 @@ func run(cfg namedConfig) error {
 	}
 	cpu := cpuTime() - cpu0
 	meta := map[string]any{
-		"config": cfg, "set": *set, "tag": *tag, "clips": len(jobs), "audio_s": audio,
+		"config": cfg, "set": *set, "mic": *mic, "tag": *tag, "clips": len(jobs), "audio_s": audio,
 		"sample": *sample, "asleep": *asleepWake, "awake": *awakeNeg, "early_stop": *earlyStop,
 		"wall_s": time.Since(start).Seconds(), "cpu_s": cpu, "cpu_per_audio": cpu / audio,
 		"date": time.Now().Format(time.RFC3339),
@@ -402,6 +409,9 @@ func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {
 			return Record{}, err
 		}
 		samples = a.Samples
+	}
+	if *mic != "" {
+		samples = wav.Mics[*mic](samples)
 	}
 	// Extra silence lets long endpoint settings fire before the clip ends.
 	lead := int(*leadIn * recognizer.Rate)

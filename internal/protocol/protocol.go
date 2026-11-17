@@ -14,21 +14,34 @@ const Version = 1
 
 // Out is any message from the helper. Zero fields are omitted.
 type Out struct {
-	Type         string   `json:"type"`
-	Protocol     int      `json:"protocol,omitempty"`
-	Recognizer   string   `json:"recognizer,omitempty"`
-	Mode         string   `json:"mode,omitempty"`
-	Version      string   `json:"version,omitempty"`
-	Dictation    bool     `json:"dictation,omitempty"` // hello: a dictation model is loaded
-	Text         string   `json:"text,omitempty"`
-	Seq          *int64   `json:"seq,omitempty"`
-	StartMs      *int64   `json:"start_ms,omitempty"`
-	EndMs        *int64   `json:"end_ms,omitempty"`
-	LatencyMs    *int64   `json:"latency_ms,omitempty"`
-	Confidence   float32  `json:"confidence,omitempty"`
-	Alternatives []string `json:"alternatives,omitempty"`
-	Code         string   `json:"code,omitempty"`
-	Message      string   `json:"message,omitempty"`
+	Type         string       `json:"type"`
+	Protocol     int          `json:"protocol,omitempty"`
+	Recognizer   string       `json:"recognizer,omitempty"`
+	Mode         string       `json:"mode,omitempty"`
+	Version      string       `json:"version,omitempty"`
+	Dictation    bool         `json:"dictation,omitempty"` // hello: a dictation model is loaded
+	Text         string       `json:"text,omitempty"`
+	Seq          *int64       `json:"seq,omitempty"`
+	StartMs      *int64       `json:"start_ms,omitempty"`
+	EndMs        *int64       `json:"end_ms,omitempty"`
+	LatencyMs    *int64       `json:"latency_ms,omitempty"`
+	Confidence   float32      `json:"confidence,omitempty"`
+	Alternatives []string     `json:"alternatives,omitempty"`
+	Code         string       `json:"code,omitempty"`
+	Message      string       `json:"message,omitempty"`
+	Level        *LevelReport `json:"level,omitempty"` // audio_level
+}
+
+// LevelReport is how loud the input was, in dB relative to full scale.
+// Problems name what would hurt recognition: "quiet", "clipping",
+// "noisy", or "no_speech" when the stretch held no speech to judge the
+// level by.
+type LevelReport struct {
+	PeakDB   float64  `json:"peak_db"`
+	SpeechDB float64  `json:"speech_db"`
+	NoiseDB  float64  `json:"noise_db"`
+	Clipped  float64  `json:"clipped"` // fraction of samples at full scale
+	Problems []string `json:"problems,omitempty"`
 }
 
 func Int(v int64) *int64 { return &v }
