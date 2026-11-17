@@ -55,7 +55,11 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 // any token at garbageCost per frame, so speech that is not a command has
 // somewhere to go. Free states, such as after "say", lead into dictation:
 // any tokens at freeCost per token frame, the first starting a word. A
-// free start state, as in dictation mode, leads there from the root.
+// free start state, as in dictation mode, leads there from the root. A
+// word reaching a link state also leads, through an epsilon hub rather
+// than an arc per first token, into the trie of the word graph's Command
+// state, so a chain's next command may follow without the separator. A
+// token state's hub leaves out its own token, which only a blank repeats.
 func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost float32) (*fst, error) {
 	blankID := tv.ID("<blk>")
 	if blankID < 0 {
@@ -127,9 +131,33 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	if words.Free[0] {
 		free = append(free, tries[0])
 	}
+	firsts := tries[words.Command].children
+	hubs := map[int32]int32{} // by the first token each leaves out, or -1
+	hub := func(except int32) int32 {
+		if _, ok := firsts[except]; !ok {
+			except = -1
+		}
+		h, ok := hubs[except]
+		if !ok {
+			h = f.addState()
+			for token, first := range firsts {
+				if token != except {
+					f.addArc(h, fstArc{ilabel: token, next: first.state})
+				}
+			}
+			hubs[except] = h
+		}
+		return h
+	}
 	for _, e := range ends {
 		for _, first := range tries[e.reaches].children {
 			link(e, first)
+		}
+		if words.Link[e.reaches] {
+			f.addArc(e.blankState, fstArc{next: hub(-1)})
+			if e.blankState != e.state {
+				f.addArc(e.state, fstArc{next: hub(e.token)})
+			}
 		}
 		if words.Final[e.reaches] {
 			f.finals[e.state] = 0

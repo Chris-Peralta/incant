@@ -191,3 +191,21 @@ func (s *sampler) shortest(q seq) int {
 	}
 	return n
 }
+
+// SampleCommand returns a random command of a chained vocabulary, one
+// that another may follow when links is set.
+func (m *Matcher) SampleCommand(r *rand.Rand, links bool) (string, bool) {
+	s := sampler{m: m, r: r, reach: map[string]bool{}, fill: map[string]bool{}}
+	var ok []seq
+	for i, t := range m.templates {
+		if m.chain != nil && !m.alone[i] && (m.links[i] || !links) && s.seqFills(t) {
+			ok = append(ok, t)
+		}
+	}
+	if len(ok) == 0 {
+		return "", false
+	}
+	var words []string
+	s.seq(ok[r.Intn(len(ok))], false, &words)
+	return strings.Join(words, " "), true
+}

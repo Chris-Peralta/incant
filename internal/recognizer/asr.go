@@ -33,6 +33,7 @@ type asr struct {
 	factory engineFactory
 	tv      *tokens.Vocab
 	dir     string
+	lock    *os.File // held while dir is in use
 	engines *cache[*asrEngine]
 
 	// Warmed engines are built off the main loop and kept apart, so they
@@ -74,7 +75,7 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "voiced-")
+	dir, lock, err := workDir()
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, engines: newCache(maxEngines, closeEngine),
+	a := &asr{cfg: cfg, factory: factory, tv: tv, dir: dir, lock: lock, engines: newCache(maxEngines, closeEngine),
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	go a.warmLoop()
@@ -363,6 +364,7 @@ func (a *asr) Close() error {
 	if a.dict != nil {
 		a.dict.close()
 	}
+	defer a.lock.Close()
 	return os.RemoveAll(a.dir)
 }
 

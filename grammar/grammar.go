@@ -41,6 +41,12 @@ type File struct {
 	} `json:"wake"`
 	Rules     map[string]map[string][]string `json:"rules"`
 	Templates map[string][]string            `json:"templates"`
+	// Chain lets the Vocabularies say several commands in one utterance.
+	Chain struct {
+		Separator    string   `json:"separator"`
+		Vocabularies []string `json:"vocabularies"`
+		Ends         []string `json:"ends"`
+	} `json:"chain"`
 }
 
 // Grammar is one vocabulary. A <name> in a template or rule refers to
@@ -49,6 +55,18 @@ type Grammar struct {
 	Slots     map[string][]string `json:"slots"`
 	Rules     map[string][]string `json:"rules,omitempty"`
 	Templates []string            `json:"templates"`
+	Chain     *Chain              `json:"chain,omitempty"`
+}
+
+// Chain makes an utterance one or more commands, Separator between them,
+// and Drop optionally after the last. The separator is optional except
+// next to a command that can be one word. The Ends templates,
+// and those ending in <text>, only end one; the bare <text> template and
+// Drop are a whole utterance.
+type Chain struct {
+	Separator string   `json:"separator,omitempty"`
+	Ends      []string `json:"ends,omitempty"`
+	Drop      string   `json:"drop,omitempty"`
 }
 
 func Load(path string) (*File, error) {
@@ -68,7 +86,8 @@ func Load(path string) (*File, error) {
 
 // Vocabulary returns a named vocabulary with <wake> replaced by the given
 // wake phrase. Commands may end with the drop phrase ("cancel cancel"),
-// which throws the utterance away.
+// which throws the utterance away; in a chained vocabulary the utterance
+// may.
 func (f *File) Vocabulary(name, wake string) Grammar {
 	parts := f.Mixes[name]
 	if parts == nil {
@@ -93,13 +112,18 @@ func (f *File) Vocabulary(name, wake string) Grammar {
 	}
 	var templates []string
 	drop := f.Drop
+	chained := slices.Contains(f.Chain.Vocabularies, name)
 	for _, t := range raw {
-		if drop != "" && t != drop && !strings.Contains(t, "<wake>") && !strings.Contains(t, "<"+FreeSlot+">") {
+		if drop != "" && !chained && t != drop && !strings.Contains(t, "<wake>") && !strings.Contains(t, "<"+FreeSlot+">") {
 			t += " [" + drop + "]"
 		}
 		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
 	}
-	return Grammar{Slots: f.Slots, Rules: rules, Templates: templates}
+	g := Grammar{Slots: f.Slots, Rules: rules, Templates: templates}
+	if chained {
+		g.Chain = &Chain{Separator: f.Chain.Separator, Ends: f.Chain.Ends, Drop: drop}
+	}
+	return g
 }
 
 // Literals returns the {literal} phrases of every template, in order.
@@ -130,12 +154,14 @@ type Binding struct {
 	Sub   []Binding
 }
 
-// Match is a phrase with what it bound. Slots holds the first value of
-// each slot, at any depth.
+// Match is a phrase with what it bound, all of it in Bindings and each
+// command's own in Commands. Slots holds the first value of each slot, at
+// any depth.
 type Match struct {
 	Text     string
 	Bindings []Binding
 	Slots    map[string]string
+	Commands [][]Binding
 }
 
 // FreeSlot ends a template and matches one or more words of any kind.
@@ -145,6 +171,10 @@ type Matcher struct {
 	slots     map[string][][]string
 	rules     map[string][]seq
 	templates []seq
+	chain     *Chain
+	links     []bool // a template another command may follow
+	alone     []bool // a template that is the whole utterance
+	short     []bool // a template that can be one word, joined only through the separator
 }
 
 func Normalize(s string) string {
@@ -176,11 +206,61 @@ func NewMatcher(g Grammar) (*Matcher, error) {
 			return nil, fmt.Errorf("template %q: %w", t, err)
 		}
 		m.templates = append(m.templates, s)
+		if g.Chain != nil {
+			alone := t == "<"+FreeSlot+">" || t == g.Chain.Drop
+			m.alone = append(m.alone, alone)
+			m.links = append(m.links, !alone && !s.endsFree() && !slices.Contains(g.Chain.Ends, t))
+		}
 	}
+	m.chain = g.Chain
 	if err := m.checkRules(); err != nil {
 		return nil, err
 	}
+	for _, t := range m.templates {
+		if m.chain != nil {
+			m.short = append(m.short, m.minWords(t, map[string]int{}) == 1)
+		}
+	}
 	return m, nil
+}
+
+// minWords is the length of the shortest phrase of s, beyond any when
+// it has none.
+func (m *Matcher) minWords(s seq, rules map[string]int) int {
+	const none = 1 << 20
+	n := 0
+	for _, nd := range s {
+		switch {
+		case nd.isOpt:
+		case nd.literal != nil:
+			n += len(nd.literal)
+		case nd.slot == FreeSlot:
+			n++
+		case nd.slot != "":
+			if alts, ok := m.rules[nd.slot]; ok {
+				best, seen := rules[nd.slot]
+				if !seen {
+					best = none
+					for _, a := range alts {
+						best = min(best, m.minWords(a, rules))
+					}
+					rules[nd.slot] = best
+				}
+				n += best
+				continue
+			}
+			best := none
+			for _, e := range m.slots[nd.slot] {
+				if len(e) > 0 {
+					best = min(best, len(e))
+				}
+			}
+			n += best
+		default:
+			n++
+		}
+	}
+	return min(n, none)
 }
 
 func (m *Matcher) checkRules() error {
@@ -222,32 +302,19 @@ func (m *Matcher) checkRules() error {
 	return nil
 }
 
-// Match parses text as one command. A parse without free words wins over
-// one with them, and among those the one with the fewest free words.
+// Match parses text as one command, or in a chained vocabulary as one or
+// more, their bindings in order. A parse without free words wins over
+// one with them, among those the one with the fewest free words, and then
+// the one with the fewest commands.
 func (m *Matcher) Match(text string) (Match, bool) {
 	text = Normalize(text)
-	words := strings.Fields(text)
-	var best []Binding
-	bestFree := -1 // free words of best; -1 while nothing matched
-	for _, t := range m.templates {
-		m.seq(t, words, nil, func(rest []string, bs []Binding) {
-			if len(rest) > 0 {
-				return
-			}
-			free := 0
-			if n := len(bs); n > 0 && bs[n-1].Name == FreeSlot {
-				free = len(strings.Fields(bs[n-1].Value))
-			}
-			if bestFree < 0 || free < bestFree {
-				best, bestFree = bs, free
-			}
-		})
-		if bestFree == 0 {
-			break
-		}
-	}
-	if bestFree < 0 {
+	p := m.utterance(strings.Fields(text))
+	if p.commands == 0 {
 		return Match{}, false
+	}
+	var bs []Binding
+	for _, c := range p.parts {
+		bs = append(bs, c...)
 	}
 	slots := map[string]string{}
 	var flatten func([]Binding)
@@ -260,8 +327,120 @@ func (m *Matcher) Match(text string) (Match, bool) {
 			}
 		}
 	}
-	flatten(best)
-	return Match{Text: text, Bindings: best, Slots: slots}, true
+	flatten(bs)
+	return Match{Text: text, Bindings: bs, Slots: slots, Commands: p.parts}, true
+}
+
+// parse is the best way found to say some words: each command's bindings,
+// the free words of the last, and how many commands; none when commands
+// is 0.
+type parse struct {
+	parts    [][]Binding
+	free     int
+	commands int
+}
+
+func (p parse) better(q parse) bool {
+	return q.commands == 0 || p.commands > 0 && (p.free < q.free || p.free == q.free && p.commands < q.commands)
+}
+
+func freeWords(bs []Binding) int {
+	if n := len(bs); n > 0 && bs[n-1].Name == FreeSlot {
+		return len(strings.Fields(bs[n-1].Value))
+	}
+	return 0
+}
+
+// utterance parses all of words.
+func (m *Matcher) utterance(words []string) parse {
+	var best parse
+	whole := func(bs []Binding) {
+		if p := (parse{parts: [][]Binding{bs}, free: freeWords(bs), commands: 1}); p.better(best) {
+			best = p
+		}
+	}
+	if m.chain == nil {
+		for _, t := range m.templates {
+			m.seq(t, words, nil, func(rest []string, bs []Binding) {
+				if len(rest) == 0 {
+					whole(bs)
+				}
+			})
+			if best.commands > 0 && best.free == 0 {
+				break
+			}
+		}
+		return best
+	}
+	for i, t := range m.templates {
+		if m.alone[i] {
+			m.seq(t, words, nil, func(rest []string, bs []Binding) {
+				if len(rest) == 0 {
+					whole(bs)
+				}
+			})
+		}
+	}
+	memo := map[int]parse{}
+	if p := m.chained(words, 0, false, memo); p.better(best) {
+		best = p
+	}
+	if drop := strings.Fields(m.chain.Drop); len(drop) > 0 && len(words) > len(drop) && slices.Equal(words[len(words)-len(drop):], drop) {
+		p := m.chained(words[:len(words)-len(drop)], 0, false, map[int]parse{})
+		if p.free == 0 && p.better(best) {
+			best = p
+		}
+	}
+	return best
+}
+
+// chained parses words[i:] as one or more commands, none alone, the
+// first not short when joined without the separator.
+func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse) parse {
+	key := 2 * i
+	if joined {
+		key++
+	}
+	if p, ok := memo[key]; ok {
+		return p
+	}
+	var best parse
+	for t, tm := range m.templates {
+		if m.alone[t] || joined && m.short[t] {
+			continue
+		}
+		m.seq(tm, words[i:], nil, func(rest []string, bs []Binding) {
+			j := len(words) - len(rest)
+			if j == i {
+				return
+			}
+			try := func(after parse) {
+				p := parse{parts: append([][]Binding{bs}, after.parts...), free: after.free, commands: after.commands + 1}
+				if p.better(best) {
+					best = p
+				}
+			}
+			if j == len(words) {
+				try(parse{free: freeWords(bs)})
+				return
+			}
+			if !m.links[t] {
+				return
+			}
+			if !m.short[t] {
+				if after := m.chained(words, j, true, memo); after.commands > 0 {
+					try(after)
+				}
+			}
+			if sep := m.chain.Separator; sep != "" && words[j] == sep && j+1 < len(words) {
+				if after := m.chained(words, j+1, false, memo); after.commands > 0 {
+					try(after)
+				}
+			}
+		})
+	}
+	memo[key] = best
+	return best
 }
 
 // seq calls k with every way s can match a prefix of words.
@@ -307,11 +486,14 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 	}
 }
 
-// Phrases returns every phrase without free words, in sorted order. It
-// grows with the product of the slot sizes; use it on small vocabularies.
+// Phrases returns every phrase without free words, in sorted order, each
+// one command. It grows with the product of the slot sizes; use it on
+// small vocabularies.
 func (m *Matcher) Phrases() []string {
 	var out []string
-	g := m.Graph()
+	single := *m
+	single.chain = nil
+	g := single.Graph()
 	var walk func(s int, words []string)
 	walk = func(s int, words []string) {
 		if g.Final[s] {

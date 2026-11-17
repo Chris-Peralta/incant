@@ -10,10 +10,17 @@ import (
 // Graph is a deterministic automaton over words that accepts exactly the
 // phrases of a vocabulary. State 0 is the start. Free states are where a
 // template's <text> begins: one or more words of any kind may follow.
+// After a Link state the next command of a chain may begin without the
+// separator, as from state Command, which starts every command that can't
+// be one word; the jump is left to the recognizer's graph, since making
+// it deterministic multiplies every target's continuations by every
+// command's start.
 type Graph struct {
-	Next  []map[string]int
-	Final []bool
-	Free  []bool
+	Next    []map[string]int
+	Final   []bool
+	Free    []bool
+	Link    []bool
+	Command int
 }
 
 type nfa struct {
@@ -21,6 +28,7 @@ type nfa struct {
 	eps   [][]int
 	final []bool
 	free  []bool
+	link  []bool
 }
 
 func (n *nfa) add() int {
@@ -28,6 +36,7 @@ func (n *nfa) add() int {
 	n.eps = append(n.eps, nil)
 	n.final = append(n.final, false)
 	n.free = append(n.free, false)
+	n.link = append(n.link, false)
 	return len(n.next) - 1
 }
 
@@ -108,19 +117,61 @@ func (n *nfa) build(m *Matcher, s seq, from int, cache map[string]*Graph) int {
 	return from
 }
 
-// Graph compiles the templates into a word automaton.
+// Graph compiles the templates into a word automaton. In a chained
+// vocabulary the separator after a command that links leads back to the
+// command start, and the end of one that can't be one word is a Link
+// state unless the separator is required.
 func (m *Matcher) Graph() *Graph {
 	var n nfa
 	start := n.add()
 	cache := map[string]*Graph{}
-	for _, t := range m.templates {
-		if t.endsFree() {
-			n.free[n.build(m, t[:len(t)-1], start, cache)] = true
-		} else {
-			n.final[n.build(m, t, start, cache)] = true
+	if m.chain == nil {
+		for _, t := range m.templates {
+			if t.endsFree() {
+				n.free[n.build(m, t[:len(t)-1], start, cache)] = true
+			} else {
+				n.final[n.build(m, t, start, cache)] = true
+			}
+		}
+		return n.determinize(start).prune().minimize()
+	}
+	command, long, end, link, shortLink, sep := n.add(), n.add(), n.add(), n.add(), n.add(), n.add()
+	n.eps[start] = append(n.eps[start], command)
+	n.eps[command] = append(n.eps[command], long)
+	n.eps[sep] = append(n.eps[sep], command)
+	n.final[end] = true
+	if drop := strings.Fields(m.chain.Drop); len(drop) > 0 {
+		n.final[n.build(m, seq{{literal: drop}}, end, cache)] = true
+	}
+	n.link[link] = true
+	for _, l := range []int{link, shortLink} {
+		n.eps[l] = append(n.eps[l], end)
+		if w := m.chain.Separator; w != "" {
+			n.next[l][w] = append(n.next[l][w], sep)
 		}
 	}
-	return n.determinize(start).prune().minimize()
+	for i, t := range m.templates {
+		from, linked := long, link
+		if m.short[i] {
+			from, linked = command, shortLink
+		}
+		if m.alone[i] {
+			from = start
+		}
+		switch {
+		case t.endsFree():
+			n.free[n.build(m, t[:len(t)-1], from, cache)] = true
+		case m.alone[i]:
+			n.final[n.build(m, t, from, cache)] = true
+		case m.links[i]:
+			last := n.build(m, t, from, cache)
+			n.eps[last] = append(n.eps[last], linked)
+		default:
+			last := n.build(m, t, from, cache)
+			n.eps[last] = append(n.eps[last], end)
+		}
+	}
+	return n.determinize(start, long).prune().minimize()
 }
 
 func (n *nfa) closure(states []int) []int {
@@ -150,7 +201,9 @@ func (n *nfa) closure(states []int) []int {
 	return out
 }
 
-func (n *nfa) determinize(start int) *Graph {
+// determinize starts at state 0 from start and, when given, at Command
+// from command.
+func (n *nfa) determinize(start int, command ...int) *Graph {
 	g := &Graph{}
 	ids := map[string]int{}
 	var sets [][]int
@@ -163,16 +216,21 @@ func (n *nfa) determinize(start int) *Graph {
 		ids[key] = id
 		sets = append(sets, set)
 		g.Next = append(g.Next, map[string]int{})
-		final, free := false, false
+		final, free, link := false, false, false
 		for _, s := range set {
 			final = final || n.final[s]
 			free = free || n.free[s]
+			link = link || n.link[s]
 		}
 		g.Final = append(g.Final, final)
 		g.Free = append(g.Free, free)
+		g.Link = append(g.Link, link)
 		return id
 	}
 	state(n.closure([]int{start}))
+	for _, c := range command {
+		g.Command = state(n.closure([]int{c}))
+	}
 	for i := 0; i < len(sets); i++ {
 		targets := map[string][]int{}
 		for _, s := range sets[i] {
@@ -197,7 +255,7 @@ func (g *Graph) prune() *Graph {
 			if alive[s] {
 				continue
 			}
-			ok := g.Final[s] || g.Free[s]
+			ok := g.Final[s] || g.Free[s] || g.Link[s]
 			for _, t := range g.Next[s] {
 				ok = ok || alive[t]
 			}
@@ -222,9 +280,9 @@ func (g *Graph) prune() *Graph {
 // state per way of having counted the words so far.
 func (g *Graph) minimize() *Graph {
 	alive := make([]bool, len(g.Next))
-	alive[0] = true
+	alive[0], alive[g.Command] = true, true
 	for s := range g.Next {
-		alive[s] = alive[s] || g.Final[s] || g.Free[s] || len(g.Next[s]) > 0
+		alive[s] = alive[s] || g.Final[s] || g.Free[s] || g.Link[s] || len(g.Next[s]) > 0
 	}
 	class := make([]int, len(g.Next))
 	for count := 0; ; {
@@ -233,7 +291,7 @@ func (g *Graph) minimize() *Graph {
 		for s := range g.Next {
 			words := slices.Sorted(maps.Keys(g.Next[s]))
 			var key strings.Builder
-			fmt.Fprint(&key, class[s], g.Final[s], g.Free[s], alive[s])
+			fmt.Fprint(&key, class[s], g.Final[s], g.Free[s], g.Link[s], alive[s])
 			for _, w := range words {
 				fmt.Fprint(&key, " ", w, ":", class[g.Next[s][w]])
 			}
@@ -262,10 +320,12 @@ func (g *Graph) minimize() *Graph {
 		out.Next = append(out.Next, map[string]int{})
 		out.Final = append(out.Final, g.Final[s])
 		out.Free = append(out.Free, g.Free[s])
+		out.Link = append(out.Link, g.Link[s])
 		queue = append(queue, s)
 		return id
 	}
 	add(0)
+	out.Command = add(g.Command)
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		from := newID[class[s]]

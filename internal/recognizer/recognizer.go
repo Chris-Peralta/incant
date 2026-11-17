@@ -27,7 +27,7 @@ func (v Vocabulary) key() string {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	b, _ := json.Marshal([]any{names, v.Slots, v.Rules, v.Templates})
+	b, _ := json.Marshal([]any{names, v.Slots, v.Rules, v.Templates, v.Chain})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 

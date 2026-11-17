@@ -37,12 +37,27 @@ func frames(t *testing.T, tv *tokens.Vocab, text string) []int32 {
 	return append(out, blank)
 }
 
+// closure adds the states epsilon arcs reach from cur.
+func (f *fst) closure(cur map[int32]float64) map[int32]float64 {
+	for changed := true; changed; {
+		changed = false
+		for s, c := range cur {
+			for _, a := range f.arcs[s] {
+				if old, ok := cur[a.next]; a.ilabel == 0 && (!ok || c+float64(a.weight) < old) {
+					cur[a.next], changed = c+float64(a.weight), true
+				}
+			}
+		}
+	}
+	return cur
+}
+
 // cost is the cheapest path through f that reads labels and ends final.
 func (f *fst) cost(labels []int32) float64 {
 	cur := map[int32]float64{f.start: 0}
 	for _, l := range labels {
 		next := map[int32]float64{}
-		for s, c := range cur {
+		for s, c := range f.closure(cur) {
 			for _, a := range f.arcs[s] {
 				if a.ilabel != l {
 					continue
@@ -127,5 +142,62 @@ func TestCtcGraphTakesAnySpeechInDictationMode(t *testing.T) {
 	}
 	if c := g.cost(prose); c >= 8*float64(nonBlank) {
 		t.Errorf("prose: cost %v, no cheaper than garbage", c)
+	}
+}
+
+func TestCtcGraphChainsCommands(t *testing.T) {
+	tv := ctcTokens(t)
+	m, err := grammar.NewMatcher(grammar.Grammar{
+		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}, "formatter": {"say"}},
+		Templates: []string{"<action> <letter>", "<letter>", "sleep now", "<formatter> <text>", "cancel cancel"},
+		Chain:     &grammar.Chain{Separator: "then", Ends: []string{"sleep now"}, Drop: "cancel cancel"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{
+		"chuck air", "chuck air then take bomb", "chuck air take bomb", "take air chuck bomb then take air",
+		"chuck air sleep now", "chuck air cancel cancel", "cancel cancel", "chuck air then bomb", "air then take bomb",
+	} {
+		if c := g.cost(frames(t, tv, text)); c != 0 {
+			t.Errorf("%q: cost %v, want 0", text, c)
+		}
+	}
+	for _, text := range []string{
+		"chuck air then", "then chuck air", "sleep now chuck air", "chuck air cancel cancel take bomb",
+		"chuck air bomb", "air take bomb", "air bomb",
+	} {
+		if c := g.cost(frames(t, tv, text)); c == 0 {
+			t.Errorf("%q: accepted for free", text)
+		}
+	}
+	if c := g.cost(frames(t, tv, "chuck air say hello")); c == 0 || c > 2*8 {
+		t.Errorf("chain ending in dictation: cost %v, want the free cost of a few tokens", c)
+	}
+}
+
+func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
+	tv := ctcTokens(t)
+	m, err := grammar.NewMatcher(grammar.Grammar{
+		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "take"}},
+		Templates: []string{"<action> <letter>"},
+		Chain:     &grammar.Chain{Separator: "then"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := g.cost(frames(t, tv, "chuck take take air")); c != 0 {
+		t.Errorf("chuck take take air: cost %v, want 0", c)
+	}
+	if c := g.cost(frames(t, tv, "chuck take air")); c == 0 {
+		t.Error("chuck take air: one \"take\" read as two for free")
 	}
 }

@@ -189,18 +189,29 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			t.Fatal(err)
 		}
 		g := m.Graph()
-		// free: some state before a word starts dictation.
+		// free: some state before a word starts dictation. A link state
+		// may also go on as the command start.
 		accepts := func(text string) (final, free bool) {
-			s := 0
+			states := []int{0}
 			for _, w := range strings.Fields(text) {
-				free = free || g.Free[s]
-				next, ok := g.Next[s][w]
-				if !ok {
+				var next []int
+				for _, s := range states {
+					free = free || g.Free[s]
+					from := []int{s}
+					if g.Link[s] {
+						from = append(from, g.Command)
+					}
+					for _, f := range from {
+						if t, ok := g.Next[f][w]; ok && !slices.Contains(next, t) {
+							next = append(next, t)
+						}
+					}
+				}
+				if states = next; len(states) == 0 {
 					return false, free
 				}
-				s = next
 			}
-			return g.Final[s], free
+			return slices.ContainsFunc(states, func(s int) bool { return g.Final[s] }), free
 		}
 		for _, text := range []string{
 			"chuck air", "bring red bomb after blue cap", "swap this with that", "move air before bomb",
@@ -223,6 +234,10 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			"command mode", "dictation mode", "the cat sat", "capital", "capital that", "go up three lines", "go up",
 			"spell that air bomb", "spell that", "escape command mode", "formatted snake hello there",
 			"recent repeat two", "copy to vocabulary as kubernetes", "select left two words",
+			"chuck air then take bomb", "chuck air take bomb", "chuck air then", "then chuck air",
+			"pour this say hello then", "say hello then chuck air", "chuck air sleep now", "sleep now chuck air",
+			"take air then chuck bomb cancel cancel", "chuck air cancel cancel take bomb", "chuck air the cat sat",
+			"take air past bomb then chuck line", "run save buffer then press enter", "wake up", "chuck air wake up",
 		} {
 			parsed, ok := m.Match(text)
 			final, free := accepts(text)
@@ -238,5 +253,23 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestChainNeedsEveryCommandToNameSomething(t *testing.T) {
+	f, err := Load(repoFile(t, "vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Templates["awake"] = append(f.Templates["awake"], "hello there")
+	p, err := NewParser(f, "awake", f.Wake.Phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.Parse("chuck air then press bomb"); !ok {
+		t.Error("chain of named commands rejected")
+	}
+	if got, ok := p.Parse("chuck air then hello there"); ok {
+		t.Errorf("chain ending in an unnamed command: got %+v, want rejection", got)
 	}
 }

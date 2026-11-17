@@ -976,6 +976,11 @@
     "ninety": 90
   },
   "drop": "cancel cancel",
+  "chain": {
+    "separator": "then",
+    "vocabularies": ["awake", "code", "mixed", "mixed-code"],
+    "ends": ["{sleep now}", "{dictation mode}", "{mixed mode}", "{command mode}"]
+  },
   "mixes": {
     "code": [
       "code-scopes",

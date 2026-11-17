@@ -10,7 +10,7 @@ if [ ! -f tools/bakeoff/chosen ]; then echo "skipped: no recognizer chosen yet";
 config=$(cat tools/bakeoff/chosen)
 if [ ! -d testdata/external/models ]; then echo "skipped: models missing"; exit 0; fi
 out=testdata/external/bakeoff
-(cd helper && go run ./cmd/bakeoff -root .. -config "$config" -set ci -tag regression -workers 4 -emacs-commands ../testdata/emacs-commands.txt >/dev/null)
+(cd helper && go run ./cmd/bakeoff -root .. -config "$config" -set ci -tag regression -workers 2 -emacs-commands ../testdata/emacs-commands.txt >/dev/null)
 results=$out/$config/ci-regression.jsonl
 accuracy=$(jq -s '[.[] | select(.clip.kind=="command") | (.clip.text == ([.emissions[]? | select(.rejected|not) | .text] | join("|")))] | (map(select(.)) | length) / length' "$results")
 false_count() { jq -s --arg asleep "$1" '[.[] | select(.clip.kind=="negative") | select((.vocabulary|startswith("asleep:")) == ($asleep=="yes")) | .emissions[]? | select(.rejected|not)] | length' "$results"; }
