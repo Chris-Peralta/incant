@@ -886,6 +886,12 @@
       "switch buffer",
       "occur",
       "help search"
+    ],
+    "search": [
+      "seek"
+    ],
+    "searchback": [
+      "seek back"
     ]
   },
   "copies": {
@@ -997,6 +1003,11 @@
     ]
   },
   "meanings": {
+    "targets": {
+      "target": "",
+      "span": "",
+      "found": "text"
+    },
     "actions": [
       "action",
       "transfer",
@@ -1170,6 +1181,10 @@
       ],
       "chord": [
         "<mods> <unmodified>"
+      ],
+      "found": [
+        "[<chain>] <search>",
+        "[<chain>] <searchback>"
       ]
     },
     "code-scopes": {
@@ -1228,6 +1243,21 @@
       "<snip> <snippet> [<position> <target>]",
       "<callaction> <target> [on <target>]",
       "<customaction> <target>",
+      "<action> <found> <text>",
+      "<transfer> <found> <text>",
+      "<transfer> <target> <position> <found> <text>",
+      "<paste> <position> <found> <text>",
+      "<customaction> <found> <text>",
+      "<exchange> <span> with <found> <text>",
+      "<drag> <found> <text>",
+      "<pair> <wrap> <found> <text>",
+      "<void> <wrap> <found> <text>",
+      "<snippet> <snipwrap> <found> <text>",
+      "<snip> <snippet> <position> <found> <text>",
+      "<callaction> <found> <text>",
+      "<callaction> <target> on <found> <text>",
+      "<reformat> <formatter> at <found> <text>",
+      "<reformat> <reformatter> at <found> <text>",
       "<customcommand>",
       "<customcount> [<small>]",
       "<reformat> <formatter> at <target>",
