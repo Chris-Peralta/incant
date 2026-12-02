@@ -52,7 +52,9 @@
       "tidy",
       "fuse",
       "break point",
-      "snip make"
+      "clear break point",
+      "snip make",
+      "phones"
     ],
     "transfer": [
       "bring",
@@ -302,8 +304,13 @@
     "range": [
       "past",
       "until",
-      "between",
+      "between"
+    ],
+    "slice": [
       "slice"
+    ],
+    "pasted": [
+      "paste"
     ],
     "color": [
       "blue",
@@ -312,7 +319,9 @@
       "pink",
       "yellow",
       "navy",
-      "apricot"
+      "apricot",
+      "user color three",
+      "user color four"
     ],
     "shape": [
       "ex",
@@ -675,7 +684,25 @@
       "ellipsis",
       "comma and",
       "arrow",
-      "dub arrow"
+      "dub arrow",
+      "dot pie",
+      "dot see",
+      "dot see sharp",
+      "dot c s s",
+      "dot c s v",
+      "dot h t m l",
+      "dot jason",
+      "dot java",
+      "dot java script",
+      "dot type script",
+      "dot go lang",
+      "dot mark down",
+      "dot shell",
+      "dot text",
+      "dot toml",
+      "dot log",
+      "dot s v g",
+      "dot tar"
     ],
     "pair": [
       "round",
@@ -834,10 +861,15 @@
       "split solo",
       "split max",
       "split rebalance",
+      "split clear",
+      "split flip",
       "tab next",
       "tab previous",
       "tab close",
       "tab open",
+      "tab restore",
+      "tab duplicate",
+      "go tab final",
       "mark",
       "go back",
       "global go back",
@@ -854,16 +886,24 @@
       "widen buffer",
       "debug start",
       "tutorial resume",
+      "tutorial list",
       "command history",
       "help voxmacs",
       "help alphabet",
       "help symbols",
       "help formatters",
-      "help scopes"
+      "help scopes",
+      "help keys",
+      "help pairs",
+      "help operators",
+      "help reserved",
+      "help snip"
     ],
     "countcommand": [
       "split grow",
       "split shrink",
+      "split widen",
+      "split narrow",
       "term left",
       "term right",
       "term up",
@@ -878,6 +918,8 @@
     "lookup": [
       "describe function",
       "describe variable",
+      "describe symbol",
+      "customize face",
       "apropos",
       "manual",
       "find",
@@ -1088,9 +1130,13 @@
         "<span> [and <span> [and <span> [and <span>]]]"
       ],
       "span": [
-        "[<chain>] <line> <range> <number>",
-        "<primitive> [<range> <primitive>]",
-        "<range> <primitive>"
+        "[<chain>] <line> <connective> <number>",
+        "<primitive> [<connective> <primitive>]",
+        "<connective> <primitive>"
+      ],
+      "connective": [
+        "<range>",
+        "<slice> [<range>]"
       ],
       "primitive": [
         "[<chain>] [<color>] [<shape>] <hat>",
@@ -1114,12 +1160,17 @@
         "<grand> <kind>",
         "<ordinal> <kind>",
         "[<ordinal>] <last> <kind>",
+        "<nth> <range> <nth> <kind>",
         "[<ordinal>] <relative> <kind>",
         "[<every>] <small> <pkind> [<direction>]",
         "<kind> <direction>",
         "[<every>] <ordinal> <small> <pkind>",
         "[<every>] <last> <small> <pkind>",
         "[<every>] <relative> <small> <pkind>"
+      ],
+      "nth": [
+        "<ordinal>",
+        "[<ordinal>] <last>"
       ],
       "kind": [
         "<scope>",
@@ -1289,6 +1340,10 @@
       "<typed>",
       "<pair>",
       "{brief} <abbreviation>",
+      "{date insert}",
+      "{timestamp insert}",
+      "{padding}",
+      "{pad} <symbol>",
       "{macro record}",
       "{macro stop}",
       "{macro play} [<macro>]",
@@ -1297,6 +1352,8 @@
       "<countcommand> [<small>]",
       "<lookup> <text>",
       "{go split} <small>",
+      "{go tab} <small>",
+      "{tutorial} <small>",
       "{scroll up} [<small>]",
       "{scroll down} [<small>]",
       "{prefix} [<small>]",
@@ -1308,6 +1365,7 @@
       "{type} <codetype>",
       "{returns} <codetype>",
       "{funky} <text>",
+      "<formatter> <pasted>",
       "<formatter> <text>"
     ],
     "asleep": [
@@ -1335,6 +1393,7 @@
       "{go line end}",
       "{scratch selection}",
       "{select that}",
+      "{before that}",
       "{spell that} [<formatter>] <letters>",
       "{format selection} <formatter>",
       "{recent list}",

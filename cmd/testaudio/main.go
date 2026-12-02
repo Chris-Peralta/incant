@@ -59,6 +59,8 @@ var scriptWriters = map[string]func() error{
 	"edits4":   writeEdits4Script,
 	"edits5":   writeEdits5Script,
 	"chains":   writeChainsScript,
+	"ranges":   writeRangesScript,
+	"edits8":   writeEdits8Script,
 }
 
 func main() {
