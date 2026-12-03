@@ -84,15 +84,19 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 	// command's argument only follows its command word. "wrap" after a
 	// snippet is the same action as after a pair. "type" starts a command
 	// for a code type and is a scope in a target. "paste" after a
-	// formatter types the kill; as an action it starts a command.
+	// formatter types the kill; as an action it starts a command. "funk"
+	// starts a command for a function call and is a scope in a target;
+	// "dot" alone types "." and before a method calls it.
 	pairs := map[[2]string]bool{
 		{"formatter", "scope"}: true, {"plural", "scope"}: true, {"codeplural", "codescope"}: true,
 		{"pair", "scope"}: true, {"pair", "plural"}: true, {"arrow", "row"}: true, {"side", "modifier"}: true,
 		{"action", "codescope"}: true, {"callaction", "codescope"}: true,
 		{"{capital}", "reformatter"}: true, {"rowcommand", "mark"}: true,
 		{"wrap", "snipwrap"}: true, {"{type}", "codescope"}: true, {"paste", "pasted"}: true,
+		{"{funk}", "codescope"}: true, {"{dot}", "symbol"}: true,
 	}
-	arguments := []string{"vertical", "horizontal", "lineunit", "textunit", "operator", "comparison", "keyword", "codetype"}
+	arguments := []string{"vertical", "horizontal", "lineunit", "textunit", "operator", "comparison", "keyword", "codetype",
+		"codefunction", "codemethod", "library", "annotation", "exception"}
 	shared := func(a, b string) bool {
 		return pairs[[2]string{a, b}] || pairs[[2]string{b, a}] || slices.Contains(arguments, a) || slices.Contains(arguments, b)
 	}
