@@ -1549,6 +1549,7 @@
   "drop": "cancel cancel",
   "chain": {
     "separator": "then",
+    "ender": "over",
     "vocabularies": ["awake", "code", "mixed", "mixed-code"],
     "ends": ["{sleep now}", "{dictation mode}", "{mixed mode}", "{command mode}"]
   },

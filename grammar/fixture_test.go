@@ -194,29 +194,49 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			t.Fatal(err)
 		}
 		g := m.Graph()
-		// free: some state before a word starts dictation. A link state
-		// may also go on as the command start.
+		// free: the phrase ends in dictation, -1 in one the ender can end,
+		// -2 in another. A link state may also go on as the command start.
 		accepts := func(text string) (final, free bool) {
 			states := []int{0}
 			for _, w := range strings.Fields(text) {
 				var next []int
+				add := func(t int) {
+					if !slices.Contains(next, t) {
+						next = append(next, t)
+					}
+				}
 				for _, s := range states {
-					free = free || g.Free[s]
+					if s < 0 {
+						add(s)
+						if s == -1 {
+							if t, ok := g.Next[g.Ender][w]; ok {
+								add(t)
+							}
+						}
+						continue
+					}
+					if g.Free[s] {
+						add(-2)
+						if g.Endable[s] {
+							add(-1)
+						}
+					}
 					from := []int{s}
 					if g.Link[s] {
 						from = append(from, g.Command)
 					}
 					for _, f := range from {
-						if t, ok := g.Next[f][w]; ok && !slices.Contains(next, t) {
-							next = append(next, t)
+						if t, ok := g.Next[f][w]; ok {
+							add(t)
 						}
 					}
 				}
 				if states = next; len(states) == 0 {
-					return false, free
+					return false, false
 				}
 			}
-			return slices.ContainsFunc(states, func(s int) bool { return g.Final[s] }), free
+			return slices.ContainsFunc(states, func(s int) bool { return s >= 0 && g.Final[s] }),
+				slices.ContainsFunc(states, func(s int) bool { return s < 0 })
 		}
 		for _, text := range []string{
 			"chuck air", "bring red bomb after blue cap", "swap this with that", "move air before bomb",
@@ -243,11 +263,13 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			"pour this say hello then", "say hello then chuck air", "chuck air sleep now", "sleep now chuck air",
 			"take air then chuck bomb cancel cancel", "chuck air cancel cancel take bomb", "chuck air the cat sat",
 			"take air past bomb then chuck line", "run save buffer then press enter", "wake up", "chuck air wake up",
+			"say hello over take air", "say hello over air", "say hello over", "say hello over take air cancel cancel",
+			"chuck air say one over say two over take bomb", "say game over now over take air", "hello over take air",
 		} {
 			parsed, ok := m.Match(text)
 			final, free := accepts(text)
-			_, dictated := parsed.Slots[FreeSlot]
-			if ok != (final || free) || (ok && !dictated && !final) || (ok && dictated && !free) {
+			dictated := len(parsed.Spans) > 0 && parsed.Spans[len(parsed.Spans)-1][1] == len(strings.Fields(text))
+			if ok != (final || free) || ok && (dictated == final || dictated && !free) {
 				t.Errorf("%s %q: parser %v, graph final %v free %v", vocab, text, ok, final, free)
 			}
 		}
@@ -257,6 +279,55 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 					t.Errorf("%s %q: graph rejects", vocab, text)
 				}
 			}
+		}
+	}
+}
+
+func TestRedictatedReplacesEachDictationBetweenEnders(t *testing.T) {
+	f, err := Load(repoFile(t, "vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewMatcher(f.Vocabulary("awake", f.Wake.Phrase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ graph, heard, want string }{
+		{"say hello world", "zay hello word", "say hello word"},
+		{"say game over", "say game over", "say game over"},
+		{"snake game over screen", "snake game over scream", "snake game over scream"},
+		{"snake hello world over take air", "snake hello word over take air", "snake hello word over take air"},
+		{"say game over cow over take air", "say game over now over take air", "say game over now over take air"},
+		{"say one over say two over take bomb", "say won over say too over take bomb", "say won over say too over take bomb"},
+		{"chuck air say one over take bomb", "chuck air say won over take bomb", "chuck air say won over take bomb"},
+		{"say one over camel fetch data", "say won over camelfetch data", "say won over camel fetch data"},
+		{"say hello over take air cancel cancel", "say hollow over take air cancel cancel", "say hollow over take air cancel cancel"},
+		{"snake hello world over take air", "snake hello word over take error", "snake hello word over take air"},
+		{"say game over cow over take air", "say game over now over take error", "say game over now over take air"},
+		{"snake hello world over take air", "snake hello word take air", "snake hello world over take air"},
+		{"say one over take air say hello world", "say won over take say hello world", "say one over take air say hello world"},
+		{"paste after visible row zero say hello", "paste after visible row 0 say hollow", "paste after visible row zero say hollow"},
+		{"f four say hello", "f4 say hollow", "f four say hollow"},
+		{"tutorial seventy say hello", "tutorial 70 say hollow", "tutorial seventy say hollow"},
+		{"macro stop say hello", "macrostop say hollow", "macro stop say hollow"},
+		{"say one over tutorial seventy say two", "say won over tutorial 70 say too", "say won over tutorial seventy say too"},
+	} {
+		match, ok := m.Match(c.graph)
+		if !ok {
+			t.Fatalf("%q does not parse", c.graph)
+		}
+		if got, ok := m.Redictated(match, strings.Fields(c.heard)); !ok || got != c.want {
+			t.Errorf("%q heard as %q: got %q, %v, want %q", c.graph, c.heard, got, ok, c.want)
+		}
+	}
+	for _, c := range []struct{ graph, heard string }{
+		{"say hello", "hey there hello"},
+		{"say hello", "say"},
+		{"say hello", "12 hello"},
+	} {
+		match, _ := m.Match(c.graph)
+		if got, ok := m.Redictated(match, strings.Fields(c.heard)); ok {
+			t.Errorf("%q heard as %q: got %q, want rejection", c.graph, c.heard, got)
 		}
 	}
 }

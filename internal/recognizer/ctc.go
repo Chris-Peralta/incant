@@ -55,7 +55,10 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 // any token at garbageCost per frame, so speech that is not a command has
 // somewhere to go. Free states, such as after "say", lead into dictation:
 // any tokens at freeCost per token frame, the first starting a word. A
-// free start state, as in dictation mode, leads there from the root. A
+// free start state, as in dictation mode, leads there from the root.
+// Dictation that the chain's ender may end has a loop of its own, which
+// also leads into the trie of the word graph's Ender state, though not on
+// the token it just read, which only a blank repeats. A
 // word reaching a link state also leads, through an epsilon hub rather
 // than an arc per first token, into the trie of the word graph's Command
 // state, so a chain's next command may follow without the separator. A
@@ -127,7 +130,7 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		// that "run save buffer" is not heard as "say ...".
 		freeCost = 2
 	}
-	var free []*node
+	var free, endable []*node
 	if words.Free[0] {
 		free = append(free, tries[0])
 	}
@@ -163,27 +166,63 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 			f.finals[e.state] = 0
 			f.finals[e.blankState] = 0
 		}
-		if words.Free[e.reaches] {
+		switch {
+		case words.Endable[e.reaches]:
+			endable = append(endable, e)
+		case words.Free[e.reaches]:
 			free = append(free, e)
 		}
 	}
-	if len(free) > 0 {
+	for i, from := range [][]*node{free, endable} {
+		if len(from) == 0 {
+			continue
+		}
 		w := f.addState()
 		f.finals[w] = 0
 		f.addArc(w, fstArc{ilabel: blank, next: w})
+		// After an ender's first token, dictation waits in a state of its
+		// own, so that only a blank lets the same token start the ender.
+		var enders map[int32]*node
+		after := map[int32]int32{}
+		if i == 1 && words.Ender >= 0 {
+			enders = tries[words.Ender].children
+			for token := range enders {
+				s := f.addState()
+				f.finals[s] = 0
+				f.addArc(s, fstArc{ilabel: blank, next: w})
+				after[token] = s
+			}
+		}
+		to := func(label int32) int32 {
+			if s, ok := after[label]; ok {
+				return s
+			}
+			return w
+		}
 		for id := 0; id < tv.Size(); id++ {
 			label := int32(id + 1)
 			if label == blank {
 				continue
 			}
-			f.addArc(w, fstArc{ilabel: label, weight: freeCost, next: w})
+			f.addArc(w, fstArc{ilabel: label, weight: freeCost, next: to(label)})
+			for _, s := range after {
+				f.addArc(s, fstArc{ilabel: label, weight: freeCost, next: to(label)})
+			}
 			if !tv.StartsWord(id) {
 				continue
 			}
-			for _, n := range free {
-				f.addArc(n.blankState, fstArc{ilabel: label, weight: freeCost, next: w})
+			for _, n := range from {
+				f.addArc(n.blankState, fstArc{ilabel: label, weight: freeCost, next: to(label)})
 				if n.state != n.blankState && n.token != label {
-					f.addArc(n.state, fstArc{ilabel: label, weight: freeCost, next: w})
+					f.addArc(n.state, fstArc{ilabel: label, weight: freeCost, next: to(label)})
+				}
+			}
+		}
+		for token, first := range enders {
+			f.addArc(w, fstArc{ilabel: token, next: first.state})
+			for t, s := range after {
+				if t != token {
+					f.addArc(s, fstArc{ilabel: token, next: first.state})
 				}
 			}
 		}

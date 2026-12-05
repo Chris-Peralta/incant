@@ -239,8 +239,8 @@ func (a *asr) feed(samples []float32) ([]Result, error) {
 		r := Result{Text: text, Final: true, Seq: a.seq, StartMs: ms(a.uttStart(res)), EndMs: ms(a.lastToken(res))}
 		if m, ok := a.cur.matcher.Match(text); ok {
 			r.Text = m.Text
-			if words, ok := m.Slots[grammar.FreeSlot]; ok && a.dict != nil {
-				r.Text, r.Rejected = a.redictate(res, r.Text, words)
+			if len(m.Spans) > 0 && a.dict != nil {
+				r.Text, r.Rejected = a.redictate(res, m)
 			}
 			if !r.Rejected {
 				a.phraseEnd = a.lastToken(res) + int64(a.cfg.SwitchMargin*Rate)
@@ -275,67 +275,27 @@ const (
 )
 
 // redictate replaces the dictated words of phrase, the graph's guess, by
-// the dictation model's transcription of the whole utterance, less as many
-// leading words as the prefix has. The model is more accurate given the
-// whole utterance than a cut. It also checks the prefix: speech whose
-// transcript does not start with it, or something close, is not
-// dictation, and is rejected. Without that check any speech while awake
-// would be typed, since the graph only needs to fake one word. In
-// dictation mode, where the whole utterance may be prose, the model's
-// reading wins, even when it heard a command.
-func (a *asr) redictate(res *sherpa.OnlineRecognizerResult, phrase, words string) (string, bool) {
-	prefix := strings.Fields(strings.TrimSuffix(phrase, words))
+// the dictation model's transcription of the whole utterance, where the
+// words around them line up. The model is more accurate given the whole
+// utterance than a cut. Speech whose transcript does not start with the
+// words before the dictation, or something close, is not dictation, and
+// is rejected. Without that check any speech while awake would be typed,
+// since the graph only needs to fake one word. In dictation mode, where
+// the whole utterance may be prose, the model's reading wins, even when
+// it heard a command. Awake, it wins only with as many commands as the
+// graph heard, so that dictation the model hears as a chain runs nothing.
+func (a *asr) redictate(res *sherpa.OnlineRecognizerResult, phrase grammar.Match) (string, bool) {
 	from := a.uttStart(res) - int64(utteranceLead*Rate)
 	text := a.dict.transcribe(a.ring.since(from))
-	if m, ok := a.cur.matcher.Match(text); ok && (m.Slots[grammar.FreeSlot] != "" || len(prefix) == 0) {
+	last := phrase.Spans[len(phrase.Spans)-1][1] == len(strings.Fields(phrase.Text))
+	if m, ok := a.cur.matcher.Match(text); ok && last && (phrase.Spans[0][0] == 0 || len(m.Spans) > 0 && len(m.Commands) == len(phrase.Commands)) {
 		return m.Text, false
 	}
-	heard := strings.Fields(text)
-	if n := len(prefix); n > 0 && len(heard) >= n {
-		// "camelfetch": the model ran the formatter into the next word.
-		if last, w := prefix[n-1], heard[n-1]; len(w) > len(last) && strings.HasPrefix(w, last) {
-			split := append(append([]string{}, heard[:n-1]...), last, w[len(last):])
-			heard = append(split, heard[n:]...)
-		}
+	out, ok := a.cur.matcher.Redictated(phrase, strings.Fields(text))
+	if !ok {
+		return text, true
 	}
-	if len(heard) <= len(prefix) {
-		return phrase, true
-	}
-	for i, w := range prefix {
-		if !soundsLike(heard[i], w) {
-			return text, true
-		}
-	}
-	return strings.Join(append(prefix, heard[len(prefix):]...), " "), false
-}
-
-// soundsLike accepts a transcribed word within a third of its length in
-// letter edits of a prefix word, as "zay" for "say" or "titled" for
-// "title". Half its length let ordinary speech through as dictation (60
-// times in 105 minutes, against none).
-func soundsLike(heard, word string) bool {
-	return editDistance(heard, word) <= max(1, len(word)/3)
-}
-
-func editDistance(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	prev := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		cur := make([]int, len(rb)+1)
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(rb)]
+	return out, false
 }
 
 // utteranceLead is how far before the first token's timestamp dictation

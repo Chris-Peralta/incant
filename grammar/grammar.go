@@ -5,11 +5,13 @@ package grammar
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // File mirrors grammar/vocabulary.json. An empty slot, such as "emacs", is
@@ -44,6 +46,7 @@ type File struct {
 	// Chain lets the Vocabularies say several commands in one utterance.
 	Chain struct {
 		Separator    string   `json:"separator"`
+		Ender        string   `json:"ender"`
 		Vocabularies []string `json:"vocabularies"`
 		Ends         []string `json:"ends"`
 	} `json:"chain"`
@@ -56,15 +59,19 @@ type Grammar struct {
 	Rules     map[string][]string `json:"rules,omitempty"`
 	Templates []string            `json:"templates"`
 	Chain     *Chain              `json:"chain,omitempty"`
+	// Numbers are the number words, which a transcript may write as digits.
+	Numbers []string `json:"numbers,omitempty"`
 }
 
 // Chain makes an utterance one or more commands, Separator between them,
 // and Drop optionally after the last. The separator is optional except
 // next to a command that can be one word. The Ends templates,
-// and those ending in <text>, only end one; the bare <text> template and
+// and those ending in <text>, only end one, though Ender ends the text
+// of one when another command, not one word, follows it; the bare <text> template and
 // Drop are a whole utterance.
 type Chain struct {
 	Separator string   `json:"separator,omitempty"`
+	Ender     string   `json:"ender,omitempty"`
 	Ends      []string `json:"ends,omitempty"`
 	Drop      string   `json:"drop,omitempty"`
 }
@@ -119,9 +126,9 @@ func (f *File) Vocabulary(name, wake string) Grammar {
 		}
 		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
 	}
-	g := Grammar{Slots: f.Slots, Rules: rules, Templates: templates}
+	g := Grammar{Slots: f.Slots, Rules: rules, Templates: templates, Numbers: slices.Sorted(maps.Keys(f.Numbers))}
 	if chained {
-		g.Chain = &Chain{Separator: f.Chain.Separator, Ends: f.Chain.Ends, Drop: drop}
+		g.Chain = &Chain{Separator: f.Chain.Separator, Ender: f.Chain.Ender, Ends: f.Chain.Ends, Drop: drop}
 	}
 	return g
 }
@@ -156,12 +163,14 @@ type Binding struct {
 
 // Match is a phrase with what it bound, all of it in Bindings and each
 // command's own in Commands. Slots holds the first value of each slot, at
-// any depth.
+// any depth. Spans are where the free words of each command that has
+// them start and end, as word indexes of Text.
 type Match struct {
 	Text     string
 	Bindings []Binding
 	Slots    map[string]string
 	Commands [][]Binding
+	Spans    [][2]int
 }
 
 // FreeSlot ends a template and matches one or more words of any kind.
@@ -175,6 +184,7 @@ type Matcher struct {
 	links     []bool // a template another command may follow
 	alone     []bool // a template that is the whole utterance
 	short     []bool // a template that can be one word, joined only through the separator
+	numbers   map[string]bool
 }
 
 func Normalize(s string) string {
@@ -213,6 +223,10 @@ func NewMatcher(g Grammar) (*Matcher, error) {
 		}
 	}
 	m.chain = g.Chain
+	m.numbers = map[string]bool{}
+	for _, n := range g.Numbers {
+		m.numbers[n] = true
+	}
 	if err := m.checkRules(); err != nil {
 		return nil, err
 	}
@@ -328,15 +342,154 @@ func (m *Matcher) Match(text string) (Match, bool) {
 		}
 	}
 	flatten(bs)
-	return Match{Text: text, Bindings: bs, Slots: slots, Commands: p.parts}, true
+	return Match{Text: text, Bindings: bs, Slots: slots, Commands: p.parts, Spans: p.spans}, true
+}
+
+// Redictated is match's words with the free words of each span replaced
+// by heard's, heard being another transcript of the whole utterance. The
+// words before each span must line up with heard's, word by word or close
+// (soundsLike), after an ender for each span but the first: not ok when
+// those before the first span don't, the matched free words when the rest
+// don't. The commands after the last span need only as many enders as
+// matched, since the model writes them differently ("30" for "thirty").
+func (m *Matcher) Redictated(match Match, heard []string) (string, bool) {
+	words := strings.Fields(match.Text)
+	spans := match.Spans
+	if len(spans) == 0 {
+		return match.Text, true
+	}
+	rest, ok := m.lineUp(heard, words[:spans[0][0]])
+	if !ok || len(rest) == 0 {
+		return "", false
+	}
+	// texts finds the heard free words of spans[i:] in rest.
+	var texts func(i int, rest []string) [][]string
+	texts = func(i int, rest []string) [][]string {
+		if spans[i][1] == len(words) {
+			return [][]string{rest}
+		}
+		if i+1 == len(spans) {
+			enders := m.enders(words[spans[i][1]+1:])
+			for e := len(rest) - 2; e >= 1; e-- {
+				if rest[e] == m.chain.Ender && m.enders(rest[e+1:]) == enders {
+					return [][]string{rest[:e]}
+				}
+			}
+			return nil
+		}
+		for e := 1; e+1 < len(rest); e++ {
+			if rest[e] != m.chain.Ender {
+				continue
+			}
+			if after, ok := m.lineUp(rest[e+1:], words[spans[i][1]+1:spans[i+1][0]]); ok {
+				if more := texts(i+1, after); more != nil {
+					return append([][]string{rest[:e]}, more...)
+				}
+			}
+		}
+		return nil
+	}
+	found := texts(0, rest)
+	out := slices.Clone(words[:spans[0][0]])
+	for i, s := range spans {
+		text := words[s[0]:s[1]]
+		if found != nil {
+			text = found[i]
+		}
+		next := len(words)
+		if i+1 < len(spans) {
+			next = spans[i+1][0]
+		}
+		out = append(append(out, text...), words[s[1]:next]...)
+	}
+	return strings.Join(out, " "), true
+}
+
+func (m *Matcher) enders(words []string) int {
+	n := 0
+	for _, w := range words {
+		if w == m.chain.Ender {
+			n++
+		}
+	}
+	return n
+}
+
+// lineUp is heard after words, if its first words sound like them. A
+// heard word may run two of them together ("macrostop"), the last into
+// the next heard word ("camelfetch" for "camel fetch"), and digits may
+// stand for up to four number words ("39" for "three nine", "f4" for "f
+// four").
+func (m *Matcher) lineUp(heard, words []string) ([]string, bool) {
+	if len(words) == 0 {
+		return heard, true
+	}
+	if len(heard) == 0 {
+		return nil, false
+	}
+	h, w := heard[0], words[0]
+	if soundsLike(h, w) {
+		if rest, ok := m.lineUp(heard[1:], words[1:]); ok {
+			return rest, true
+		}
+	}
+	if len(words) > 1 && soundsLike(h, w+words[1]) {
+		if rest, ok := m.lineUp(heard[1:], words[2:]); ok {
+			return rest, true
+		}
+	}
+	if i := strings.IndexFunc(h, unicode.IsDigit); i > 0 && !strings.ContainsFunc(h[i:], unicode.IsLetter) {
+		return m.lineUp(append([]string{h[:i], h[i:]}, heard[1:]...), words)
+	}
+	if strings.ContainsFunc(h, unicode.IsDigit) && !strings.ContainsFunc(h, unicode.IsLetter) {
+		for n := 1; n <= min(4, len(words)) && m.numbers[words[n-1]]; n++ {
+			if rest, ok := m.lineUp(heard[1:], words[n:]); ok {
+				return rest, true
+			}
+		}
+	}
+	if len(words) == 1 && len(h) > len(w) && strings.HasPrefix(h, w) {
+		return append([]string{h[len(w):]}, heard[1:]...), true
+	}
+	return nil, false
+}
+
+// soundsLike accepts a transcribed word within a third of its length in
+// letter edits of a matched word, as "zay" for "say" or "titled" for
+// "title". Half its length let ordinary speech through as dictation (60
+// times in 105 minutes, against none).
+func soundsLike(heard, word string) bool {
+	return editDistance(heard, word) <= max(1, len(word)/3)
+}
+
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur := make([]int, len(rb)+1)
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(rb)]
 }
 
 // parse is the best way found to say some words: each command's bindings,
-// the free words of the last, and how many commands; none when commands
-// is 0.
+// how many free words they have and where, and how many commands; none
+// when commands is 0.
 type parse struct {
 	parts    [][]Binding
 	free     int
+	spans    [][2]int
 	commands int
 }
 
@@ -355,7 +508,11 @@ func freeWords(bs []Binding) int {
 func (m *Matcher) utterance(words []string) parse {
 	var best parse
 	whole := func(bs []Binding) {
-		if p := (parse{parts: [][]Binding{bs}, free: freeWords(bs), commands: 1}); p.better(best) {
+		p := parse{parts: [][]Binding{bs}, free: freeWords(bs), commands: 1}
+		if p.free > 0 {
+			p.spans = [][2]int{{len(words) - p.free, len(words)}}
+		}
+		if p.better(best) {
 			best = p
 		}
 	}
@@ -387,7 +544,7 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	if drop := strings.Fields(m.chain.Drop); len(drop) > 0 && len(words) > len(drop) && slices.Equal(words[len(words)-len(drop):], drop) {
 		p := m.chained(words[:len(words)-len(drop)], 0, false, map[int]parse{})
-		if p.free == 0 && p.better(best) {
+		if p.commands > 0 && freeWords(p.parts[len(p.parts)-1]) == 0 && p.better(best) {
 			best = p
 		}
 	}
@@ -415,13 +572,25 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 				return
 			}
 			try := func(after parse) {
-				p := parse{parts: append([][]Binding{bs}, after.parts...), free: after.free, commands: after.commands + 1}
+				p := parse{parts: append([][]Binding{bs}, after.parts...), spans: after.spans,
+					free: after.free + freeWords(bs), commands: after.commands + 1}
+				if n := freeWords(bs); n > 0 {
+					p.spans = append([][2]int{{j - n, j}}, p.spans...)
+				}
 				if p.better(best) {
 					best = p
 				}
 			}
 			if j == len(words) {
-				try(parse{free: freeWords(bs)})
+				try(parse{})
+				return
+			}
+			if tm.endsFree() {
+				if words[j] == m.chain.Ender && j+1 < len(words) {
+					if after := m.chained(words, j+1, true, memo); after.commands > 0 {
+						try(after)
+					}
+				}
 				return
 			}
 			if !m.links[t] {
@@ -464,6 +633,13 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 	case n.slot == FreeSlot:
 		if len(words) > 0 {
 			k(nil, bind(Binding{Name: FreeSlot, Value: strings.Join(words, " ")}))
+		}
+		if m.chain != nil && m.chain.Ender != "" {
+			for i := 1; i+1 < len(words); i++ {
+				if words[i] == m.chain.Ender {
+					k(words[i:], bind(Binding{Name: FreeSlot, Value: strings.Join(words[:i], " ")}))
+				}
+			}
 		}
 	case n.slot != "":
 		if alts, ok := m.rules[n.slot]; ok {

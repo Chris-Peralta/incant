@@ -180,6 +180,43 @@ func TestCtcGraphChainsCommands(t *testing.T) {
 	}
 }
 
+func TestCtcGraphEndsDictationBeforeACommand(t *testing.T) {
+	tv := ctcTokens(t)
+	m, err := grammar.NewMatcher(grammar.Grammar{
+		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}, "formatter": {"say"}},
+		Templates: []string{"<action> <letter>", "<letter>", "<formatter> <text>", "<text>"},
+		Chain:     &grammar.Chain{Separator: "then", Ender: "over"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := g.cost(frames(t, tv, "say hello"))
+	for s, want := range map[string]float64{
+		"say hello over take bomb":                text,
+		"say hello over say there over chuck air": text + g.cost(frames(t, tv, "say there")),
+	} {
+		if c := g.cost(frames(t, tv, s)); c != want {
+			t.Errorf("%q: cost %v, want that of its dictated words, %v", s, c, want)
+		}
+	}
+	if c := g.cost(frames(t, tv, "say hello over bomb")); c <= text {
+		t.Errorf("say hello over bomb: cost %v, want over dictated too, since one word needs then", c)
+	}
+	if c := g.cost(frames(t, tv, "say hello over")); c <= text {
+		t.Errorf("say hello over: cost %v, want over dictated too", c)
+	}
+	if c, over := g.cost(frames(t, tv, "say over take bomb")), g.cost(frames(t, tv, "say over")); c < over {
+		t.Errorf("say over take bomb: cost %v, want at least %v, since one over is not both dictation and the ender", c, over)
+	}
+	if c, bare := g.cost(frames(t, tv, "hello over take bomb")), g.cost(frames(t, tv, "hello")); c <= bare {
+		t.Errorf("hello over take bomb as a whole utterance: cost %v, want over dictated too", c)
+	}
+}
+
 func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
 	tv := ctcTokens(t)
 	m, err := grammar.NewMatcher(grammar.Grammar{
