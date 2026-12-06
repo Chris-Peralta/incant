@@ -24,6 +24,8 @@ type Session struct {
 	Hats        [][]any         `json:"hats"`
 	Steps       []SessionStep   `json:"steps"`
 	Expect      json.RawMessage `json:"expect"`
+	// Setup is Elisp the end-to-end run evaluates before voxmacs starts.
+	Setup string `json:"setup,omitempty"`
 	// Filled in when rendered.
 	Wake  string        `json:"wake,omitempty"`
 	Audio string        `json:"audio,omitempty"`

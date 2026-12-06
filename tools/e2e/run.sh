@@ -9,9 +9,12 @@ if [ ! -d testdata/external/models ]; then
 fi
 tools/build-dist.sh
 tools/deps.sh
-if [ ! -f "$sessions/basic.json" ]; then
-  (cd helper && go run ./cmd/testaudio sessions) || exit 1
-fi
+for spec in testdata/sessions/*.json; do
+  if [ ! "$sessions/$(basename "$spec")" -nt "$spec" ]; then
+    (cd helper && go run ./cmd/testaudio sessions) || exit 1
+    break
+  fi
+done
 helper_args=${VOXMACS_HELPER_ARGS:-$(cat tools/e2e/helper-args)}
 inputs=${VOXMACS_E2E_INPUTS:-"file mic"}
 
@@ -30,7 +33,7 @@ fail=0
 for s in "$sessions"/*.json; do
   for input in $inputs; do
     out=$(VOXMACS_SESSION=$s VOXMACS_INPUT=$input VOXMACS_SINK=$sink VOXMACS_HELPER_ARGS="$helper_args" \
-          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -l tools/e2e/e2e.el 2>/tmp/voxmacs-e2e-$$.log)
+          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el -l tools/e2e/e2e.el 2>/tmp/voxmacs-e2e-$$.log)
     status=$?
     echo "$out"
     if [ $status -ne 0 ]; then

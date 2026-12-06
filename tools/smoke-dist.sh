@@ -12,7 +12,7 @@ trap '[ -n "$pid" ] && kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
 cp "$src"/voiced "$src"/lib* "$dir/"
 if [ -d "$src/models" ] && [ ! -L "$src/models" ]; then models=$(cd "$src/models" && pwd); else models=$PWD/testdata/external/models; fi
 ln -s "$models" "$dir/models"
-emacs -Q --batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el \
+emacs -Q --batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el \
   --eval '(progn (require (quote voxmacs))
             (princ (json-serialize (list (cons (quote type) "set_vocabulary") (cons (quote seq) 1) (cons (quote name) "awake")
                                          (cons (quote grammar) (voxmacs-grammar-protocol-vocabulary (quote awake))))))
