@@ -1,0 +1,86 @@
+{
+  "slots": {
+    "user-voxmacs-test-friend": [
+      "bob",
+      "sue ellen"
+    ],
+    "user-phony-stdlib--number-component": [
+      "zero",
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine",
+      "ten",
+      "eleven",
+      "twelve",
+      "thirteen",
+      "fourteen",
+      "fifteen",
+      "sixteen",
+      "seventeen",
+      "eighteen",
+      "nineteen",
+      "twenty",
+      "thirty",
+      "forty",
+      "fifty",
+      "sixty",
+      "seventy",
+      "eighty",
+      "ninety",
+      "hundred",
+      "thousand",
+      "million",
+      "billion",
+      "trillion",
+      "quadrillion",
+      "quintillion",
+      "sextillion",
+      "septillion",
+      "octillion",
+      "nonillion",
+      "decillion"
+    ]
+  },
+  "rules": {
+    "user-alt/ad9144b7": [
+      "[and] <user-phony-stdlib--number-component>"
+    ],
+    "user-rule/voxmacs-test-callee": [
+      "call <text>",
+      "nobody"
+    ],
+    "user-rule/voxmacs-test-fruit": [
+      "apple",
+      "pear tree"
+    ],
+    "user-alt/d3897e69": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g",
+      "h"
+    ]
+  },
+  "templates": [
+    "greet <user-voxmacs-test-friend>",
+    "twice greet <user-voxmacs-test-friend>",
+    "stars <user-alt/ad9144b7>+",
+    "ticks tick+",
+    "pause [tick+] now",
+    "echo <word> twice",
+    "hunt <text> backward",
+    "maybe [<text>] done",
+    "ring <user-rule/voxmacs-test-callee> please",
+    "plant <user-rule/voxmacs-test-fruit>",
+    "many <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69>"
+  ]
+}

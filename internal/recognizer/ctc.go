@@ -2,7 +2,9 @@ package recognizer
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
@@ -63,6 +65,9 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 // than an arc per first token, into the trie of the word graph's Command
 // state, so a chain's next command may follow without the separator. A
 // token state's hub leaves out its own token, which only a blank repeats.
+// A wildcard of the word graph is tokens at freeCost each: for AnyWord a
+// token starting a word, then tokens continuing it; for AnyWords any
+// tokens, the first starting a word, ended by a blank.
 func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost float32) (*fst, error) {
 	blankID := tv.ID("<blk>")
 	if blankID < 0 {
@@ -78,7 +83,9 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	type node struct {
 		token, state, blankState int32
 		children                 map[int32]*node
-		reaches                  int // word-graph state at the end of a word, or -1
+		wild                     []*node // the first token states of wildcards from here
+		cost                     float32 // of the arc into it
+		reaches                  int     // word-graph state at the end of a word, or -1
 	}
 	newNode := func(token int32) *node {
 		q, b := f.addState(), f.addState()
@@ -89,13 +96,71 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	}
 	// link lets from continue with the token of to.
 	link := func(from, to *node) {
-		f.addArc(from.blankState, fstArc{ilabel: to.token, next: to.state})
+		f.addArc(from.blankState, fstArc{ilabel: to.token, weight: to.cost, next: to.state})
 		if from.state != from.blankState && from.token != to.token {
-			f.addArc(from.state, fstArc{ilabel: to.token, next: to.state})
+			f.addArc(from.state, fstArc{ilabel: to.token, weight: to.cost, next: to.state})
 		}
+	}
+	firstsOf := func(top *node) []*node {
+		return append(slices.Collect(maps.Values(top.children)), top.wild...)
+	}
+	if freeCost == 0 {
+		// Free enough that "say" plus speech beats garbage, costly enough
+		// that "run save buffer" is not heard as "say ...".
+		freeCost = 2
+	}
+	var starts, continues []int32
+	for id := 0; id < tv.Size(); id++ {
+		switch label := int32(id + 1); {
+		case label == blank:
+		case tv.StartsWord(id):
+			starts = append(starts, label)
+		default:
+			continues = append(continues, label)
+		}
+	}
+	// wildcard builds the states of a wildcard: its first token states,
+	// and the nodes its last token ends in.
+	wildcard := func(one bool) (firsts, last []*node) {
+		if !one {
+			w, wb := f.addState(), f.addState()
+			for _, label := range append(slices.Clone(starts), continues...) {
+				f.addArc(w, fstArc{ilabel: label, weight: freeCost, next: w})
+				f.addArc(wb, fstArc{ilabel: label, weight: freeCost, next: w})
+			}
+			f.addArc(w, fstArc{ilabel: blank, next: wb})
+			f.addArc(wb, fstArc{ilabel: blank, next: wb})
+			for _, label := range starts {
+				firsts = append(firsts, &node{token: label, state: w, blankState: wb, cost: freeCost, reaches: -1})
+			}
+			return firsts, []*node{{token: -1, state: wb, blankState: wb, reaches: -1}}
+		}
+		sb, x, xb, more := f.addState(), f.addState(), f.addState(), f.addState()
+		for _, label := range continues {
+			f.addArc(more, fstArc{ilabel: label, weight: freeCost, next: x})
+		}
+		f.addArc(sb, fstArc{ilabel: blank, next: sb})
+		f.addArc(x, fstArc{ilabel: blank, next: xb})
+		f.addArc(xb, fstArc{ilabel: blank, next: xb})
+		for _, s := range []int32{sb, x, xb} {
+			f.addArc(s, fstArc{next: more})
+		}
+		for _, label := range starts {
+			q := f.addState()
+			f.addArc(q, fstArc{ilabel: label, weight: freeCost, next: q})
+			f.addArc(q, fstArc{ilabel: blank, next: sb})
+			f.addArc(q, fstArc{next: more})
+			firsts = append(firsts, &node{token: label, state: q, blankState: sb, cost: freeCost, reaches: -1})
+		}
+		return firsts, []*node{{token: -1, state: x, blankState: xb, reaches: -1}, {token: -1, state: sb, blankState: sb, reaches: -1}}
 	}
 	tries := make([]*node, len(words.Next))
 	var ends []*node
+	type exit struct {
+		one *node // a one-token word of AnyWord
+		to  int
+	}
+	var exits []exit
 	for s, next := range words.Next {
 		top := &node{token: -1, children: map[int32]*node{}, reaches: -1}
 		if s == 0 {
@@ -103,6 +168,25 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		}
 		tries[s] = top
 		for w, to := range next {
+			if grammar.IsWildcard(w) {
+				firsts, last := wildcard(w == grammar.AnyWord)
+				top.wild = append(top.wild, firsts...)
+				if s == 0 {
+					for _, first := range firsts {
+						link(top, first)
+					}
+				}
+				for _, e := range last {
+					e.reaches = to
+				}
+				ends = append(ends, last...)
+				if w == grammar.AnyWord {
+					for _, first := range firsts {
+						exits = append(exits, exit{first, to})
+					}
+				}
+				continue
+			}
 			pieces, err := tv.Encode(w)
 			if err != nil {
 				return nil, err
@@ -125,35 +209,32 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		}
 	}
 
-	if freeCost == 0 {
-		// Free enough that "say" plus speech beats garbage, costly enough
-		// that "run save buffer" is not heard as "say ...".
-		freeCost = 2
-	}
 	var free, endable []*node
 	if words.Free[0] {
 		free = append(free, tries[0])
 	}
-	firsts := tries[words.Command].children
-	hubs := map[int32]int32{} // by the first token each leaves out, or -1
-	hub := func(except int32) int32 {
-		if _, ok := firsts[except]; !ok {
+	hubs := map[[2]int]int32{} // by word-graph state and the first token each leaves out, or -1
+	hubAt := func(s int, except int32) int32 {
+		firsts := firstsOf(tries[s])
+		if !slices.ContainsFunc(firsts, func(n *node) bool { return n.token == except }) {
 			except = -1
 		}
-		h, ok := hubs[except]
+		key := [2]int{s, int(except)}
+		h, ok := hubs[key]
 		if !ok {
 			h = f.addState()
-			for token, first := range firsts {
-				if token != except {
-					f.addArc(h, fstArc{ilabel: token, next: first.state})
+			for _, first := range firsts {
+				if first.token != except {
+					f.addArc(h, fstArc{ilabel: first.token, weight: first.cost, next: first.state})
 				}
 			}
-			hubs[except] = h
+			hubs[key] = h
 		}
 		return h
 	}
+	hub := func(except int32) int32 { return hubAt(words.Command, except) }
 	for _, e := range ends {
-		for _, first := range tries[e.reaches].children {
+		for _, first := range firstsOf(tries[e.reaches]) {
 			link(e, first)
 		}
 		if words.Link[e.reaches] {
@@ -171,6 +252,19 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 			endable = append(endable, e)
 		case words.Free[e.reaches]:
 			free = append(free, e)
+		}
+	}
+	// A one-token word goes on without a blank, as a word's last token
+	// does, but not to a wildcard: that would take a hub per token.
+	for _, x := range exits {
+		if len(tries[x.to].wild) == 0 && len(tries[x.to].children) > 0 {
+			f.addArc(x.one.state, fstArc{next: hubAt(x.to, x.one.token)})
+		}
+		if words.Link[x.to] {
+			f.addArc(x.one.state, fstArc{next: hub(x.one.token)})
+		}
+		if words.Final[x.to] {
+			f.finals[x.one.state] = 0
 		}
 	}
 	for i, from := range [][]*node{free, endable} {

@@ -74,7 +74,7 @@ func (s *sampler) seqReaches(q seq) bool {
 
 func (s *sampler) nodeFills(n node) bool {
 	switch {
-	case n.isOpt, n.slot == "", n.slot == FreeSlot:
+	case n.isOpt, n.slot == "", n.slot == FreeSlot, n.slot == WordSlot:
 		return true
 	case n.slot == s.slot:
 		return true
@@ -132,6 +132,8 @@ func (s *sampler) node(n node, need bool, words *[]string) {
 		for range 1 + s.r.Intn(2) {
 			*words = append(*words, sampleWords[s.r.Intn(len(sampleWords))])
 		}
+	case n.slot == WordSlot:
+		*words = append(*words, sampleWords[s.r.Intn(len(sampleWords))])
 	case need && n.slot == s.slot:
 		*words = append(*words, s.entry...)
 	case n.slot != "":
@@ -172,7 +174,7 @@ func (s *sampler) shortest(q seq) int {
 		case nd.isOpt:
 		case nd.slot == "":
 			n++
-		case nd.slot == FreeSlot:
+		case nd.slot == FreeSlot, nd.slot == WordSlot:
 			n++
 		default:
 			alts, ok := s.m.rules[nd.slot]

@@ -15,8 +15,9 @@ import (
 )
 
 // File mirrors grammar/vocabulary.json. An empty slot, such as "emacs", is
-// filled at runtime by the Emacs side. The slot <text> is reserved: it
-// ends a template and stands for any words, as in dictation.
+// filled at runtime by the Emacs side. The slots <text> and <word> are
+// reserved: <text> stands for any words, as in dictation, and <word> for
+// any one word.
 type File struct {
 	Slots map[string][]string `json:"slots"`
 	// Copies are slots with another slot's words, so Emacs can empty one
@@ -173,8 +174,11 @@ type Match struct {
 	Spans    [][2]int
 }
 
-// FreeSlot ends a template and matches one or more words of any kind.
+// FreeSlot matches one or more words of any kind.
 const FreeSlot = "text"
+
+// WordSlot matches one word of any kind.
+const WordSlot = "word"
 
 type Matcher struct {
 	slots     map[string][][]string
@@ -203,9 +207,6 @@ func NewMatcher(g Grammar) (*Matcher, error) {
 			s, err := parseTemplate(a)
 			if err != nil {
 				return nil, fmt.Errorf("rule %s %q: %w", name, a, err)
-			}
-			if s.endsFree() {
-				return nil, fmt.Errorf("rule %s %q: <%s> only ends a template", name, a, FreeSlot)
 			}
 			m.rules[name] = append(m.rules[name], s)
 		}
@@ -248,7 +249,7 @@ func (m *Matcher) minWords(s seq, rules map[string]int) int {
 		case nd.isOpt:
 		case nd.literal != nil:
 			n += len(nd.literal)
-		case nd.slot == FreeSlot:
+		case nd.slot == FreeSlot, nd.slot == WordSlot:
 			n++
 		case nd.slot != "":
 			if alts, ok := m.rules[nd.slot]; ok {
@@ -497,6 +498,7 @@ func (p parse) better(q parse) bool {
 	return q.commands == 0 || p.commands > 0 && (p.free < q.free || p.free == q.free && p.commands < q.commands)
 }
 
+// freeWords is how many words of bs end it as free words.
 func freeWords(bs []Binding) int {
 	if n := len(bs); n > 0 && bs[n-1].Name == FreeSlot {
 		return len(strings.Fields(bs[n-1].Value))
@@ -504,13 +506,28 @@ func freeWords(bs []Binding) int {
 	return 0
 }
 
+// anyWords is how many words of bs, at any depth, are free words or
+// <word>s.
+func anyWords(bs []Binding) int {
+	n := 0
+	for _, b := range bs {
+		switch {
+		case b.Sub != nil:
+			n += anyWords(b.Sub)
+		case b.Name == FreeSlot, b.Name == WordSlot:
+			n += len(strings.Fields(b.Value))
+		}
+	}
+	return n
+}
+
 // utterance parses all of words.
 func (m *Matcher) utterance(words []string) parse {
 	var best parse
 	whole := func(bs []Binding) {
-		p := parse{parts: [][]Binding{bs}, free: freeWords(bs), commands: 1}
-		if p.free > 0 {
-			p.spans = [][2]int{{len(words) - p.free, len(words)}}
+		p := parse{parts: [][]Binding{bs}, free: anyWords(bs), commands: 1}
+		if n := freeWords(bs); n > 0 {
+			p.spans = [][2]int{{len(words) - n, len(words)}}
 		}
 		if p.better(best) {
 			best = p
@@ -573,7 +590,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 			}
 			try := func(after parse) {
 				p := parse{parts: append([][]Binding{bs}, after.parts...), spans: after.spans,
-					free: after.free + freeWords(bs), commands: after.commands + 1}
+					free: after.free + anyWords(bs), commands: after.commands + 1}
 				if n := freeWords(bs); n > 0 {
 					p.spans = append([][2]int{{j - n, j}}, p.spans...)
 				}
@@ -621,6 +638,23 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 	n, more := s[0], s[1:]
 	next := func(rest []string, bs []Binding) { m.seq(more, rest, bs, k) }
 	bind := func(b Binding) []Binding { return append(bs[:len(bs):len(bs)], b) }
+	if n.repeat {
+		one := n
+		one.repeat = false
+		// Repeat only after a repetition that took words, or an empty
+		// one would repeat forever.
+		var from func(start []string, bs []Binding)
+		from = func(start []string, bs []Binding) {
+			m.seq(seq{one}, start, bs, func(rest []string, bs []Binding) {
+				next(rest, bs)
+				if len(rest) < len(start) {
+					from(rest, bs)
+				}
+			})
+		}
+		from(words, bs)
+		return
+	}
 	switch {
 	case n.isOpt:
 		m.seq(n.optional, words, bs, next)
@@ -630,16 +664,13 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 			lit := strings.Join(n.literal, " ")
 			next(words[len(n.literal):], bind(Binding{Name: Literal(lit), Value: lit}))
 		}
-	case n.slot == FreeSlot:
+	case n.slot == WordSlot:
 		if len(words) > 0 {
-			k(nil, bind(Binding{Name: FreeSlot, Value: strings.Join(words, " ")}))
+			next(words[1:], bind(Binding{Name: WordSlot, Value: words[0]}))
 		}
-		if m.chain != nil && m.chain.Ender != "" {
-			for i := 1; i+1 < len(words); i++ {
-				if words[i] == m.chain.Ender {
-					k(words[i:], bind(Binding{Name: FreeSlot, Value: strings.Join(words[:i], " ")}))
-				}
-			}
+	case n.slot == FreeSlot:
+		for i := len(words); i >= 1; i-- {
+			next(words[i:], bind(Binding{Name: FreeSlot, Value: strings.Join(words[:i], " ")}))
 		}
 	case n.slot != "":
 		if alts, ok := m.rules[n.slot]; ok {
@@ -662,8 +693,8 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 	}
 }
 
-// Phrases returns every phrase without free words, in sorted order, each
-// one command. It grows with the product of the slot sizes; use it on
+// Phrases returns every phrase without free words or <word>, in sorted
+// order, each one command. It grows with the product of the slot sizes; use it on
 // small vocabularies.
 func (m *Matcher) Phrases() []string {
 	var out []string
@@ -676,7 +707,9 @@ func (m *Matcher) Phrases() []string {
 			out = append(out, strings.Join(words, " "))
 		}
 		for w, t := range g.Next[s] {
-			walk(t, append(words[:len(words):len(words)], w))
+			if !IsWildcard(w) {
+				walk(t, append(words[:len(words):len(words)], w))
+			}
 		}
 	}
 	walk(0, nil)
@@ -689,12 +722,14 @@ func (m *Matcher) Words() []string {
 	seen := map[string]bool{}
 	for _, next := range m.Graph().Next {
 		for w := range next {
-			seen[w] = true
+			seen[w] = !IsWildcard(w)
 		}
 	}
 	out := make([]string, 0, len(seen))
-	for w := range seen {
-		out = append(out, w)
+	for w, ok := range seen {
+		if ok {
+			out = append(out, w)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -706,6 +741,7 @@ type node struct {
 	literal  []string // a {renamable literal}'s words
 	optional []node
 	isOpt    bool
+	repeat   bool // said one or more times, written word+ or <slot>+
 }
 
 // Literal is the binding name of a {renamable literal}: a phrase written
@@ -726,9 +762,6 @@ func parseTemplate(t string) (seq, error) {
 	}
 	if len(rest) > 0 {
 		return nil, fmt.Errorf("unexpected %q", rest[0])
-	}
-	if strings.Count(t, "<"+FreeSlot+">") > 0 && !s.endsFree() {
-		return nil, fmt.Errorf("<%s> must end the template", FreeSlot)
 	}
 	return s, nil
 }
@@ -771,11 +804,16 @@ func parseSeq(toks []string) (seq, []string, error) {
 		case strings.HasPrefix(tok, "{"):
 			s = append(s, node{literal: strings.Fields(tok[1 : len(tok)-1])})
 			toks = toks[1:]
-		case strings.HasPrefix(tok, "<") && strings.HasSuffix(tok, ">"):
-			s = append(s, node{slot: tok[1 : len(tok)-1]})
-			toks = toks[1:]
 		default:
-			s = append(s, node{word: tok})
+			word, repeat := strings.CutSuffix(tok, "+")
+			if !repeat || word == "" {
+				word, repeat = tok, false
+			}
+			if strings.HasPrefix(word, "<") && strings.HasSuffix(word, ">") {
+				s = append(s, node{slot: word[1 : len(word)-1], repeat: repeat})
+			} else {
+				s = append(s, node{word: word, repeat: repeat})
+			}
 			toks = toks[1:]
 		}
 	}

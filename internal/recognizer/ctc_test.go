@@ -37,6 +37,25 @@ func frames(t *testing.T, tv *tokens.Vocab, text string) []int32 {
 	return append(out, blank)
 }
 
+// tightFrames is frames with a blank only where CTC needs one: between
+// two of the same token.
+func tightFrames(t *testing.T, tv *tokens.Vocab, text string) []int32 {
+	pieces, err := tv.Encode(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blank := int32(tv.ID("<blk>") + 1)
+	out := []int32{blank}
+	for _, p := range pieces {
+		label := int32(tv.ID(p) + 1)
+		if out[len(out)-1] == label {
+			out = append(out, blank)
+		}
+		out = append(out, label, label)
+	}
+	return append(out, blank)
+}
+
 // closure adds the states epsilon arcs reach from cur.
 func (f *fst) closure(cur map[int32]float64) map[int32]float64 {
 	for changed := true; changed; {
@@ -236,5 +255,62 @@ func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
 	}
 	if c := g.cost(frames(t, tv, "chuck take air")); c == 0 {
 		t.Error("chuck take air: one \"take\" read as two for free")
+	}
+}
+
+func TestCtcGraphTakesWildcards(t *testing.T) {
+	tv := ctcTokens(t)
+	m, err := grammar.NewMatcher(grammar.Grammar{
+		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}},
+		Rules:     map[string][]string{"name": {"call <text>", "nobody"}},
+		Templates: []string{"<action> <letter>", "word <word>", "seek <text> backward", "<word> twice", "go [<text>] now", "ring <name> please"},
+		Chain:     &grammar.Chain{Separator: "then"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const garbage = 100
+	repeats, err := grammar.NewMatcher(grammar.Grammar{
+		Slots:     map[string][]string{"letter": {"air", "bomb"}},
+		Templates: []string{"spell <letter>+ done", "go now"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rg, err := buildCtcGraph(repeats.Graph(), tv, garbage, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := rg.cost(frames(t, tv, "spell air bomb air bomb air bomb air bomb air bomb air done")); c != 0 {
+		t.Errorf("eleven letters: cost %v, want 0", c)
+	}
+	if c := rg.cost(frames(t, tv, "spell done")); c < garbage {
+		t.Errorf("no letters: cost %v, want garbage", c)
+	}
+	g, err := buildCtcGraph(m.Graph(), tv, garbage, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{
+		"word banana", "word extraordinary", "seek hello there backward", "banana twice",
+		"word banana take air", "take air then seek it backward", "seek it backward chuck bomb",
+		"go up the hill now", "ring call sue please",
+	} {
+		if c := g.cost(frames(t, tv, text)); c == 0 || c >= garbage {
+			t.Errorf("%q: cost %v, want the free cost of its free words", text, c)
+		}
+	}
+	if pieces, _ := tv.Encode("the"); len(pieces) != 1 {
+		t.Fatalf("the is %v, want one token", pieces)
+	}
+	for _, text := range []string{"the twice", "word the take air", "word the"} {
+		if c := g.cost(tightFrames(t, tv, text)); c == 0 || c >= garbage {
+			t.Errorf("%q without blanks: cost %v, want the free cost of its free words", text, c)
+		}
+	}
+	for _, text := range []string{"word", "word banana apple", "seek backward", "twice", "word banana bomb", "ring please"} {
+		if c := g.cost(frames(t, tv, text)); c < garbage {
+			t.Errorf("%q: cost %v, want garbage", text, c)
+		}
 	}
 }

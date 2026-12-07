@@ -7,8 +7,18 @@ import (
 	"strings"
 )
 
-// Graph is a deterministic automaton over words that accepts exactly the
-// phrases of a vocabulary. State 0 is the start. Free states are where a
+// Wildcards label the word graph's transitions for <word>, any one word,
+// and for <text> anywhere but at a template's end, any words.
+const (
+	AnyWord  = "<" + WordSlot + ">"
+	AnyWords = "<" + FreeSlot + ">"
+)
+
+// IsWildcard is whether a word graph label is AnyWord or AnyWords.
+func IsWildcard(label string) bool { return label == AnyWord || label == AnyWords }
+
+// Graph is a deterministic automaton over words, and the Wildcards, that
+// accepts exactly the phrases of a vocabulary. State 0 is the start. Free states are where a
 // template's <text> begins: one or more words of any kind may follow.
 // After a Link state the next command of a chain may begin without the
 // separator, as from state Command, which starts every command that can't
@@ -84,6 +94,16 @@ func (m *Matcher) ruleGraph(name string, cache map[string]*Graph) *Graph {
 func (n *nfa) build(m *Matcher, s seq, from int, cache map[string]*Graph) int {
 	for _, nd := range s {
 		to := n.add()
+		if nd.repeat {
+			one := nd
+			one.repeat = false
+			again := n.add()
+			n.eps[from] = append(n.eps[from], again)
+			last := n.build(m, seq{one}, again, cache)
+			n.eps[last] = append(n.eps[last], again, to)
+			from = to
+			continue
+		}
 		switch {
 		case nd.isOpt:
 			n.eps[from] = append(n.eps[from], to)
@@ -99,6 +119,10 @@ func (n *nfa) build(m *Matcher, s seq, from int, cache map[string]*Graph) int {
 				n.next[cur][w] = append(n.next[cur][w], next)
 				cur = next
 			}
+		case nd.slot == WordSlot:
+			n.next[from][AnyWord] = append(n.next[from][AnyWord], to)
+		case nd.slot == FreeSlot:
+			n.next[from][AnyWords] = append(n.next[from][AnyWords], to)
 		case nd.slot != "":
 			if _, ok := m.rules[nd.slot]; ok {
 				n.embed(m.ruleGraph(nd.slot, cache), from, to)

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -44,6 +45,7 @@ var (
 	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives, such as code or dictation; clips marked with another vocabulary use theirs")
 	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
 	familyCmds  = flag.String("family-commands", "", "file of the families' spoken commands (tools/emacs-commands.sh) filling the customcommand slot, as if every family's mode were on")
+	templates   = flag.String("templates", "", "JSON file of templates added to the awake vocabulary, as the user's phony commands are at runtime (testdata/freewords-templates.json)")
 	slotsFile   = flag.String("slots", "", "JSON file mapping runtime slots to words (testdata/mode-words.json from tools/emacs-commands.sh), added to them, as if every mode were on")
 	awakeNeg    = flag.Bool("awake", true, "negatives: also run the awake vocabulary (false to measure only false wakes)")
 	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
@@ -201,6 +203,17 @@ func run(cfg namedConfig) error {
 		for slot, words := range fill {
 			g.Slots[slot] = append(g.Slots[slot], words...)
 		}
+	}
+	if *templates != "" {
+		data, err := os.ReadFile(*templates)
+		if err != nil {
+			return err
+		}
+		var extra []string
+		if err := json.Unmarshal(data, &extra); err != nil {
+			return fmt.Errorf("%s: %w", *templates, err)
+		}
+		g.Templates["awake"] = append(slices.Clone(g.Templates["awake"]), extra...)
 	}
 	jobs, err := buildJobs(g)
 	if err != nil {
