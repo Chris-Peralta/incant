@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/testset"
 )
@@ -31,13 +32,13 @@ func writeSampledScript(name string, spec *testset.Sample) error {
 	if vocab == "" {
 		vocab = "awake"
 	}
-	plain := *g
-	plain.Drop = ""
-	m, err := grammar.NewMatcher(plain.Vocabulary(vocab, g.Wake.Phrase))
+	noDrop := base.Default()
+	noDrop.Drop = ""
+	m, err := grammar.NewMatcher(noDrop, g.Vocabulary(vocab, noDrop))
 	if err != nil {
 		return err
 	}
-	parser, err := grammar.NewParser(g, vocab, g.Wake.Phrase)
+	parser, err := grammar.NewParser(g, base.Default(), vocab)
 	if err != nil {
 		return err
 	}

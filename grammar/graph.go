@@ -199,7 +199,11 @@ func (m *Matcher) Graph() *Graph {
 			n.free[last] = true
 			n.endable[last] = n.endable[last] || !m.alone[i] && ender >= 0
 		case m.alone[i]:
-			n.final[n.build(m, t, from, cache)] = true
+			last := n.build(m, t, from, cache)
+			n.final[last] = true
+			if m.dropsAfter(t) {
+				n.eps[last] = append(n.eps[last], end)
+			}
 		case m.links[i]:
 			last := n.build(m, t, from, cache)
 			n.eps[last] = append(n.eps[last], linked)

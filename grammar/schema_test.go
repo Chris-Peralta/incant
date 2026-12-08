@@ -1,0 +1,387 @@
+package grammar_test
+
+import (
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"voxmacs/helper/base"
+	"voxmacs/helper/internal/grammar"
+)
+
+// core is a grammar of the core schema alone, from JSON as a client in
+// another language would send it.
+func core(t *testing.T, text string) grammar.Grammar {
+	t.Helper()
+	var g grammar.Grammar
+	if err := json.Unmarshal([]byte(text), &g); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func accepts(t *testing.T, m *grammar.Matcher, phrases ...string) {
+	t.Helper()
+	for _, p := range phrases {
+		if _, ok := m.Match(p); !ok {
+			t.Errorf("%q not heard", p)
+		}
+	}
+}
+
+func rejects(t *testing.T, m *grammar.Matcher, phrases ...string) {
+	t.Helper()
+	for _, p := range phrases {
+		if got, ok := m.Match(p); ok {
+			t.Errorf("%q heard: %+v", p, got)
+		}
+	}
+}
+
+func TestCoreGrammarIsHeardWithTheBase(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+		{"id": "press", "text": "press <letter>"},
+		{"id": "go", "text": "go <number> <measure>"},
+		{"id": "scroll", "text": "scroll <way>"}],
+		"lists": {"measure": ["lines", {"words": "pages", "value": {"page": true}}]},
+		"rules": {"way": ["up", {"text": "down", "id": "down"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "press air", "go one hundred five pages", "scroll down", "press air then scroll up", "scroll up cancel cancel")
+	rejects(t, m, "press a", "go pages")
+	got, _ := m.Match("press air then scroll up")
+	if !reflect.DeepEqual(got.IDs, []string{"press", "scroll"}) {
+		t.Errorf("a chain of two commands: ids %v", got.IDs)
+	}
+}
+
+func TestAloneTemplatesAreNotChained(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+		{"id": "a", "text": "go home"},
+		{"id": "b", "text": "stop now", "chain": "alone"},
+		{"id": "c", "text": "sleep", "chain": "end"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "go home then go home", "stop now", "go home then sleep", "stop now cancel cancel")
+	rejects(t, m, "go home then stop now", "stop now then go home", "sleep then go home")
+}
+
+func TestRefusedGrammars(t *testing.T) {
+	for _, c := range []struct{ grammar, error string }{
+		{`{"schema": 2, "templates": []}`, "grammar schema 2: this engine reads schema 1"},
+		{`{"schema": 1, "extensions": ["targets/1"], "templates": []}`, `unknown extension "targets/1"`},
+		{`{"schema": 1, "meanings": {}, "templates": []}`, "meanings without the meanings/1 extension"},
+		{`{"schema": 1, "templates": [{"id": "", "text": "go"}]}`, "has no id"},
+		{`{"schema": 1, "templates": [{"id": "x", "text": "go"}, {"id": "x", "text": "come"}]}`, "used twice"},
+		{`{"schema": 1, "templates": [{"id": "x", "text": "go", "chain": "first"}]}`, "unknown chain mark"},
+		{`{"schema": 1, "templates": [], "lists": {"letter": ["a"]}}`, "<letter> is the base's"},
+		{`{"schema": 1, "templates": [], "rules": {"number": ["one"]}}`, "<number> is the base's"},
+		{`{"schema": 1, "templates": [], "lists": {"text": ["a"]}}`, "<text> is the base's or reserved"},
+	} {
+		_, err := grammar.NewMatcher(base.Default(), core(t, c.grammar))
+		if err == nil || !strings.Contains(err.Error(), c.error) {
+			t.Errorf("%s: got %v, want an error saying %q", c.grammar, err, c.error)
+		}
+	}
+}
+
+func TestContextHearsEachGrammarWithItsOwnNames(t *testing.T) {
+	client := map[string]grammar.Grammar{
+		"editor": core(t, `{"schema": 1, "templates": [{"id": "take", "text": "take <target>"}, {"id": "go", "text": "go home"}],
+			"rules": {"target": ["<color>"]}, "lists": {"color": ["red"]}}`),
+		"browser": core(t, `{"schema": 1, "templates": [{"id": "open", "text": "open <target>"}, {"id": "home", "text": "go home"}],
+			"rules": {"target": ["tab <number>"]}}`),
+	}
+	m, err := grammar.NewContext(base.Default(), client, "editor", "browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "take red", "open tab five", "take red then open tab two")
+	rejects(t, m, "take tab five", "open red")
+	got, _ := m.Match("take red then open tab two")
+	if !reflect.DeepEqual(got.Grammars, []string{"editor", "browser"}) {
+		t.Errorf("each command's grammar: %v", got.Grammars)
+	}
+	for listen, want := range map[string][]string{"editor": {"go"}, "browser": {"home"}} {
+		m, err := grammar.NewContext(base.Default(), client, listen, map[string]string{"editor": "browser", "browser": "editor"}[listen])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := m.Match("go home"); !reflect.DeepEqual(got.IDs, want) {
+			t.Errorf("listening with %s first: the tie went to %v, want %v", listen, got.IDs, want)
+		}
+	}
+}
+
+func TestGrammarUsesAnotherOfItsClient(t *testing.T) {
+	client := map[string]grammar.Grammar{
+		"global":  core(t, `{"schema": 1, "templates": [{"id": "focus", "text": "focus <app>"}], "lists": {"app": ["chrome", "terminal"]}}`),
+		"browser": core(t, `{"schema": 1, "uses": ["global"], "templates": [{"id": "send", "text": "send to <app>"}]}`),
+	}
+	m, err := grammar.NewContext(base.Default(), client, "browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "send to chrome")
+	rejects(t, m, "focus chrome")
+
+	client["browser"] = core(t, `{"schema": 1, "uses": ["global"], "templates": [], "lists": {"app": ["firefox"]}}`)
+	if _, err := grammar.NewContext(base.Default(), client, "browser"); err == nil || !strings.Contains(err.Error(), "<app> is defined in both") {
+		t.Errorf("a name defined in both: got %v", err)
+	}
+	client["browser"] = core(t, `{"schema": 1, "uses": ["other"], "templates": []}`)
+	if _, err := grammar.NewContext(base.Default(), client, "browser"); err == nil || !strings.Contains(err.Error(), "has not sent") {
+		t.Errorf("using a grammar the client has not sent: got %v", err)
+	}
+}
+
+func TestCapturesAreNamed(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+		"templates": [{"id": "bring", "text": "bring <target> to <target:destination>"}],
+		"rules": {"target": ["<letter>"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := m.Match("bring air to bomb")
+	var names []string
+	for _, b := range got.Bindings {
+		names = append(names, b.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"target", "destination"}) {
+		t.Errorf("bindings %v", names)
+	}
+}
+
+func TestDigitsAndQuantity(t *testing.T) {
+	b := base.Default()
+	m, err := grammar.NewMatcher(b, core(t, `{"schema": 1, "templates": [
+		{"id": "pin", "text": "pin <digits>"}, {"id": "volume", "text": "volume <quantity>"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for words, want := range map[string]float64{
+		"fifteen hundred": 1500, "one thousand five hundred": 1500, "one point five": 1.5,
+		"two million three hundred thousand": 2300000, "twelve": 12,
+	} {
+		accepts(t, m, "volume "+words)
+		if got, ok := base.Quantity(b, words); !ok || got != want {
+			t.Errorf("Quantity(%q) = %v, %v, want %v", words, got, ok, want)
+		}
+	}
+	accepts(t, m, "pin zero four five one")
+	if got, ok := base.Digits(b, "zero four five one"); !ok || got != "0451" {
+		t.Errorf("Digits = %q, %v", got, ok)
+	}
+}
+
+func TestQuantityAndDigitsEnterOnlyTheGraphsThatUseThem(t *testing.T) {
+	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := base.Default()
+	without := with
+	without.Rules = maps.Clone(with.Rules)
+	for _, n := range []string{"digits", "quantity", "quantitythousands", "quantityhundreds"} {
+		delete(without.Rules, n)
+	}
+	for _, vocab := range []string{"awake", "dictation"} {
+		a, err := grammar.NewMatcher(with, f.Vocabulary(vocab, with))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := grammar.NewMatcher(without, f.Vocabulary(vocab, without))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := grammar.SameGraph(a.Graph(), b.Graph()); err != nil {
+			t.Errorf("%s: %v", vocab, err)
+		}
+	}
+}
+
+func TestChangedBaseIsHeard(t *testing.T) {
+	b := base.Default().Changed(grammar.BaseChange{Wake: "Hey Computer", Rename: map[string]string{"air": "alpha", "cancel cancel": "never mind"}})
+	m, err := grammar.NewMatcher(b, core(t, `{"schema": 1, "templates": [{"id": "press", "text": "press <letter>"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "press alpha", "press alpha never mind")
+	rejects(t, m, "press air", "press alpha cancel cancel")
+	asleep, err := grammar.NewMatcher(b, core(t, `{"schema": 1, "templates": [{"id": "wake", "text": "<wake>", "chain": "alone"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, asleep, "hey computer")
+	rejects(t, asleep, "wake up", "hey computer never mind")
+}
+
+// TestShippedBaseIsTomesWords checks the base keys of the vocabulary
+// file, which measurement reads, are the shipped base.
+func TestShippedBaseIsTomesWords(t *testing.T) {
+	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := base.Default()
+	if b.Wake != f.Wake.Phrase || b.Drop != f.Drop || b.Separator != f.Chain.Separator || b.Ender != f.Chain.Ender {
+		t.Errorf("wake, drop, separator or ender differ: %+v", b)
+	}
+	value := func(e grammar.Entry) any {
+		var v any
+		if err := json.Unmarshal(e.Value, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	letters, ordinals, numbers := map[string]string{}, map[string]int{}, map[string]int{}
+	for _, e := range b.Lists["letter"] {
+		letters[e.Words] = value(e).(string)
+	}
+	for _, e := range b.Lists["ordinal"] {
+		ordinals[e.Words] = int(value(e).(float64))
+	}
+	for _, list := range []string{"zero", "unit", "teen", "tens"} {
+		var words []string
+		for _, e := range b.Lists[list] {
+			numbers[e.Words] = int(value(e).(float64))
+			words = append(words, e.Words)
+		}
+		if !slices.Equal(words, f.Slots[list]) {
+			t.Errorf("%s: base %v, file %v", list, words, f.Slots[list])
+		}
+	}
+	if !maps.Equal(letters, f.Letters) || !maps.Equal(ordinals, f.Ordinals) || !maps.Equal(numbers, f.Numbers) {
+		t.Error("letters, ordinals or numbers differ")
+	}
+	for _, list := range []string{"letter", "ordinal"} {
+		var words []string
+		for _, e := range b.Lists[list] {
+			words = append(words, e.Words)
+		}
+		if !slices.Equal(words, f.Slots[list]) {
+			t.Errorf("%s: base %v, file %v", list, words, f.Slots[list])
+		}
+	}
+	for _, part := range []string{"awake", "dictation"} {
+		for _, rule := range []string{"small", "number"} {
+			var alts []string
+			for _, a := range b.Rules[rule] {
+				alts = append(alts, a.Text)
+			}
+			if want, ok := f.Rules[part][rule]; ok && !slices.Equal(alts, want) {
+				t.Errorf("%s %s: base %v, file %v", part, rule, alts, want)
+			}
+		}
+	}
+}
+
+// TestSchemaFileDescribesTheGrammar checks schema/grammar.schema.json
+// names the keys and values the Go types read.
+func TestSchemaFileDescribesTheGrammar(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "schema", "grammar.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type object struct {
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	var schema struct {
+		object
+		Defs map[string]struct {
+			object
+			OneOf []object `json:"oneOf"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	keys := func(v any) []string {
+		data, _ := json.Marshal(v)
+		var m map[string]any
+		json.Unmarshal(data, &m)
+		return slices.Sorted(maps.Keys(m))
+	}
+	full := grammar.Grammar{Extensions: []string{"x"}, Uses: []string{"x"}, Templates: []grammar.Template{{}},
+		Lists: map[string][]grammar.Entry{"x": nil}, Rules: map[string][]grammar.Alternative{"x": nil}, Meanings: json.RawMessage(`{}`)}
+	for _, c := range []struct {
+		name   string
+		schema []string
+		goKeys []string
+	}{
+		{"grammar", slices.Sorted(maps.Keys(schema.Properties)), keys(full)},
+		{"template", slices.Sorted(maps.Keys(schema.Defs["template"].Properties)), keys(grammar.Template{Chain: "x"})},
+		{"entry", slices.Sorted(maps.Keys(schema.Defs["entry"].OneOf[1].Properties)), keys(grammar.Entry{Value: json.RawMessage("1")})},
+		{"alternative", slices.Sorted(maps.Keys(schema.Defs["alternative"].OneOf[1].Properties)), keys(grammar.Alternative{ID: "x"})},
+	} {
+		if !slices.Equal(c.schema, c.goKeys) {
+			t.Errorf("%s: schema has %v, Go writes %v", c.name, c.schema, c.goKeys)
+		}
+	}
+	var props struct {
+		Schema     struct{ Const int } `json:"schema"`
+		Extensions struct {
+			Items struct{ Enum []string }
+		} `json:"extensions"`
+	}
+	raw, _ := json.Marshal(schema.Properties)
+	json.Unmarshal(raw, &props)
+	if props.Schema.Const != grammar.SchemaVersion || !slices.Equal(props.Extensions.Items.Enum, grammar.Extensions) {
+		t.Errorf("schema version %d and extensions %v, Go has %d and %v",
+			props.Schema.Const, props.Extensions.Items.Enum, grammar.SchemaVersion, grammar.Extensions)
+	}
+	var chain struct{ Enum []string }
+	json.Unmarshal(schema.Defs["template"].Properties["chain"], &chain)
+	if !slices.Equal(chain.Enum, []string{grammar.ChainAlone, grammar.ChainEnd}) {
+		t.Errorf("chain marks %v", chain.Enum)
+	}
+}
+
+func TestNamesKeepTheirCase(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+		"templates": [{"id": "greet", "text": "Greet <user-My-Friends>"}],
+		"lists": {"user-My-Friends": ["Sue Ellen"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "greet sue ellen")
+}
+
+func TestUsedGrammarsAreChecked(t *testing.T) {
+	client := map[string]grammar.Grammar{
+		"main": core(t, `{"schema": 1, "uses": ["lib"], "templates": [{"id": "go", "text": "go <place>"}]}`),
+		"lib":  core(t, `{"schema": 1, "templates": [], "lists": {"place": ["home"], "letter": ["a"]}}`),
+	}
+	if _, err := grammar.NewContext(base.Default(), client, "main"); err == nil || !strings.Contains(err.Error(), "<letter> is the base's") {
+		t.Errorf("a used grammar defining a base name: got %v", err)
+	}
+}
+
+func TestVocabularySendsWhatACaptureRefersTo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vocabulary.json")
+	if err := os.WriteFile(path, []byte(`{"slots": {"color": ["red"]}, "rules": {"awake": {"spot": ["<color>"]}},
+		"templates": {"awake": ["bring <spot:from> to <spot:to>"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := grammar.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := f.Vocabulary("awake", base.Default())
+	if g.Meanings != nil {
+		t.Errorf("a file without meanings gave meanings %s", g.Meanings)
+	}
+	m, err := grammar.NewMatcher(base.Default(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "bring red to red")
+}

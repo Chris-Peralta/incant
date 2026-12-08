@@ -1,5 +1,52 @@
 {
-  "slots": {
+  "schema": 1,
+  "templates": [
+    {
+      "id": "greet <user-voxmacs-test-friend>",
+      "text": "greet <user-voxmacs-test-friend>"
+    },
+    {
+      "id": "twice greet <user-voxmacs-test-friend>",
+      "text": "twice greet <user-voxmacs-test-friend>"
+    },
+    {
+      "id": "stars <user-alt/ad9144b7>+",
+      "text": "stars <user-alt/ad9144b7>+"
+    },
+    {
+      "id": "ticks tick+",
+      "text": "ticks tick+"
+    },
+    {
+      "id": "pause [tick+] now",
+      "text": "pause [tick+] now"
+    },
+    {
+      "id": "echo <word> twice",
+      "text": "echo <word> twice"
+    },
+    {
+      "id": "hunt <text> backward",
+      "text": "hunt <text> backward"
+    },
+    {
+      "id": "maybe [<text>] done",
+      "text": "maybe [<text>] done"
+    },
+    {
+      "id": "ring <user-rule/voxmacs-test-callee> please",
+      "text": "ring <user-rule/voxmacs-test-callee> please"
+    },
+    {
+      "id": "plant <user-rule/voxmacs-test-fruit>",
+      "text": "plant <user-rule/voxmacs-test-fruit>"
+    },
+    {
+      "id": "many <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69>",
+      "text": "many <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69>"
+    }
+  ],
+  "lists": {
     "user-voxmacs-test-friend": [
       "bob",
       "sue ellen"
@@ -69,18 +116,5 @@
       "g",
       "h"
     ]
-  },
-  "templates": [
-    "greet <user-voxmacs-test-friend>",
-    "twice greet <user-voxmacs-test-friend>",
-    "stars <user-alt/ad9144b7>+",
-    "ticks tick+",
-    "pause [tick+] now",
-    "echo <word> twice",
-    "hunt <text> backward",
-    "maybe [<text>] done",
-    "ring <user-rule/voxmacs-test-callee> please",
-    "plant <user-rule/voxmacs-test-fruit>",
-    "many <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69>"
-  ]
+  }
 }

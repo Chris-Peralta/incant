@@ -22,9 +22,10 @@ type File struct {
 	Slots map[string][]string `json:"slots"`
 	// Copies are slots with another slot's words, so Emacs can empty one
 	// without the other.
-	Copies  map[string]string `json:"copies"`
-	Letters map[string]string `json:"letters"`
-	Numbers map[string]int    `json:"numbers"`
+	Copies   map[string]string `json:"copies"`
+	Letters  map[string]string `json:"letters"`
+	Ordinals map[string]int    `json:"ordinals"`
+	Numbers  map[string]int    `json:"numbers"`
 	// Drop ends a command to throw the utterance away.
 	Drop string `json:"drop"`
 	// Mixes name vocabularies made of others: their templates in order,
@@ -51,30 +52,9 @@ type File struct {
 		Vocabularies []string `json:"vocabularies"`
 		Ends         []string `json:"ends"`
 	} `json:"chain"`
-}
-
-// Grammar is one vocabulary. A <name> in a template or rule refers to
-// the rule of that name if there is one, and to the slot otherwise.
-type Grammar struct {
-	Slots     map[string][]string `json:"slots"`
-	Rules     map[string][]string `json:"rules,omitempty"`
-	Templates []string            `json:"templates"`
-	Chain     *Chain              `json:"chain,omitempty"`
-	// Numbers are the number words, which a transcript may write as digits.
-	Numbers []string `json:"numbers,omitempty"`
-}
-
-// Chain makes an utterance one or more commands, Separator between them,
-// and Drop optionally after the last. The separator is optional except
-// next to a command that can be one word. The Ends templates,
-// and those ending in <text>, only end one, though Ender ends the text
-// of one when another command, not one word, follows it; the bare <text> template and
-// Drop are a whole utterance.
-type Chain struct {
-	Separator string   `json:"separator,omitempty"`
-	Ender     string   `json:"ender,omitempty"`
-	Ends      []string `json:"ends,omitempty"`
-	Drop      string   `json:"drop,omitempty"`
+	// sent is the meanings a grammar carries: all but the roles, which
+	// only Emacs's target reader reads.
+	sent json.RawMessage
 }
 
 func Load(path string) (*File, error) {
@@ -89,49 +69,104 @@ func Load(path string) (*File, error) {
 	for copy, original := range f.Copies {
 		f.Slots[copy] = f.Slots[original]
 	}
+	var raw struct {
+		Meanings map[string]json.RawMessage `json:"meanings"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if raw.Meanings != nil {
+		delete(raw.Meanings, "roles")
+		f.sent, _ = json.Marshal(raw.Meanings)
+	}
 	return &f, nil
 }
 
-// Vocabulary returns a named vocabulary with <wake> replaced by the given
-// wake phrase. Commands may end with the drop phrase ("cancel cancel"),
-// which throws the utterance away; in a chained vocabulary the utterance
-// may.
-func (f *File) Vocabulary(name, wake string) Grammar {
+// Vocabulary returns a named vocabulary as the grammar Emacs sends for
+// it: the templates of its parts in order, each once, those of an
+// unchained vocabulary alone; the lists and rules they use, the first
+// part's rules winning, except the base's, whose names it refers to.
+func (f *File) Vocabulary(name string, b Base) Grammar {
 	parts := f.Mixes[name]
 	if parts == nil {
 		parts = []string{name}
 	}
-	var raw []string
-	var rules map[string][]string
+	var texts []string
+	rules := map[string][]string{}
 	for _, part := range parts {
 		for _, t := range f.Templates[part] {
-			if !slices.Contains(raw, t) {
-				raw = append(raw, t)
+			if !slices.Contains(texts, t) {
+				texts = append(texts, t)
 			}
 		}
 		for r, alts := range f.Rules[part] {
-			if rules == nil {
-				rules = map[string][]string{}
-			}
 			if _, ok := rules[r]; !ok {
 				rules[r] = alts
 			}
 		}
 	}
-	var templates []string
-	drop := f.Drop
 	chained := slices.Contains(f.Chain.Vocabularies, name)
-	for _, t := range raw {
-		if drop != "" && !chained && t != drop && !strings.Contains(t, "<wake>") && !strings.Contains(t, "<"+FreeSlot+">") {
-			t += " [" + drop + "]"
+	g := Grammar{Schema: SchemaVersion, Extensions: []string{"meanings/1"}, Meanings: f.sent}
+	for _, t := range texts {
+		tm := Template{ID: t, Text: t}
+		switch {
+		case !chained, t == "<"+FreeSlot+">", t == f.Drop:
+			tm.Chain = ChainAlone
+		case slices.Contains(f.Chain.Ends, t):
+			tm.Chain = ChainEnd
 		}
-		templates = append(templates, strings.ReplaceAll(t, "<wake>", wake))
+		g.Templates = append(g.Templates, tm)
 	}
-	g := Grammar{Slots: f.Slots, Rules: rules, Templates: templates, Numbers: slices.Sorted(maps.Keys(f.Numbers))}
-	if chained {
-		g.Chain = &Chain{Separator: f.Chain.Separator, Ender: f.Chain.Ender, Ends: f.Chain.Ends, Drop: drop}
+	reserved := b.Names()
+	used := usedNames(texts, rules, reserved)
+	for _, r := range used {
+		if alts, ok := rules[r]; ok {
+			if g.Rules == nil {
+				g.Rules = map[string][]Alternative{}
+			}
+			g.Rules[r] = Alternatives(alts...)
+		} else if words, ok := f.Slots[r]; ok {
+			if g.Lists == nil {
+				g.Lists = map[string][]Entry{}
+			}
+			g.Lists[r] = Words(words...)
+		}
 	}
 	return g
+}
+
+// usedNames are the names of rules and lists the templates refer to,
+// directly or through rules, but the reserved ones.
+func usedNames(templates []string, rules map[string][]string, reserved []string) []string {
+	var out []string
+	var visit func(text string)
+	visit = func(text string) {
+		for _, tok := range tokenize(text) {
+			name, ok := refName(tok)
+			if !ok || name == FreeSlot || name == WordSlot || slices.Contains(reserved, name) || slices.Contains(out, name) {
+				continue
+			}
+			out = append(out, name)
+			for _, a := range rules[name] {
+				visit(a)
+			}
+		}
+	}
+	for _, t := range templates {
+		visit(t)
+	}
+	return out
+}
+
+// refName is the name a token <name>, <name:capture> or either with +
+// refers to.
+func refName(tok string) (string, bool) {
+	tok = strings.TrimSuffix(tok, "+")
+	if strings.HasPrefix(tok, "<") && strings.HasSuffix(tok, ">") {
+		name, _, _ := strings.Cut(tok[1:len(tok)-1], ":")
+		return name, true
+	}
+	return "", false
 }
 
 // Literals returns the {literal} phrases of every template, in order.
@@ -163,14 +198,17 @@ type Binding struct {
 }
 
 // Match is a phrase with what it bound, all of it in Bindings and each
-// command's own in Commands. Slots holds the first value of each slot, at
-// any depth. Spans are where the free words of each command that has
-// them start and end, as word indexes of Text.
+// command's own in Commands, with the id of its template in IDs and the
+// grammar that template is from in Grammars. Slots holds the first value
+// of each slot, at any depth. Spans are where the free words of each
+// command that has them start and end, as word indexes of Text.
 type Match struct {
 	Text     string
 	Bindings []Binding
 	Slots    map[string]string
 	Commands [][]Binding
+	IDs      []string
+	Grammars []string
 	Spans    [][2]int
 }
 
@@ -184,48 +222,85 @@ type Matcher struct {
 	slots     map[string][][]string
 	rules     map[string][]seq
 	templates []seq
-	chain     *Chain
+	ids       []string // each template's id
+	grammars  []string // the grammar each template is from
+	chain     *chain
+	drop      []string // the drop phrase's words
 	links     []bool // a template another command may follow
 	alone     []bool // a template that is the whole utterance
 	short     []bool // a template that can be one word, joined only through the separator
 	numbers   map[string]bool
 }
 
+// chain makes an utterance one or more commands, Separator between them,
+// and Drop optionally after the last. The separator is optional except
+// next to a command that can be one word. Templates marked to end a
+// chain, and those ending in <text>, only end one, though Ender ends the
+// text of one when another command, not one word, follows it; alone
+// templates and Drop are a whole utterance.
+type chain struct {
+	Separator, Ender, Drop string
+}
+
 func Normalize(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
-func NewMatcher(g Grammar) (*Matcher, error) {
-	m := &Matcher{slots: map[string][][]string{}, rules: map[string][]seq{}}
-	for name, entries := range g.Slots {
-		for _, e := range entries {
-			m.slots[name] = append(m.slots[name], strings.Fields(strings.ToLower(e)))
-		}
+// NewMatcher matches the commands of one grammar.
+func NewMatcher(b Base, g Grammar) (*Matcher, error) {
+	return NewContext(b, map[string]Grammar{"": g}, "")
+}
+
+// NewContext matches the commands of the client's grammars listen, in
+// priority order: on a tie the earlier grammar's template wins. Each
+// grammar's names are its own, and those of the grammars it uses.
+// An utterance is one command, or several chained, unless every
+// template is alone; then the drop phrase may follow each template that
+// does not end in free words.
+func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, error) {
+	m := &Matcher{slots: map[string][][]string{}, rules: map[string][]seq{}, numbers: map[string]bool{}, drop: strings.Fields(b.Drop)}
+	base := Grammar{Lists: map[string][]Entry{WakeName: Words(b.Wake)}, Rules: b.Rules}
+	maps.Copy(base.Lists, b.Lists)
+	r := resolver{m: m, b: b, base: b.Names(), client: client, done: map[string]bool{}}
+	if err := r.define(baseScope, base); err != nil {
+		return nil, err
 	}
-	for name, alts := range g.Rules {
-		for _, a := range alts {
-			s, err := parseTemplate(a)
+	for _, n := range listen {
+		g, ok := client[n]
+		if !ok {
+			return nil, fmt.Errorf("no grammar %q", n)
+		}
+		if err := g.Check(b); err != nil {
+			return nil, fmt.Errorf("%s: %w", grammarName(n), err)
+		}
+		if err := r.compile(n); err != nil {
+			return nil, err
+		}
+		for _, t := range g.Templates {
+			s, err := parseTemplate(t.Text)
 			if err != nil {
-				return nil, fmt.Errorf("rule %s %q: %w", name, a, err)
+				return nil, fmt.Errorf("%stemplate %q: %w", inGrammar(n), t.Text, err)
 			}
-			m.rules[name] = append(m.rules[name], s)
+			if err := r.resolve(n, s); err != nil {
+				return nil, fmt.Errorf("%stemplate %q: %w", inGrammar(n), t.Text, err)
+			}
+			m.templates = append(m.templates, s)
+			m.ids = append(m.ids, t.ID)
+			m.grammars = append(m.grammars, n)
+			m.alone = append(m.alone, t.Chain == ChainAlone)
+			m.links = append(m.links, t.Chain == "" && !s.endsFree())
 		}
 	}
-	for _, t := range g.Templates {
-		s, err := parseTemplate(t)
-		if err != nil {
-			return nil, fmt.Errorf("template %q: %w", t, err)
-		}
-		m.templates = append(m.templates, s)
-		if g.Chain != nil {
-			alone := t == "<"+FreeSlot+">" || t == g.Chain.Drop
-			m.alone = append(m.alone, alone)
-			m.links = append(m.links, !alone && !s.endsFree() && !slices.Contains(g.Chain.Ends, t))
+	if slices.Contains(m.alone, false) {
+		m.chain = &chain{Separator: b.Separator, Ender: b.Ender, Drop: b.Drop}
+	} else {
+		for i, t := range m.templates {
+			if m.dropsAfter(t) {
+				m.templates[i] = append(t, node{isOpt: true, optional: seq{{literal: m.drop}}})
+			}
 		}
 	}
-	m.chain = g.Chain
-	m.numbers = map[string]bool{}
-	for _, n := range g.Numbers {
+	for _, n := range b.NumberWords() {
 		m.numbers[n] = true
 	}
 	if err := m.checkRules(); err != nil {
@@ -238,6 +313,155 @@ func NewMatcher(g Grammar) (*Matcher, error) {
 	}
 	return m, nil
 }
+
+const baseScope = "\x00base"
+
+func grammarName(n string) string {
+	if n == "" {
+		return "the grammar"
+	}
+	return fmt.Sprintf("grammar %q", n)
+}
+
+func inGrammar(n string) string {
+	if n == "" {
+		return ""
+	}
+	return grammarName(n) + ": "
+}
+
+// resolver gives each reference the key of the list or rule it means:
+// its name, qualified by its grammar's when that is not the base or
+// the only grammar.
+type resolver struct {
+	m      *Matcher
+	b      Base
+	base   []string
+	client map[string]Grammar
+	done   map[string]bool
+}
+
+func key(scope, name string) string {
+	if scope == "" || scope == baseScope {
+		return name
+	}
+	return scope + "\x1f" + name
+}
+
+// compile defines the lists and rules of the grammar n and of those it
+// uses, refusing a name two of them define.
+func (r *resolver) compile(n string) error {
+	if r.done[n] {
+		return nil
+	}
+	r.done[n] = true
+	g := r.client[n]
+	for _, u := range g.Uses {
+		ug, ok := r.client[u]
+		if !ok || u == n {
+			return fmt.Errorf("%s uses %s, which this client has not sent", grammarName(n), grammarName(u))
+		}
+		if err := ug.Check(r.b); err != nil {
+			return fmt.Errorf("%s, used by %s: %w", grammarName(u), grammarName(n), err)
+		}
+		for _, other := range append([]string{n}, g.Uses...) {
+			if other == u {
+				continue
+			}
+			for name := range r.client[other].defined() {
+				if ug.defined()[name] {
+					return fmt.Errorf("<%s> is defined in both %s and %s", name, grammarName(other), grammarName(u))
+				}
+			}
+		}
+		if err := r.compile(u); err != nil {
+			return err
+		}
+	}
+	return r.define(n, g)
+}
+
+func (g Grammar) defined() map[string]bool {
+	out := map[string]bool{}
+	for n := range g.Lists {
+		out[n] = true
+	}
+	for n := range g.Rules {
+		out[n] = true
+	}
+	return out
+}
+
+func (r *resolver) define(n string, g Grammar) error {
+	for name, entries := range g.Lists {
+		k := key(n, name)
+		r.m.slots[k] = [][]string{}
+		for _, e := range entries {
+			r.m.slots[k] = append(r.m.slots[k], strings.Fields(strings.ToLower(e.Words)))
+		}
+	}
+	for name, alts := range g.Rules {
+		for _, a := range alts {
+			s, err := parseTemplate(a.Text)
+			if err == nil {
+				err = r.resolve(n, s)
+			}
+			if err != nil {
+				return fmt.Errorf("%srule %s %q: %w", inGrammar(n), name, a.Text, err)
+			}
+			r.m.rules[key(n, name)] = append(r.m.rules[key(n, name)], s)
+		}
+	}
+	return nil
+}
+
+// resolve sets the key of each reference in s, made in the grammar n.
+func (r *resolver) resolve(n string, s seq) error {
+	for i := range s {
+		nd := &s[i]
+		if nd.isOpt {
+			if err := r.resolve(n, nd.optional); err != nil {
+				return err
+			}
+		}
+		if nd.slot == "" || nd.slot == FreeSlot || nd.slot == WordSlot {
+			continue
+		}
+		nd.name = nd.slot
+		if nd.capture == "" {
+			nd.capture = nd.name
+		}
+		switch {
+		case n == baseScope || slices.Contains(r.base, nd.name):
+			if !slices.Contains(r.base, nd.name) {
+				return fmt.Errorf("the base has no <%s>", nd.name)
+			}
+		case r.client[n].defined()[nd.name]:
+			nd.slot = key(n, nd.name)
+		default:
+			found := ""
+			for _, u := range r.client[n].Uses {
+				if r.client[u].defined()[nd.name] {
+					found = u
+				}
+			}
+			if found == "" {
+				return fmt.Errorf("<%s> is not defined", nd.name)
+			}
+			nd.slot = key(found, nd.name)
+		}
+	}
+	return nil
+}
+
+// dropsAfter is whether the drop phrase may follow the template t: not
+// after free words, the wake phrase or the drop phrase itself.
+func (m *Matcher) dropsAfter(t seq) bool {
+	return len(m.drop) > 0 && !t.endsFree() && !t.refers(WakeName) && !slices.Equal(t.words(), m.drop)
+}
+
+// Chained is whether an utterance may be several commands.
+func (m *Matcher) Chained() bool { return m.chain != nil }
 
 // minWords is the length of the shortest phrase of s, beyond any when
 // it has none.
@@ -295,13 +519,13 @@ func (m *Matcher) checkRules() error {
 			}
 			switch state[n.slot] {
 			case 1:
-				return fmt.Errorf("rule %s refers to itself: %s", n.slot, strings.Join(append(path, n.slot), " > "))
+				return fmt.Errorf("rule %s refers to itself: %s", n.name, strings.Join(append(path, n.name), " > "))
 			case 2:
 				continue
 			}
 			state[n.slot] = 1
 			for _, a := range alts {
-				if err := visit(a, append(path, n.slot)); err != nil {
+				if err := visit(a, append(path, n.name)); err != nil {
 					return err
 				}
 			}
@@ -343,7 +567,12 @@ func (m *Matcher) Match(text string) (Match, bool) {
 		}
 	}
 	flatten(bs)
-	return Match{Text: text, Bindings: bs, Slots: slots, Commands: p.parts, Spans: p.spans}, true
+	match := Match{Text: text, Bindings: bs, Slots: slots, Commands: p.parts, Spans: p.spans}
+	for _, t := range p.of {
+		match.IDs = append(match.IDs, m.ids[t])
+		match.Grammars = append(match.Grammars, m.grammars[t])
+	}
+	return match, true
 }
 
 // Redictated is match's words with the free words of each span replaced
@@ -489,6 +718,7 @@ func editDistance(a, b string) int {
 // when commands is 0.
 type parse struct {
 	parts    [][]Binding
+	of       []int // the template of each command
 	free     int
 	spans    [][2]int
 	commands int
@@ -524,8 +754,8 @@ func anyWords(bs []Binding) int {
 // utterance parses all of words.
 func (m *Matcher) utterance(words []string) parse {
 	var best parse
-	whole := func(bs []Binding) {
-		p := parse{parts: [][]Binding{bs}, free: anyWords(bs), commands: 1}
+	whole := func(t int, bs []Binding) {
+		p := parse{parts: [][]Binding{bs}, of: []int{t}, free: anyWords(bs), commands: 1}
 		if n := freeWords(bs); n > 0 {
 			p.spans = [][2]int{{len(words) - n, len(words)}}
 		}
@@ -534,10 +764,10 @@ func (m *Matcher) utterance(words []string) parse {
 		}
 	}
 	if m.chain == nil {
-		for _, t := range m.templates {
+		for i, t := range m.templates {
 			m.seq(t, words, nil, func(rest []string, bs []Binding) {
 				if len(rest) == 0 {
-					whole(bs)
+					whole(i, bs)
 				}
 			})
 			if best.commands > 0 && best.free == 0 {
@@ -546,11 +776,12 @@ func (m *Matcher) utterance(words []string) parse {
 		}
 		return best
 	}
+	drop := m.drop
 	for i, t := range m.templates {
 		if m.alone[i] {
 			m.seq(t, words, nil, func(rest []string, bs []Binding) {
-				if len(rest) == 0 {
-					whole(bs)
+				if len(rest) == 0 || m.dropsAfter(t) && slices.Equal(rest, drop) {
+					whole(i, bs)
 				}
 			})
 		}
@@ -559,7 +790,7 @@ func (m *Matcher) utterance(words []string) parse {
 	if p := m.chained(words, 0, false, memo); p.better(best) {
 		best = p
 	}
-	if drop := strings.Fields(m.chain.Drop); len(drop) > 0 && len(words) > len(drop) && slices.Equal(words[len(words)-len(drop):], drop) {
+	if len(drop) > 0 && len(words) > len(drop) && slices.Equal(words[len(words)-len(drop):], drop) {
 		p := m.chained(words[:len(words)-len(drop)], 0, false, map[int]parse{})
 		if p.commands > 0 && freeWords(p.parts[len(p.parts)-1]) == 0 && p.better(best) {
 			best = p
@@ -589,7 +820,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 				return
 			}
 			try := func(after parse) {
-				p := parse{parts: append([][]Binding{bs}, after.parts...), spans: after.spans,
+				p := parse{parts: append([][]Binding{bs}, after.parts...), of: append([]int{t}, after.of...), spans: after.spans,
 					free: after.free + anyWords(bs), commands: after.commands + 1}
 				if n := freeWords(bs); n > 0 {
 					p.spans = append([][2]int{{j - n, j}}, p.spans...)
@@ -676,14 +907,14 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 		if alts, ok := m.rules[n.slot]; ok {
 			for _, a := range alts {
 				m.seq(a, words, nil, func(rest []string, sub []Binding) {
-					next(rest, bind(Binding{Name: n.slot, Sub: append([]Binding{}, sub...)}))
+					next(rest, bind(Binding{Name: n.capture, Sub: append([]Binding{}, sub...)}))
 				})
 			}
 			return
 		}
 		for _, e := range m.slots[n.slot] {
 			if len(e) > 0 && len(words) >= len(e) && slices.Equal(words[:len(e)], e) {
-				next(words[len(e):], bind(Binding{Name: n.slot, Value: strings.Join(e, " ")}))
+				next(words[len(e):], bind(Binding{Name: n.capture, Value: strings.Join(e, " ")}))
 			}
 		}
 	default:
@@ -737,9 +968,11 @@ func (m *Matcher) Words() []string {
 
 type node struct {
 	word     string
-	slot     string
+	slot     string   // the key of the list or rule referred to, or <text> or <word>
+	name     string   // the name it was referred to by
+	capture  string   // the name its binding takes, from <rule:capture>
 	literal  []string // a {renamable literal}'s words
-	optional []node
+	optional seq
 	isOpt    bool
 	repeat   bool // said one or more times, written word+ or <slot>+
 }
@@ -754,7 +987,40 @@ func (s seq) endsFree() bool {
 	return len(s) > 0 && s[len(s)-1].slot == FreeSlot
 }
 
+// refers is whether s refers to the base's name directly.
+func (s seq) refers(name string) bool {
+	return slices.ContainsFunc(s, func(n node) bool { return n.name == name || n.isOpt && n.optional.refers(name) })
+}
+
+// words is s's words, when it is only words.
+func (s seq) words() []string {
+	var out []string
+	for _, n := range s {
+		switch {
+		case n.literal != nil:
+			out = append(out, n.literal...)
+		case n.word != "" && !n.repeat:
+			out = append(out, n.word)
+		default:
+			return nil
+		}
+	}
+	return out
+}
+
+// parseTemplate parses a template as the template language
+// (schema/template-language.md) writes it.
 func parseTemplate(t string) (seq, error) {
+	if outside := literalRE.ReplaceAllStringFunc(t, func(m string) string {
+		if strings.HasPrefix(m, "{") {
+			return ""
+		}
+		return m
+	}); strings.Contains(outside, "}") {
+		return nil, fmt.Errorf("unmatched }")
+	} else if strings.Contains(outside, "{") {
+		return nil, fmt.Errorf("unclosed {")
+	}
 	toks := tokenize(t)
 	s, rest, err := parseSeq(toks)
 	if err != nil {
@@ -768,21 +1034,27 @@ func parseTemplate(t string) (seq, error) {
 
 // tokenize splits a template into words, brackets, <slots> and
 // {literals}, a literal's words joined by single spaces.
+// Words are lower-cased; names keep their case, as clients define them.
 func tokenize(t string) []string {
 	var toks []string
-	for _, part := range literalRE.FindAllString(strings.ToLower(t), -1) {
+	for _, part := range literalRE.FindAllString(t, -1) {
 		if strings.HasPrefix(part, "{") {
-			toks = append(toks, Literal(strings.Join(strings.Fields(part[1:len(part)-1]), " ")))
+			toks = append(toks, Literal(strings.Join(strings.Fields(strings.ToLower(part[1:len(part)-1])), " ")))
 			continue
 		}
 		part = strings.ReplaceAll(part, "[", " [ ")
 		part = strings.ReplaceAll(part, "]", " ] ")
-		toks = append(toks, strings.Fields(part)...)
+		for _, tok := range strings.Fields(part) {
+			if _, ok := refName(tok); !ok {
+				tok = strings.ToLower(tok)
+			}
+			toks = append(toks, tok)
+		}
 	}
 	return toks
 }
 
-var literalRE = regexp.MustCompile(`\{[^}]*\}|[^{]+`)
+var literalRE = regexp.MustCompile(`\{[^{}]*\}|[^{]+`)
 
 func parseSeq(toks []string) (seq, []string, error) {
 	var s seq
@@ -802,7 +1074,11 @@ func parseSeq(toks []string) (seq, []string, error) {
 			s = append(s, node{isOpt: true, optional: inner})
 			toks = rest[1:]
 		case strings.HasPrefix(tok, "{"):
-			s = append(s, node{literal: strings.Fields(tok[1 : len(tok)-1])})
+			words := strings.Fields(tok[1 : len(tok)-1])
+			if len(words) == 0 {
+				return nil, nil, fmt.Errorf("empty {}")
+			}
+			s = append(s, node{literal: words})
 			toks = toks[1:]
 		default:
 			word, repeat := strings.CutSuffix(tok, "+")
@@ -810,7 +1086,16 @@ func parseSeq(toks []string) (seq, []string, error) {
 				word, repeat = tok, false
 			}
 			if strings.HasPrefix(word, "<") && strings.HasSuffix(word, ">") {
-				s = append(s, node{slot: word[1 : len(word)-1], repeat: repeat})
+				ref, capture, named := strings.Cut(word[1:len(word)-1], ":")
+				if ref == "" || named && capture == "" || strings.ContainsAny(capture, ":<>") {
+					return nil, nil, fmt.Errorf("bad reference %q", word)
+				}
+				if named && (ref == FreeSlot || ref == WordSlot) {
+					return nil, nil, fmt.Errorf("%q: <%s> takes no capture name", word, ref)
+				}
+				s = append(s, node{slot: ref, capture: capture, repeat: repeat})
+			} else if strings.ContainsAny(word, "<>") {
+				return nil, nil, fmt.Errorf("bad reference %q", word)
 			} else {
 				s = append(s, node{word: word, repeat: repeat})
 			}

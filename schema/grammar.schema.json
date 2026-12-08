@@ -1,0 +1,101 @@
+{
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "grammar.schema.json",
+  "title": "Grammar, schema 1",
+  "description": "One grammar a client sends the engine: templates, and the lists and rules they refer to as <name>. Template text follows the template language (template-language.md). A grammar's names are its own; it reaches another grammar's of the same client only through uses. <text>, <word> and the base's names are reserved: a grammar refers to them and never defines them.",
+  "type": "object",
+  "required": ["schema", "templates"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "description": "The grammar schema version, versioned apart from the protocol. An engine refuses a version it does not read, naming both.",
+      "const": 1
+    },
+    "extensions": {
+      "description": "The extensions the grammar uses, each name/version. An engine refuses one it does not know.",
+      "type": "array",
+      "items": {"enum": ["meanings/1"]},
+      "uniqueItems": true
+    },
+    "uses": {
+      "description": "Other grammars of the same client whose lists and rules this one may refer to. A name defined in two of them, or in this one and one it uses, is refused.",
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
+    },
+    "templates": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/template"}
+    },
+    "lists": {
+      "description": "Named lists of words, referred to as <name>.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {"$ref": "#/$defs/entry"}
+      }
+    },
+    "rules": {
+      "description": "Named rules, referred to as <name>, each a list of alternatives in the template language. No rule may refer to itself, directly or through others.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {"$ref": "#/$defs/alternative"}
+      }
+    },
+    "meanings": {
+      "description": "Read under the meanings/1 extension: which list or rule names the action, the command and the fields.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "template": {
+      "type": "object",
+      "required": ["id", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "What the client dispatches on, unique in the grammar. It stays the same when the user renames a spoken form.",
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {"description": "The words, in the template language.", "type": "string"},
+        "chain": {
+          "description": "Absent: the command may be chained with others. alone: never in a chain. end: ends a chain, as a template ending in <text> does.",
+          "enum": ["alone", "end"]
+        }
+      }
+    },
+    "entry": {
+      "description": "A list's words, as a string when they are their own value, or the words and any JSON value they stand for.",
+      "oneOf": [
+        {"type": "string"},
+        {
+          "type": "object",
+          "required": ["words", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "words": {"type": "string"},
+            "value": {}
+          }
+        }
+      ]
+    },
+    "alternative": {
+      "description": "One way to say a rule, as a string, or with an id the engine reports when it matched.",
+      "oneOf": [
+        {"type": "string"},
+        {
+          "type": "object",
+          "required": ["text", "id"],
+          "additionalProperties": false,
+          "properties": {
+            "text": {"type": "string"},
+            "id": {"type": "string"}
+          }
+        }
+      ]
+    }
+  }
+}

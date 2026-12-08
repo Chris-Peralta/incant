@@ -16,6 +16,50 @@ func repoFile(t *testing.T, name string) string {
 	return filepath.Join("..", "..", "..", "grammar", name)
 }
 
+// shipped is the shipped base, read from disk since its package imports
+// this one.
+func shipped(t testing.TB) Base {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "base", "base.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b Base
+	if err := json.Unmarshal(data, &b); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// plain is a grammar of lists of plain words, rules without ids and
+// templates whose ids are their text, each alone.
+func plain(lists, rules map[string][]string, templates ...string) Grammar {
+	g := Grammar{Schema: SchemaVersion, Templates: Templates(ChainAlone, templates...),
+		Lists: map[string][]Entry{}, Rules: map[string][]Alternative{}}
+	for n, ws := range lists {
+		g.Lists[n] = Words(ws...)
+	}
+	for n, alts := range rules {
+		g.Rules[n] = Alternatives(alts...)
+	}
+	return g
+}
+
+// chained is g with its templates chained, those of ends ending a chain
+// and a bare <text> alone.
+func chained(g Grammar, ends ...string) Grammar {
+	for i, t := range g.Templates {
+		switch {
+		case t.Text == "<"+FreeSlot+">":
+		case slices.Contains(ends, t.Text):
+			g.Templates[i].Chain = ChainEnd
+		default:
+			g.Templates[i].Chain = ""
+		}
+	}
+	return g
+}
+
 func TestConformance(t *testing.T) {
 	f, err := Load(repoFile(t, "vocabulary.json"))
 	if err != nil {
@@ -47,7 +91,7 @@ func TestConformance(t *testing.T) {
 			g := *f
 			g.Slots = maps.Clone(f.Slots)
 			maps.Copy(g.Slots, c.Slots)
-			p, err = NewParser(&g, c.Vocabulary, f.Wake.Phrase)
+			p, err = NewParser(&g, shipped(t), c.Vocabulary)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +176,7 @@ func TestVocabularyWordsAreDistinct(t *testing.T) {
 }
 
 func TestOptionalAndNestedTemplates(t *testing.T) {
-	m, err := NewMatcher(Grammar{Slots: map[string][]string{"x": {"a", "b"}}, Templates: []string{"go [<x> [now]] home"}})
+	m, err := NewMatcher(Base{}, plain(map[string][]string{"x": {"a", "b"}}, nil, "go [<x> [now]] home"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,11 +193,8 @@ func TestOptionalAndNestedTemplates(t *testing.T) {
 }
 
 func TestRulesBindInSpokenOrder(t *testing.T) {
-	m, err := NewMatcher(Grammar{
-		Slots:     map[string][]string{"letter": {"air", "bomb"}, "color": {"red"}},
-		Rules:     map[string][]string{"target": {"[<color>] <letter>"}},
-		Templates: []string{"swap <target> with <target>"},
-	})
+	m, err := NewMatcher(Base{}, plain(map[string][]string{"letter": {"air", "bomb"}, "color": {"red"}},
+		map[string][]string{"target": {"[<color>] <letter>"}}, "swap <target> with <target>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +212,7 @@ func TestRulesBindInSpokenOrder(t *testing.T) {
 }
 
 func TestRecursiveRuleIsAnError(t *testing.T) {
-	_, err := NewMatcher(Grammar{
-		Rules:     map[string][]string{"a": {"x <b>"}, "b": {"y [<a>]"}},
-		Templates: []string{"<a>"},
-	})
+	_, err := NewMatcher(Base{}, plain(nil, map[string][]string{"a": {"x <b>"}, "b": {"y [<a>]"}}, "<a>"))
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -189,7 +227,7 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 	}
 	f.Slots["emacs"] = []string{"save buffer", "save some buffers"}
 	for _, vocab := range []string{"awake", "code", "dictation", "mixed-code"} {
-		m, err := NewMatcher(f.Vocabulary(vocab, f.Wake.Phrase))
+		m, err := NewMatcher(shipped(t), f.Vocabulary(vocab, shipped(t)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -288,7 +326,7 @@ func TestRedictatedReplacesEachDictationBetweenEnders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := NewMatcher(f.Vocabulary("awake", f.Wake.Phrase))
+	m, err := NewMatcher(shipped(t), f.Vocabulary("awake", shipped(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +376,7 @@ func TestChainNeedsEveryCommandToNameSomething(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Templates["awake"] = append(f.Templates["awake"], "hello there")
-	p, err := NewParser(f, "awake", f.Wake.Phrase)
+	p, err := NewParser(f, shipped(t), "awake")
 	if err != nil {
 		t.Fatal(err)
 	}

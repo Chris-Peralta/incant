@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/testset"
 )
@@ -72,11 +73,11 @@ func TestExportedVocabularyIsEquivalent(t *testing.T) {
 	}
 
 	for _, vocab := range []string{"awake", "code", "dictation", "mixed", "mixed-code", "asleep"} {
-		ma, err := grammar.NewMatcher(committed.Vocabulary(vocab, committed.Wake.Phrase))
+		ma, err := grammar.NewMatcher(base.Default(), committed.Vocabulary(vocab, base.Default()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		mb, err := grammar.NewMatcher(fresh.Vocabulary(vocab, fresh.Wake.Phrase))
+		mb, err := grammar.NewMatcher(base.Default(), fresh.Vocabulary(vocab, base.Default()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +98,8 @@ func TestExportedVocabularyIsEquivalent(t *testing.T) {
 // TestSameGraphFindsADifference checks the comparison is not vacuous.
 func TestSameGraphFindsADifference(t *testing.T) {
 	g := func(templates ...string) *grammar.Graph {
-		m, err := grammar.NewMatcher(grammar.Grammar{Slots: map[string][]string{"x": {"air", "bomb"}}, Templates: templates})
+		m, err := grammar.NewMatcher(grammar.Base{}, grammar.Grammar{Schema: grammar.SchemaVersion,
+			Lists: map[string][]grammar.Entry{"x": grammar.Words("air", "bomb")}, Templates: grammar.Templates(grammar.ChainAlone, templates...)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,4 +114,65 @@ func TestSameGraphFindsADifference(t *testing.T) {
 	if err := grammar.SameGraph(g("take <x>"), g("take <x>", "<text>")); err == nil {
 		t.Error("free words compared equal")
 	}
+}
+
+// TestEmacsSendsTheVocabularyFile compares the grammar Emacs sends for
+// each vocabulary (tools/emacs-grammars.sh, named by
+// VOXMACS_EMACS_GRAMMARS) with the one the vocabulary file gives the
+// measurement tools, key for key.
+func TestEmacsSendsTheVocabularyFile(t *testing.T) {
+	path := os.Getenv("VOXMACS_EMACS_GRAMMARS")
+	if path == "" {
+		t.Skip("VOXMACS_EMACS_GRAMMARS is not set")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(data, &sent); err != nil {
+		t.Fatal(err)
+	}
+	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := func(v any) any {
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out any
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for name, g := range sent {
+		var got grammar.Grammar
+		if err := json.Unmarshal(g, &got); err != nil {
+			t.Fatal(err)
+		}
+		if err := got.Check(base.Default()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		want := f.Vocabulary(name, base.Default())
+		gotJSON, wantJSON := generic(got).(map[string]any), generic(want).(map[string]any)
+		for k := range mergeKeys(gotJSON, wantJSON) {
+			if !reflect.DeepEqual(gotJSON[k], wantJSON[k]) {
+				t.Errorf("%s: %s differs:\nEmacs %v\nfile  %v", name, k, gotJSON[k], wantJSON[k])
+			}
+		}
+	}
+}
+
+func mergeKeys(a, b map[string]any) map[string]bool {
+	out := map[string]bool{}
+	for k := range a {
+		out[k] = true
+	}
+	for k := range b {
+		out[k] = true
+	}
+	return out
 }

@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "wake": "wake up",
+  "drop": "cancel cancel",
+  "separator": "then",
+  "ender": "over",
+  "lists": {
+    "letter": [
+      {
+        "words": "air",
+        "value": "a"
+      },
+      {
+        "words": "bomb",
+        "value": "b"
+      },
+      {
+        "words": "cap",
+        "value": "c"
+      },
+      {
+        "words": "drum",
+        "value": "d"
+      },
+      {
+        "words": "elm",
+        "value": "e"
+      },
+      {
+        "words": "fine",
+        "value": "f"
+      },
+      {
+        "words": "gust",
+        "value": "g"
+      },
+      {
+        "words": "hush",
+        "value": "h"
+      },
+      {
+        "words": "imp",
+        "value": "i"
+      },
+      {
+        "words": "joy",
+        "value": "j"
+      },
+      {
+        "words": "crunch",
+        "value": "k"
+      },
+      {
+        "words": "lamp",
+        "value": "l"
+      },
+      {
+        "words": "mike",
+        "value": "m"
+      },
+      {
+        "words": "north",
+        "value": "n"
+      },
+      {
+        "words": "ox",
+        "value": "o"
+      },
+      {
+        "words": "pit",
+        "value": "p"
+      },
+      {
+        "words": "queen",
+        "value": "q"
+      },
+      {
+        "words": "ram",
+        "value": "r"
+      },
+      {
+        "words": "sun",
+        "value": "s"
+      },
+      {
+        "words": "trap",
+        "value": "t"
+      },
+      {
+        "words": "urge",
+        "value": "u"
+      },
+      {
+        "words": "van",
+        "value": "v"
+      },
+      {
+        "words": "web",
+        "value": "w"
+      },
+      {
+        "words": "lex",
+        "value": "x"
+      },
+      {
+        "words": "yard",
+        "value": "y"
+      },
+      {
+        "words": "zone",
+        "value": "z"
+      }
+    ],
+    "ordinal": [
+      {
+        "words": "first",
+        "value": 1
+      },
+      {
+        "words": "second",
+        "value": 2
+      },
+      {
+        "words": "third",
+        "value": 3
+      },
+      {
+        "words": "fourth",
+        "value": 4
+      },
+      {
+        "words": "fifth",
+        "value": 5
+      },
+      {
+        "words": "sixth",
+        "value": 6
+      },
+      {
+        "words": "seventh",
+        "value": 7
+      },
+      {
+        "words": "eighth",
+        "value": 8
+      },
+      {
+        "words": "ninth",
+        "value": 9
+      },
+      {
+        "words": "tenth",
+        "value": 10
+      },
+      {
+        "words": "eleventh",
+        "value": 11
+      },
+      {
+        "words": "twelfth",
+        "value": 12
+      },
+      {
+        "words": "thirteenth",
+        "value": 13
+      },
+      {
+        "words": "fourteenth",
+        "value": 14
+      },
+      {
+        "words": "fifteenth",
+        "value": 15
+      },
+      {
+        "words": "sixteenth",
+        "value": 16
+      },
+      {
+        "words": "seventeenth",
+        "value": 17
+      },
+      {
+        "words": "eighteenth",
+        "value": 18
+      },
+      {
+        "words": "nineteenth",
+        "value": 19
+      },
+      {
+        "words": "twentieth",
+        "value": 20
+      }
+    ],
+    "zero": [
+      {
+        "words": "zero",
+        "value": 0
+      }
+    ],
+    "unit": [
+      {
+        "words": "one",
+        "value": 1
+      },
+      {
+        "words": "two",
+        "value": 2
+      },
+      {
+        "words": "three",
+        "value": 3
+      },
+      {
+        "words": "four",
+        "value": 4
+      },
+      {
+        "words": "five",
+        "value": 5
+      },
+      {
+        "words": "six",
+        "value": 6
+      },
+      {
+        "words": "seven",
+        "value": 7
+      },
+      {
+        "words": "eight",
+        "value": 8
+      },
+      {
+        "words": "nine",
+        "value": 9
+      }
+    ],
+    "teen": [
+      {
+        "words": "ten",
+        "value": 10
+      },
+      {
+        "words": "eleven",
+        "value": 11
+      },
+      {
+        "words": "twelve",
+        "value": 12
+      },
+      {
+        "words": "thirteen",
+        "value": 13
+      },
+      {
+        "words": "fourteen",
+        "value": 14
+      },
+      {
+        "words": "fifteen",
+        "value": 15
+      },
+      {
+        "words": "sixteen",
+        "value": 16
+      },
+      {
+        "words": "seventeen",
+        "value": 17
+      },
+      {
+        "words": "eighteen",
+        "value": 18
+      },
+      {
+        "words": "nineteen",
+        "value": 19
+      }
+    ],
+    "tens": [
+      {
+        "words": "twenty",
+        "value": 20
+      },
+      {
+        "words": "thirty",
+        "value": 30
+      },
+      {
+        "words": "forty",
+        "value": 40
+      },
+      {
+        "words": "fifty",
+        "value": 50
+      },
+      {
+        "words": "sixty",
+        "value": 60
+      },
+      {
+        "words": "seventy",
+        "value": 70
+      },
+      {
+        "words": "eighty",
+        "value": 80
+      },
+      {
+        "words": "ninety",
+        "value": 90
+      }
+    ],
+    "digit": [
+      {
+        "words": "zero",
+        "value": "0"
+      },
+      {
+        "words": "one",
+        "value": "1"
+      },
+      {
+        "words": "two",
+        "value": "2"
+      },
+      {
+        "words": "three",
+        "value": "3"
+      },
+      {
+        "words": "four",
+        "value": "4"
+      },
+      {
+        "words": "five",
+        "value": "5"
+      },
+      {
+        "words": "six",
+        "value": "6"
+      },
+      {
+        "words": "seven",
+        "value": "7"
+      },
+      {
+        "words": "eight",
+        "value": "8"
+      },
+      {
+        "words": "nine",
+        "value": "9"
+      }
+    ]
+  },
+  "rules": {
+    "small": [
+      "<zero>",
+      "<unit>",
+      "<teen>",
+      "<tens> [<unit>]"
+    ],
+    "number": [
+      "<unit> hundred [<small>]",
+      "<small> [<small> [<small>]]"
+    ],
+    "digits": [
+      "<digit>+"
+    ],
+    "quantity": [
+      "<quantityhundreds> million [<quantitythousands>] [point <digit>+]",
+      "<quantitythousands> [point <digit>+]"
+    ],
+    "quantitythousands": [
+      "<quantityhundreds> thousand [<quantityhundreds>]",
+      "<quantityhundreds>"
+    ],
+    "quantityhundreds": [
+      "<small> hundred [<small>]",
+      "<small>"
+    ]
+  }
+}

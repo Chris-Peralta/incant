@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/testset"
 )
@@ -189,8 +190,8 @@ type proseCheck struct {
 func (p *proseCheck) prose(vocab, text string) bool {
 	parser, ok := p.parsers[vocab]
 	if !ok {
-		if g := p.file.Vocabulary(vocab, p.file.Wake.Phrase); slices.Contains(g.Templates, "<"+grammar.FreeSlot+">") {
-			parser, _ = grammar.NewParser(p.file, vocab, p.file.Wake.Phrase)
+		if g := p.file.Vocabulary(vocab, base.Default()); slices.ContainsFunc(g.Templates, func(t grammar.Template) bool { return t.Text == "<"+grammar.FreeSlot+">" }) {
+			parser, _ = grammar.NewParser(p.file, base.Default(), vocab)
 		}
 		p.parsers[vocab] = parser
 	}

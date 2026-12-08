@@ -97,20 +97,36 @@ func (f *fst) cost(labels []int32) float64 {
 	return best
 }
 
+// testGrammar is a grammar of lists of plain words, rules without ids
+// and templates whose ids are their text. With marks nil every template
+// is alone; otherwise they are chained, but those marks names.
+func testGrammar(lists, rules map[string][]string, marks map[string]string, templates ...string) grammar.Grammar {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion, Lists: map[string][]grammar.Entry{}, Rules: map[string][]grammar.Alternative{}}
+	for n, ws := range lists {
+		g.Lists[n] = grammar.Words(ws...)
+	}
+	for n, alts := range rules {
+		g.Rules[n] = grammar.Alternatives(alts...)
+	}
+	for _, t := range templates {
+		mark, ok := marks[t]
+		if !ok && marks == nil {
+			mark = grammar.ChainAlone
+		}
+		g.Templates = append(g.Templates, grammar.Template{ID: t, Text: t, Chain: mark})
+	}
+	return g
+}
+
 func TestCtcGraphAcceptsPhrasesFreely(t *testing.T) {
 	tv := ctcTokens(t)
-	m, err := grammar.NewMatcher(grammar.Grammar{
-		Slots: map[string][]string{
-			"action": {"take", "chuck"}, "transfer": {"bring"}, "position": {"to", "after"},
-			"color": {"blue"}, "letter": {"air", "bomb"}, "mark": {"this"},
-			"formatter": {"say"}, "emacs": {"save buffer", "save some buffers"},
-		},
-		Rules: map[string][]string{"target": {"[<color>] <letter>", "<mark>"}},
-		Templates: []string{
-			"<action> <target>", "<transfer> <target> [<position> <target>]",
-			"run <emacs>", "<formatter> <text>",
-		},
-	})
+	m, err := grammar.NewMatcher(grammar.Base{}, testGrammar(map[string][]string{
+		"action": {"take", "chuck"}, "transfer": {"bring"}, "position": {"to", "after"},
+		"color": {"blue"}, "letter": {"air", "bomb"}, "mark": {"this"},
+		"formatter": {"say"}, "emacs": {"save buffer", "save some buffers"},
+	}, map[string][]string{"target": {"[<color>] <letter>", "<mark>"}}, nil,
+		"<action> <target>", "<transfer> <target> [<position> <target>]",
+		"run <emacs>", "<formatter> <text>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +154,7 @@ func TestCtcGraphAcceptsPhrasesFreely(t *testing.T) {
 
 func TestCtcGraphTakesAnySpeechInDictationMode(t *testing.T) {
 	tv := ctcTokens(t)
-	m, err := grammar.NewMatcher(grammar.Grammar{Templates: []string{"command mode", "<text>"}})
+	m, err := grammar.NewMatcher(grammar.Base{}, testGrammar(nil, nil, nil, "command mode", "<text>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,11 +182,10 @@ func TestCtcGraphTakesAnySpeechInDictationMode(t *testing.T) {
 
 func TestCtcGraphChainsCommands(t *testing.T) {
 	tv := ctcTokens(t)
-	m, err := grammar.NewMatcher(grammar.Grammar{
-		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}, "formatter": {"say"}},
-		Templates: []string{"<action> <letter>", "<letter>", "sleep now", "<formatter> <text>", "cancel cancel"},
-		Chain:     &grammar.Chain{Separator: "then", Ends: []string{"sleep now"}, Drop: "cancel cancel"},
-	})
+	m, err := grammar.NewMatcher(grammar.Base{Separator: "then", Drop: "cancel cancel"},
+		testGrammar(map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}, "formatter": {"say"}}, nil,
+			map[string]string{"sleep now": grammar.ChainEnd, "cancel cancel": grammar.ChainAlone},
+			"<action> <letter>", "<letter>", "sleep now", "<formatter> <text>", "cancel cancel"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,11 +216,10 @@ func TestCtcGraphChainsCommands(t *testing.T) {
 
 func TestCtcGraphEndsDictationBeforeACommand(t *testing.T) {
 	tv := ctcTokens(t)
-	m, err := grammar.NewMatcher(grammar.Grammar{
-		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}, "formatter": {"say"}},
-		Templates: []string{"<action> <letter>", "<letter>", "<formatter> <text>", "<text>"},
-		Chain:     &grammar.Chain{Separator: "then", Ender: "over"},
-	})
+	m, err := grammar.NewMatcher(grammar.Base{Separator: "then", Ender: "over"},
+		testGrammar(map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}, "formatter": {"say"}}, nil,
+			map[string]string{"<text>": grammar.ChainAlone},
+			"<action> <letter>", "<letter>", "<formatter> <text>", "<text>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +252,9 @@ func TestCtcGraphEndsDictationBeforeACommand(t *testing.T) {
 
 func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
 	tv := ctcTokens(t)
-	m, err := grammar.NewMatcher(grammar.Grammar{
-		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "take"}},
-		Templates: []string{"<action> <letter>"},
-		Chain:     &grammar.Chain{Separator: "then"},
-	})
+	m, err := grammar.NewMatcher(grammar.Base{Separator: "then"},
+		testGrammar(map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "take"}}, nil, map[string]string{},
+			"<action> <letter>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,20 +272,16 @@ func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
 
 func TestCtcGraphTakesWildcards(t *testing.T) {
 	tv := ctcTokens(t)
-	m, err := grammar.NewMatcher(grammar.Grammar{
-		Slots:     map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}},
-		Rules:     map[string][]string{"name": {"call <text>", "nobody"}},
-		Templates: []string{"<action> <letter>", "word <word>", "seek <text> backward", "<word> twice", "go [<text>] now", "ring <name> please"},
-		Chain:     &grammar.Chain{Separator: "then"},
-	})
+	m, err := grammar.NewMatcher(grammar.Base{Separator: "then"},
+		testGrammar(map[string][]string{"action": {"take", "chuck"}, "letter": {"air", "bomb"}},
+			map[string][]string{"name": {"call <text>", "nobody"}}, map[string]string{},
+			"<action> <letter>", "word <word>", "seek <text> backward", "<word> twice", "go [<text>] now", "ring <name> please"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const garbage = 100
-	repeats, err := grammar.NewMatcher(grammar.Grammar{
-		Slots:     map[string][]string{"letter": {"air", "bomb"}},
-		Templates: []string{"spell <letter>+ done", "go now"},
-	})
+	repeats, err := grammar.NewMatcher(grammar.Base{},
+		testGrammar(map[string][]string{"letter": {"air", "bomb"}}, nil, nil, "spell <letter>+ done", "go now"))
 	if err != nil {
 		t.Fatal(err)
 	}

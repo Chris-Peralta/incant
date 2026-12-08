@@ -41,7 +41,7 @@ func TestUserRules(t *testing.T) {
 	if err := json.Unmarshal(data, &g); err != nil {
 		t.Fatal(err)
 	}
-	m, err := NewMatcher(g)
+	m, err := NewMatcher(shipped(t), g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,11 +84,8 @@ func TestUserRules(t *testing.T) {
 }
 
 func TestWildcardSlots(t *testing.T) {
-	m, err := NewMatcher(Grammar{
-		Slots:     map[string][]string{"letter": {"air", "bomb"}},
-		Templates: []string{"word <word>", "seek <text> backward", "seek <letter> backward", "<word> twice"},
-		Chain:     &Chain{Separator: "then"},
-	})
+	m, err := NewMatcher(Base{Separator: "then"}, chained(plain(map[string][]string{"letter": {"air", "bomb"}}, nil,
+		"word <word>", "seek <text> backward", "seek <letter> backward", "<word> twice")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,12 +115,10 @@ func TestWildcardSlots(t *testing.T) {
 // TestFreeWordsAnywhere covers what phony's rules say as Talon does:
 // free words in optional parts and rules, and repeats without a limit.
 func TestFreeWordsAnywhere(t *testing.T) {
-	m, err := NewMatcher(Grammar{
-		Slots: map[string][]string{"letter": {"air", "bomb"}},
-		Rules: map[string][]string{"name": {"call <text>", "<letter>"}, "pair": {"<letter> <letter>"}, "maybe": {"[tick]"}},
-		Templates: []string{"go [<text>] now", "greet <name> please", "tap tick+", "spell <letter>+ done",
-			"swap <pair>+", "<text> twice", "tock <maybe>+ end"},
-	})
+	m, err := NewMatcher(Base{}, plain(map[string][]string{"letter": {"air", "bomb"}},
+		map[string][]string{"name": {"call <text>", "<letter>"}, "pair": {"<letter> <letter>"}, "maybe": {"[tick]"}},
+		"go [<text>] now", "greet <name> please", "tap tick+", "spell <letter>+ done",
+		"swap <pair>+", "<text> twice", "tock <maybe>+ end"))
 	if err != nil {
 		t.Fatal(err)
 	}

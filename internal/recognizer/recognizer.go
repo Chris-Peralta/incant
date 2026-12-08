@@ -6,43 +6,39 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"strings"
 
 	"voxmacs/helper/internal/grammar"
 )
 
 const Rate = 16000
 
+// Vocabulary is a grammar to listen with and the base it is heard with.
 type Vocabulary struct {
 	Seq  int64
 	Name string
 	grammar.Grammar
+	Base grammar.Base
 }
 
 // key identifies the content of a vocabulary, ignoring Seq and Name, so a
-// reused vocabulary reuses its compiled recognizer.
+// reused vocabulary reuses its compiled recognizer. JSON writes map keys
+// sorted.
 func (v Vocabulary) key() string {
-	names := make([]string, 0, len(v.Slots))
-	for n := range v.Slots {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	b, _ := json.Marshal([]any{names, v.Slots, v.Rules, v.Templates, v.Chain})
+	b, _ := json.Marshal([]any{v.Grammar, v.Base})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
 func (v Vocabulary) matcher() (*grammar.Matcher, error) {
-	return grammar.NewMatcher(v.Grammar)
+	return grammar.NewMatcher(v.Base, v.Grammar)
 }
 
 // literalOnly reports whether every template is fixed text, as in the
-// wake-only vocabulary.
+// wake-only vocabulary, the base's wake phrase being fixed text.
 func (v Vocabulary) literalOnly() bool {
 	for _, t := range v.Templates {
-		for _, c := range t {
-			if c == '<' || c == '[' {
-				return false
-			}
+		if strings.ContainsAny(strings.ReplaceAll(t.Text, "<"+grammar.WakeName+">", ""), "<[") {
+			return false
 		}
 	}
 	return true

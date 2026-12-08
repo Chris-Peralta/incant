@@ -49,12 +49,14 @@ func Int(v int64) *int64 { return &v }
 // Grammar is the vocabulary payload of set_vocabulary.
 type Grammar = grammar.Grammar
 
-// In is any message from Emacs.
+// In is any message from Emacs. set_base carries Base, the user's
+// change to the base vocabulary, which later grammars are heard with.
 type In struct {
-	Type    string  `json:"type"`
-	Seq     int64   `json:"seq"`
-	Name    string  `json:"name"`
-	Grammar Grammar `json:"grammar"`
+	Type    string              `json:"type"`
+	Seq     int64               `json:"seq"`
+	Name    string              `json:"name"`
+	Grammar Grammar             `json:"grammar"`
+	Base    *grammar.BaseChange `json:"base,omitempty"`
 }
 
 type Writer struct {

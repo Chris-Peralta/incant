@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/recognizer"
 	"voxmacs/helper/internal/testset"
@@ -159,9 +160,12 @@ func (v *vocabs) get(name string) recognizer.Vocabulary {
 	v.mu.Unlock()
 	wake, asleep := strings.CutPrefix(name, "asleep:")
 	if !asleep {
-		return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: v.g.Vocabulary(name, v.g.Wake.Phrase)}
+		return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: v.g.Vocabulary(name, base.Default()), Base: base.Default()}
 	}
-	return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: grammar.Grammar{Templates: v.g.Vocabulary("asleep", wake).Templates}}
+	b := base.Default()
+	b.Wake = wake
+	return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: grammar.Grammar{Schema: grammar.SchemaVersion,
+		Templates: v.g.Vocabulary("asleep", b).Templates}, Base: b}
 }
 
 type job struct {
