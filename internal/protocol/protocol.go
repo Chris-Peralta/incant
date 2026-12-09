@@ -18,7 +18,7 @@ import (
 )
 
 // Version is the protocol's, versioned apart from the grammar schema.
-const Version = 3
+const Version = 4
 
 // Message is any JSON-RPC message: a request (ID and Method), a
 // notification (Method alone) or a reply (ID, and Result or Error).
@@ -110,12 +110,12 @@ func (c *Conn) write(m Message) error {
 	if err != nil {
 		return err
 	}
+	// One Write, so a writer that queues or drops whole writes never
+	// sends a header without its body.
+	frame := append(fmt.Appendf(nil, "Content-Length: %d\r\n\r\n", len(body)), body...)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, err := fmt.Fprintf(c.w, "Content-Length: %d\r\n\r\n", len(body)); err != nil {
-		return err
-	}
-	_, err = c.w.Write(body)
+	_, err = c.w.Write(frame)
 	return err
 }
 
@@ -187,7 +187,10 @@ type InitializeResult struct {
 	SchemaVersion   int          `json:"schemaVersion"`
 	BaseVersion     int          `json:"baseVersion"`
 	Capabilities    Capabilities `json:"capabilities"`
-	State           State        `json:"state"`
+	// Approved: the user lets this client hear and drive Incant. An
+	// unapproved client gets state and replies, and nothing else.
+	Approved bool  `json:"approved"`
+	State    State `json:"state"`
 }
 
 // Capabilities: what the engine runs with. ParseOnly is an engine that
@@ -293,6 +296,12 @@ type RecordParams struct {
 	Path string `json:"path"`
 }
 
+// SetSensitiveParams: On while secret input, such as a password prompt,
+// has focus in the client.
+type SetSensitiveParams struct {
+	On bool `json:"on"`
+}
+
 // Phrase is a recognized utterance and the commands it parses into.
 // Times are milliseconds of audio since the engine started listening;
 // LatencyMs is how long after the end of speech it went out.
@@ -304,6 +313,9 @@ type Phrase struct {
 	EndMs        int64            `json:"endMs"`
 	LatencyMs    int64            `json:"latencyMs"`
 	Commands     []grammar.Spoken `json:"commands"`
+	// Sensitive: heard while the owner's input was secret; an observer
+	// gets no words.
+	Sensitive bool `json:"sensitive,omitempty"`
 }
 
 // PhraseAnswer is an answering client's reply to a phrase: whether it
@@ -336,16 +348,55 @@ type Partial struct {
 }
 
 // State is the engine's: Listening is "asleep" or "awake"; Muted, the
-// microphone is closed; PushToTalk, it hears only while Held. Changed
-// names what the notification reports: asleep, awake, muted, unmuted,
-// held, released, microphone, base, or "" at initialize.
+// microphone is closed; PushToTalk, it hears only while Held. Approved
+// and Owner are the client's own: whether the user approved it, and
+// whether its grammars are heard. Changed names what the notification
+// reports: asleep, awake, muted, unmuted, held, released, microphone,
+// microphoneOpened, microphoneReleased, base, approval, ownerLost, or
+// "" at initialize.
 type State struct {
 	Listening  string `json:"listening"`
 	Muted      bool   `json:"muted"`
 	PushToTalk bool   `json:"pushToTalk"`
 	Held       bool   `json:"held"`
 	Microphone string `json:"microphone"`
+	Approved   bool   `json:"approved"`
+	Owner      bool   `json:"owner"`
 	Changed    string `json:"changed,omitempty"`
+}
+
+// Status is what status answers any connection, before initialize: the
+// daemon's version and build, its state and clients, and the grammars
+// it holds. It holds nothing heard.
+type Status struct {
+	EngineVersion   string          `json:"engineVersion"`
+	ProtocolVersion int             `json:"protocolVersion"`
+	SchemaVersion   int             `json:"schemaVersion"`
+	Build           string          `json:"build"`
+	Args            []string        `json:"args"`
+	PID             int             `json:"pid"`
+	Uptime          float64         `json:"uptime"`
+	Listening       string          `json:"listening"`
+	Muted           bool            `json:"muted"`
+	MicrophoneOpen  bool            `json:"microphoneOpen"`
+	Clients         []ClientStatus  `json:"clients"`
+	Grammars        []GrammarStatus `json:"grammars"`
+}
+
+// ClientStatus is a connected client: Identity is the executable the OS
+// names, which approval is by.
+type ClientStatus struct {
+	Name     string `json:"name"`
+	Identity string `json:"identity"`
+	Role     string `json:"role"`
+	Approved bool   `json:"approved"`
+	Hung     bool   `json:"hung,omitempty"`
+}
+
+type GrammarStatus struct {
+	Name  string `json:"name"`
+	Hash  string `json:"hash,omitempty"`
+	Heard bool   `json:"heard"`
 }
 
 // AudioLevel is how loud the input was, in dB relative to full scale;

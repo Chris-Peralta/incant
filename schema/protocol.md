@@ -2,8 +2,8 @@
 
 # The protocol
 
-A client talks to the engine over its standard input and output with
-JSON-RPC 2.0, each message framed as LSP's:
+A client talks to the engine, Incant, with JSON-RPC 2.0, each message
+framed as LSP's:
 
 ```
 Content-Length: 53\r\n
@@ -13,17 +13,88 @@ Content-Length: 53\r\n
 
 Any LSP-style library speaks it (`jsonrpc.el`, StreamJsonRpc, Swift's
 LSP libraries). Requests get replies; the engine's events are
-notifications. This is protocol 3, with grammar schema 1. Names are
+notifications. This is protocol 4, with grammar schema 1. Names are
 camelCase; times are milliseconds.
 
 The simplest client is `initialize`, `setGrammar`, then `phrase`
 notifications.
 
+## Reaching the engine
+
+Incant runs as a daemon shared by every client of the user's session.
+A client reaches it one of three ways:
+
+- `incant connect`, run as the client's child, relays its standard
+  input and output to the daemon, starting the daemon if none answers.
+  It is the easy path: speak the protocol on the child's pipes. It
+  checks that the daemon is its own build, and restarts one that is not
+  when no other client is connected; with others connected it uses the
+  daemon if it speaks the same protocol, and otherwise exits naming both
+  versions. Flags given to it (`-mode`, `-front-end`,
+  `-dictation-model`...) are the daemon's when it starts one. On macOS
+  the daemon is `Incant.app`, which holds the microphone permission:
+  run the `incant` inside it (`Incant.app/Contents/MacOS/incant
+  connect`), which starts the app through Launch Services; an `incant`
+  outside an app refuses.
+- The socket, for a program that would rather not run a child, such as
+  a menu-bar app: `incant endpoint` starts the daemon if none answers and
+  prints the socket's path. It is a Unix socket named `incant.sock` in a
+  directory `incant` of `$XDG_RUNTIME_DIR` on Linux, of `$TMPDIR` on
+  macOS: the directory mode 0700, the socket 0600. With neither variable
+  set, Incant refuses to start rather than use a shared directory. A
+  direct client checks the protocol version at `initialize` itself, as
+  no relay does it for it.
+- `incant stdio`, the engine on the client's own pipes with no daemon:
+  for tests, measurement, and platforms without the daemon yet
+  (Windows).
+  It exits when its input closes. `incant stdio -parse-only` loads no
+  model and opens no microphone.
+
+The daemon exits after 30 minutes with no client, and when the user's
+session ends. It holds the microphone only while an approved owner is
+connected.
+
+## Approval
+
+Incant holds the microphone, so a client hears only once the user
+approves it, from the shell (`incant allow`), never by voice or through
+the protocol. Incant knows a client by the executable the OS names for
+the connecting process (on Linux, `SO_PEERCRED` and `/proc`; on macOS,
+`LOCAL_PEERPID` and `proc_pidpath`; through
+`incant connect`, the relay's parent), not by its `clientName`. A
+connection from any Incant binary, a relay or a shell command, is known
+by its parent, and Incant itself cannot be approved. A client over
+`incant stdio` is approved: it started the engine.
+
+An unapproved client gets replies and `state`, and nothing else: no
+`phrase`, `partial`, `rejected`, `audioLevel` or `log`. As an owner it
+may set the base and send grammars and parse with them, compiled but
+not heard, so it hears at once when approved; it may not sleep, wake,
+mute, listen, set the microphone, record, or shut Incant down. An unapproved observer may
+call nothing but `status`. `initialize`'s `approved` and every `state`'s
+say where the client stands; `state` with `changed` `approval` says the
+user approved or revoked it.
+
+One owner's grammars are heard at a time. A new owner of the same
+executable takes over (an editor restarted before its old connection
+closed): the old one gets `state` with `changed` `ownerLost` and may
+drive nothing more. An owner of another executable is refused while one
+is connected, unless the one connected is unapproved and the new one
+approved. A new owner of another executable starts with no grammars
+and the base without the last owner's `setBase`.
+
+A client acts only on what it sent: a `phrase` naming a grammar or a
+template id the client never sent is logged and refused, never
+evaluated or called. Incant needs nothing for this; every client author
+should do it.
+
 ## Requests from the client
 
 | Method | Params | Result |
 |---|---|---|
-| `initialize` | `protocolVersion`, `schemaVersion`, `clientName`; optional `role` (`owner`, the default, or `observer`), `answer`, `debug`, `token` | `engineVersion`, `protocolVersion`, `schemaVersion`, `baseVersion`, `capabilities`, `state` |
+| `initialize` | `protocolVersion`, `schemaVersion`, `clientName`; optional `role` (`owner`, the default, or `observer`), `answer`, `debug`, `token` | `engineVersion`, `protocolVersion`, `schemaVersion`, `baseVersion`, `capabilities`, `approved`, `state` |
+| `status` | none; also before `initialize` | `engineVersion`, `protocolVersion`, `schemaVersion`, `build`, `args`, `pid`, `uptime`, `listening`, `muted`, `microphoneOpen`, `clients` (each `name`, `identity`, `role`, `approved`, `hung`), `grammars` (each `name`, `hash`, `heard`) |
+| `exitIdle` | none; also before `initialize` | null, and the daemon exits; refused while another connection is open, initialized or not |
 | `setBase` | `change`: the user's change to the base vocabulary | null |
 | `setGrammar` | `name`, `grammar`, optional `hash` | `compiled` |
 | `setLists` | `grammar`, `lists` (entries by list name), optional `hash` | `compiled` |
@@ -36,13 +107,18 @@ notifications.
 | `listMicrophones` | none | `devices` (each `id`, `name`, `default`), `chosen` |
 | `setMicrophone` | `id`, or `""` for the system default | null |
 | `checkAudio` | none | null; an `audioLevel` follows |
-| `record` | `path` of a WAV file to start, `""` to stop | null |
+| `record` | `path` of a new WAV file to start, `""` to stop | null |
+| `setSensitive` | `on` | null |
 | `shutdown` | none | null; the engine then exits |
 
-Every other request before `initialize` is refused. An observer may
-parse, list microphones, check the audio and listen to events, but may
-not drive the engine: the base, grammars, contexts, sleep, mute,
-push-to-talk, the microphone, recording and shutdown are the owner's.
+Every request before `initialize` but `status` and `exitIdle` is
+refused, and `initialize` is answered once. `status` holds nothing heard;
+a relay and `incant status` ask it, and a relay asks `exitIdle` to
+restart a daemon of another build. An observer may parse, list
+microphones, check the audio and listen to events, but may not drive
+the engine: the base, grammars, contexts, sleep, mute, push-to-talk,
+the microphone, recording, sensitive input and shutdown are the
+owner's.
 
 ### initialize
 
@@ -50,7 +126,8 @@ The engine refuses a protocol or schema version it does not speak,
 naming both its own and the client's. `capabilities` says what it runs:
 `recognizer`, `mode`, `frontEnd`, `dictation` (a dictation model is
 loaded) and `parseOnly` (a helper started with `-parse-only`, which
-loads no model and opens no microphone, and only parses). `state` is
+loads no model and opens no microphone, and only parses). `approved`
+says whether the user approved the client (see Approval). `state` is
 as the `state` notification carries it. `token` is reserved for
 platforms whose endpoint needs one, and unused.
 
@@ -118,22 +195,62 @@ the microphone. `listen` `hold` turns on push-to-talk: from then on
 the engine hears only while held, and `release` ends what was said at
 once rather than after trailing silence. `open` turns push-to-talk off.
 
-The microphone chosen with `setMicrophone` is kept in the engine's
-config (`voiced.json` in the user's config directory, under
-`voxmacs`), so it is used after a restart. A microphone that has gone
-is replaced by the system default, with a `log` warning.
+The microphone chosen with `setMicrophone` is kept in Incant's config
+(`config.json` in `incant` in the user's config directory), so it is
+used after a restart. A microphone that has gone is replaced by the
+system default, with a `log` warning.
+
+### Recording
+
+`record` starts writing what the microphone hears to a new WAV file,
+readable by the user only, and refuses a path that exists. A client
+keeps the file in a directory of the user's own. The recording ends
+when the client that started it leaves or is taken over from.
+
+### Sensitive input
+
+`setSensitive` `on` says secret input, such as a password prompt, has
+focus in the owner. While on, the owner still gets its phrases, but
+Incant's log says a phrase was heard without its words, observers get
+`phrase` with no `text` or `commands` and `sensitive` true, and no
+`partial`, and a recording gets silence in place of the audio, keeping
+its timeline, for the client to mark the gap in its own events. Input
+the client cannot tell is secret is not covered: a password typed into
+a terminal inside an editor (Emacs's `term` or `vterm`) looks like any
+other text. `on` false ends it.
+
+### Hung clients
+
+A phrase may wait for its answer as long as its command waits on the
+user, in a prompt. While one waits, Incant sends the owner a `ping`
+request when it has sent nothing for 15 s; any reply will do. An owner
+that sends nothing for 30 s (`incant -hung-after`; 0 never) while a
+phrase waits is hung: it gets no phrases, and Incant sleeps, deaf even
+to the wake phrase, so a frozen editor runs no command late. Its next
+answer, to a phrase or a ping, brings it back, awake, as does its leaving, being taken
+over from or being revoked. A client that does not answer phrases is
+never hung. A client that does not read what Incant sends it within
+10 s is disconnected.
+
+### The log
+
+The daemon logs to `daemon.log` in `incant` in the user's cache
+directory, mode 0600. It holds no recognized words unless `debug` is
+true in Incant's config. Over `incant stdio` the log is the engine's
+standard error, the client's to keep.
 
 ## Messages from the engine
 
 | Method | Kind | Params |
 |---|---|---|
-| `phrase` | notification, or request to a client that asked to answer | `text`, `alternatives`, `confidence`, `startMs`, `endMs`, `latencyMs`, `commands` |
+| `phrase` | notification, or request to a client that asked to answer | `text`, `alternatives`, `confidence`, `startMs`, `endMs`, `latencyMs`, `commands`; `sensitive` to an observer while input is secret |
 | `rejected` | notification | `text`, `startMs`, `endMs`; with `debug`, `closest` |
 | `partial` | notification | `text` |
-| `state` | notification | `listening` (`awake` or `asleep`), `muted`, `pushToTalk`, `held`, `microphone`, `changed` |
+| `state` | notification | `listening` (`awake` or `asleep`), `muted`, `pushToTalk`, `held`, `microphone`, `approved`, `owner`, `changed` |
 | `audioLevel` | notification | `peakDb`, `speechDb`, `noiseDb`, `clipped`, `problems`, `requested` |
 | `inputFinished` | notification | none: an input file has been read to its end |
-| `log` | notification | `level` (`warning` or `error`), `code`, `message` |
+| `log` | notification | `level` (`info`, `warning` or `error`), `code`, `message` |
+| `ping` | request to an owner that answers phrases | none; any reply |
 
 `commands` are as `README.md` describes them, each with the readings
 of the extensions its grammar declares.
@@ -144,8 +261,10 @@ request, and replies once it has run or refused the commands:
 Phrases do not wait for replies.
 
 `changed` names what a `state` notification reports: `asleep`, `awake`,
-`muted`, `unmuted`, `held`, `released`, `microphone` or `base`. Every
-client hears it.
+`muted`, `unmuted`, `held`, `released`, `microphone` (another chosen),
+`microphoneOpened`, `microphoneReleased` (the last owner left),
+`base`, `approval` or `ownerLost`. Every client hears it; `approved` and
+`owner` are the receiving client's own.
 
 With `debug`, `closest` names the template that matched most of the
 words of a rejected phrase: its `id` and `grammar`, how many words it
@@ -157,8 +276,10 @@ the five seconds after a `checkAudio` (`requested`). Its `problems` are
 among `clipping`, `quiet`, `noisy` and `no_speech`.
 
 `log` codes include `mic_unavailable`, `mic_silent` (only digital
-silence for 3 s), `input_unavailable`, `bad_vocabulary`,
-`recognizer_failed`, `record_failed` and `config`.
+silence for 3 s), `input_unavailable`, `model_unavailable`,
+`bad_vocabulary`, `recognizer_failed`, `record_failed`, `config`,
+`client_hung`, and `setup`, the `info` a daemon sends while it downloads
+models missing at its first start.
 
 ## Examples
 
@@ -178,15 +299,16 @@ The client asks to answer phrases and to have rejections explained:
 
 ```
 -> {"id": 1, "method": "initialize",
-    "params": {"protocolVersion": 3, "schemaVersion": 1, "clientName": "example",
+    "params": {"protocolVersion": 4, "schemaVersion": 1, "clientName": "example",
                "answer": true, "debug": true}}
-<- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 3, "schemaVersion": 1,
+<- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 4, "schemaVersion": 1,
                         "baseVersion": 1,
                         "capabilities": {"recognizer": "sherpa", "mode": "ctc",
                                          "frontEnd": "normalize", "dictation": false,
                                          "parseOnly": false},
+                        "approved": true,
                         "state": {"listening": "awake", "muted": false, "pushToTalk": false,
-                                  "held": false, "microphone": ""}}}
+                                  "held": false, "microphone": "", "approved": true, "owner": true}}}
 ```
 
 A client of another version is refused:
@@ -195,7 +317,7 @@ A client of another version is refused:
 -> {"id": 2, "method": "initialize",
     "params": {"protocolVersion": 2, "schemaVersion": 1, "clientName": "old"}}
 <- {"id": 2, "error": {"code": -32001,
-                       "message": "the client speaks protocol 2 and grammar schema 1; this engine speaks protocol 3 and grammar schema 1"}}
+                       "message": "the client speaks protocol 2 and grammar schema 1; this engine speaks protocol 4 and grammar schema 1"}}
 ```
 
 ### A grammar, then a phrase
@@ -311,15 +433,18 @@ Every change reaches every client as `state`, before the reply:
 ```
 -> {"id": 11, "method": "setBase", "params": {"change": {"wake": "hey computer"}}}
 <- {"method": "state", "params": {"listening": "awake", "muted": false, "pushToTalk": false,
-                                  "held": false, "microphone": "", "changed": "base"}}
+                                  "held": false, "microphone": "", "approved": true, "owner": true,
+                                  "changed": "base"}}
 <- {"id": 11, "result": null}
 -> {"id": 12, "method": "sleep"}
 <- {"method": "state", "params": {"listening": "asleep", "muted": false, "pushToTalk": false,
-                                  "held": false, "microphone": "", "changed": "asleep"}}
+                                  "held": false, "microphone": "", "approved": true, "owner": true,
+                                  "changed": "asleep"}}
 <- {"id": 12, "result": null}
 -> {"id": 13, "method": "mute"}
 <- {"method": "state", "params": {"listening": "asleep", "muted": true, "pushToTalk": false,
-                                  "held": false, "microphone": "", "changed": "muted"}}
+                                  "held": false, "microphone": "", "approved": true, "owner": true,
+                                  "changed": "muted"}}
 <- {"id": 13, "result": null}
 ```
 

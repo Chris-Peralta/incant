@@ -82,3 +82,26 @@ func TestWritesWhatItReads(t *testing.T) {
 		t.Errorf("error reply: %+v", got[3])
 	}
 }
+
+// writes keeps each Write apart.
+type writes [][]byte
+
+func (w *writes) Write(p []byte) (int, error) {
+	*w = append(*w, bytes.Clone(p))
+	return len(p), nil
+}
+
+func TestEachWriteIsAWholeMessage(t *testing.T) {
+	var w writes
+	c := NewConn(nil, &w)
+	c.Notify("state", State{Listening: "awake"})
+	c.Request("phrase", Phrase{Text: "chuck air"})
+	if len(w) != 2 {
+		t.Fatalf("%d writes for 2 messages", len(w))
+	}
+	for _, p := range w {
+		if m, err := NewConn(bytes.NewReader(p), nil).Read(); err != nil || m.Method == "" {
+			t.Errorf("write %q: %+v, %v", p, m, err)
+		}
+	}
+}

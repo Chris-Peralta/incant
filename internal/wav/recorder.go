@@ -12,8 +12,11 @@ type Recorder struct {
 	n int64 // samples written
 }
 
+// NewRecorder starts a new file at path, readable by the user only. It
+// refuses a path that exists, so it never writes through a link left
+// there.
 func NewRecorder(path string) (*Recorder, error) {
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}

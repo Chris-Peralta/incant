@@ -18,12 +18,15 @@ done
 helper_args=${VOXMACS_HELPER_ARGS:-$(cat tools/e2e/helper-args)}
 inputs=${VOXMACS_E2E_INPUTS:-"file mic"}
 
+# Incant reads no config of the user's.
+INCANT_CONFIG_DIR=$(mktemp -d)
+export INCANT_CONFIG_DIR
 sink=voxmacs_e2e_$$
 module=
+trap 'rm -rf "$INCANT_CONFIG_DIR"; [ -n "$module" ] && pactl unload-module $module' EXIT
 if [[ $inputs == *mic* ]]; then
-  if module=$(pactl load-module module-null-sink sink_name=$sink 2>/dev/null); then
-    trap 'pactl unload-module $module' EXIT
-  else
+  if ! module=$(pactl load-module module-null-sink sink_name=$sink 2>/dev/null); then
+    module=
     echo "no PulseAudio server: skipping virtual-microphone input"
     inputs=${inputs//mic/}
   fi

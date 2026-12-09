@@ -19,6 +19,7 @@ dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 6fc4426b54aa549a001
 dictation sherpa-onnx-moonshine-base-en-int8.tar.bz2 21870cecaa2e44e4e2bf63e02d1072bed183ccd10284871353bd9d24dad14e5e https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2
 
 # License texts of the direct dependencies, bundled with releases.
+licenses golang-x-sys-LICENSE.txt 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad https://raw.githubusercontent.com/golang/sys/v0.51.0/LICENSE
 licenses malgo-LICENSE.txt 386cc42a45b1a239d3abbe6f1223626f8359780affc0cc43494e8acc65fd15a4 https://raw.githubusercontent.com/gen2brain/malgo/v0.11.27/LICENSE
 licenses sherpa-onnx-LICENSE.txt cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE
 licenses onnxruntime-LICENSE.txt 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE

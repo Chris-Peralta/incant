@@ -20,26 +20,32 @@ import (
 	"voxmacs/helper/internal/wav"
 )
 
-// engine answers one client's requests and reports what it hears. rec
-// is nil in a parse-only engine, which has no model and no microphone.
+// engine answers its clients' requests and reports what it hears to
+// them. rec is nil in a parse-only engine, which has no model and no
+// microphone.
 type engine struct {
-	conn   *protocol.Conn
 	logger *log.Logger
 	rec    recognizer.Recognizer
 	caps   protocol.Capabilities
 
-	initialized bool
-	role        string
-	answer      bool // phrases go as requests the client answers
-	debug       bool // rejected phrases name the closest template
+	sessions  []*session
+	args      []string // the daemon's flags, which a relay compares with its own
+	started   time.Time
+	daemon    bool          // shared: the microphone is open only while an owner is connected
+	logWords  bool          // the log may hold the words heard
+	hungAfter time.Duration // how long an owner's oldest phrase may wait for its answer
+	sleptHung bool          // asleep because the owner hung, until it answers
+	ownerOf   string        // the identity whose grammars the engine holds
+	config    config        // Incant's, as last read
 
-	base     grammar.Base
-	grammars map[string]grammar.Grammar
-	hashes   map[string]string          // each grammar's hash, as its client named it
-	byHash   map[string]grammar.Grammar // grammars by hash, so one is not sent twice
-	context  []string                   // the grammars listened with; nil: the first one set
-	sent     []string                   // the grammars' names in the order first set
-	parsers  map[string]*parser         // for parse requests, by context
+	clientBase grammar.BaseChange // the owner's, from setBase, over the user's in config
+	base       grammar.Base
+	grammars   map[string]grammar.Grammar
+	hashes     map[string]string          // each grammar's hash, as its client named it
+	byHash     map[string]grammar.Grammar // grammars by hash, so one is not sent twice
+	context    []string                   // the grammars listened with; nil: the first one set
+	sent       []string                   // the grammars' names in the order first set
+	parsers    map[string]*parser         // for parse requests, by context
 
 	// Listening.
 	asleep    bool
@@ -83,10 +89,9 @@ type engine struct {
 	requested  bool // the level report answers checkAudio
 	micSilence *audio.SilenceCheck
 	recording  *wav.Recorder
+	recordedBy *session // the client that started the recording, nil for -record
 
-	// Phrases sent as requests, by ID, awaiting their answers.
-	pending map[int64]pendingPhrase
-	done    bool // shut down
+	done bool // shut down
 }
 
 // microphone is an input device the client may choose.
@@ -95,11 +100,6 @@ type microphone interface {
 	Devices() ([]audio.Device, error)
 	Chosen() string
 	Choose(name string)
-}
-
-type pendingPhrase struct {
-	text string
-	sent time.Time
 }
 
 // change is a request's change to what is heard: apply makes it,
@@ -124,15 +124,24 @@ type buildResult struct {
 	err   error
 }
 
-func newEngine(conn *protocol.Conn, logger *log.Logger) *engine {
-	return &engine{conn: conn, logger: logger, base: base.Default(), role: protocol.Owner,
+func newEngine(logger *log.Logger) *engine {
+	return &engine{logger: logger, base: base.Default(), logWords: true, hungAfter: 30 * time.Second,
 		grammars: map[string]grammar.Grammar{}, hashes: map[string]string{}, byHash: map[string]grammar.Grammar{}, stale: map[string]bool{},
-		parsers: map[string]*parser{}, pending: map[int64]pendingPhrase{}, builds: make(chan buildResult, 1)}
+		parsers: map[string]*parser{}, builds: make(chan buildResult, 1)}
 }
 
+// notify tells every client that may hear the engine.
 func (e *engine) notify(method string, params any) {
-	if err := e.conn.Notify(method, params); err != nil {
-		e.logger.Fatalf("stdout: %v", err)
+	for _, s := range e.sessions {
+		if s.hears() {
+			e.send(s, method, params)
+		}
+	}
+}
+
+func (e *engine) send(s *session, method string, params any) {
+	if err := s.conn.Notify(method, params); err != nil {
+		e.lost(s, err)
 	}
 }
 
@@ -142,45 +151,70 @@ func (e *engine) log(level, code, format string, args ...any) {
 	e.notify("log", protocol.Log{Level: level, Code: code, Message: msg})
 }
 
-func (e *engine) state(changed string) protocol.State {
-	s := protocol.State{Listening: "awake", Muted: e.muted, PushToTalk: e.pushToTalk, Held: e.held, Changed: changed}
-	if e.asleep {
-		s.Listening = "asleep"
+// words is text heard, as the log may hold it.
+func (e *engine) words(text string) string {
+	if e.logWords && !e.sensitive() {
+		return strconv.Quote(text)
 	}
-	if e.mic != nil {
-		s.Microphone = e.mic.Chosen()
-	}
-	return s
+	return fmt.Sprintf("(%d words)", len(strings.Fields(text)))
 }
 
-func (e *engine) changed(what string) { e.notify("state", e.state(what)) }
+func (e *engine) state(s *session, changed string) protocol.State {
+	st := protocol.State{Listening: "awake", Muted: e.muted, PushToTalk: e.pushToTalk, Held: e.held, Changed: changed,
+		Approved: s.approved, Owner: s.isOwner()}
+	if e.asleep {
+		st.Listening = "asleep"
+	}
+	if e.mic != nil {
+		st.Microphone = e.mic.Chosen()
+	}
+	return st
+}
 
-// handle answers a message from the client.
-func (e *engine) handle(m protocol.Message) {
+// changed tells every client what changed, and each whether it is
+// approved and the owner.
+func (e *engine) changed(what string) {
+	for _, s := range e.sessions {
+		if s.initialized {
+			e.send(s, "state", e.state(s, what))
+		}
+	}
+}
+
+// handle answers a message from the client s.
+func (e *engine) handle(s *session, m protocol.Message) {
+	if s.gone {
+		return
+	}
+	s.heard = time.Now()
 	if !m.IsRequest() && !m.IsNotification() {
 		if m.ID != nil {
-			e.answered(m)
+			e.answered(s, m)
 		}
 		return
 	}
 	reply := func(result any, err *protocol.Error) {
 		if m.IsRequest() {
-			if werr := e.conn.Reply(m.ID, result, err); werr != nil {
-				e.logger.Fatalf("stdout: %v", werr)
+			if werr := s.conn.Reply(m.ID, result, err); werr != nil {
+				e.lost(s, werr)
 			}
 		} else if err != nil {
 			e.logger.Printf("%s: %s", m.Method, err.Message)
 		}
 	}
-	if m.Method != "initialize" && !e.initialized {
+	if !s.initialized && !slices.Contains(beforeInitialize, m.Method) {
 		reply(nil, &protocol.Error{Code: protocol.NotInitialized, Message: "initialize first"})
 		return
 	}
-	e.serve(m.Method, m.Params, reply)
+	if err := s.may(m.Method); err != nil {
+		reply(nil, err)
+		return
+	}
+	e.serve(s, m.Method, m.Params, reply)
 }
 
-func (e *engine) serve(method string, params json.RawMessage, reply func(any, *protocol.Error)) {
-	result, err := e.dispatch(method, params)
+func (e *engine) serve(s *session, method string, params json.RawMessage, reply func(any, *protocol.Error)) {
+	result, err := e.dispatch(s, method, params)
 	if c, ok := result.(*change); ok && err == nil {
 		c.reply = reply
 		e.submit(c)
@@ -195,7 +229,8 @@ func (e *engine) serve(method string, params json.RawMessage, reply func(any, *p
 func (e *engine) request(method string, params json.RawMessage) *protocol.Error {
 	var perr *protocol.Error
 	answered := false
-	e.serve(method, params, func(_ any, err *protocol.Error) { answered, perr = true, err })
+	e.serve(&session{approved: true, initialized: true, role: protocol.Owner}, method, params,
+		func(_ any, err *protocol.Error) { answered, perr = true, err })
 	for !answered && e.building {
 		e.finished(<-e.builds)
 	}
@@ -300,22 +335,24 @@ func decode[T any](params json.RawMessage) (T, *protocol.Error) {
 	return p, nil
 }
 
-// driving are the methods an observer may not call: they change what
-// every client hears.
-var driving = []string{"setBase", "setGrammar", "setLists", "setContext", "warmContext", "sleep", "wake",
-	"mute", "unmute", "listen", "setMicrophone", "record", "shutdown"}
-
-func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol.Error) {
-	if e.role == protocol.Observer && slices.Contains(driving, method) {
-		return nil, protocol.Errorf("an observer cannot %s", method)
-	}
+func (e *engine) dispatch(s *session, method string, params json.RawMessage) (any, *protocol.Error) {
 	switch method {
 	case "initialize":
 		p, err := decode[protocol.InitializeParams](params)
 		if err != nil {
 			return nil, err
 		}
-		return e.initialize(p)
+		return e.initialize(s, p)
+	case "status":
+		return e.status(), nil
+	case "exitIdle":
+		// A connection not yet initialized counts: its client may be on its way.
+		if slices.ContainsFunc(e.sessions, func(o *session) bool { return o != s }) {
+			return nil, protocol.Errorf("clients are connected")
+		}
+		e.logger.Print("asked to exit while idle")
+		e.done = true
+		return nil, nil
 	case "shutdown":
 		e.done = true
 		return nil, nil
@@ -324,22 +361,17 @@ func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol
 		if err != nil {
 			return nil, err
 		}
-		var old grammar.Base
-		next := base.Default().Changed(p.Change)
-		return &change{
-			apply: func() *protocol.Error {
-				old, e.base = e.base, next
-				clear(e.parsers)
-				return nil
-			},
-			undo: func() {
-				if reflect.DeepEqual(e.base, next) {
-					e.base = old
-					clear(e.parsers)
-				}
-			},
-			done: func() { e.changed("base") },
-		}, nil
+		return e.setBase(p.Change, e.config.Base), nil
+	case "setSensitive":
+		p, err := decode[protocol.SetSensitiveParams](params)
+		if err != nil {
+			return nil, err
+		}
+		if s.sensitive != p.On {
+			s.sensitive = p.On
+			e.logger.Printf("%s: sensitive input %v", s.name, p.On)
+		}
+		return nil, nil
 	case "setGrammar":
 		p, err := decode[protocol.SetGrammarParams](params)
 		if err != nil {
@@ -376,6 +408,7 @@ func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol
 		}
 		return e.parse(p)
 	case "sleep", "wake":
+		e.sleptHung = false
 		e.setAsleep(method == "sleep")
 		err := e.relisten()
 		e.answerWaiting()
@@ -418,12 +451,45 @@ func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol
 		if err != nil {
 			return nil, err
 		}
-		return nil, e.record(p.Path)
+		if err := e.record(p.Path); err != nil {
+			return nil, err
+		}
+		if p.Path != "" {
+			e.recordedBy = s
+		}
+		return nil, nil
 	}
 	return nil, &protocol.Error{Code: protocol.MethodNotFound, Message: "no method " + method}
 }
 
-func (e *engine) initialize(p protocol.InitializeParams) (any, *protocol.Error) {
+// setBase makes the base the shipped one with the user's change in
+// Incant's config and then the owner's.
+func (e *engine) setBase(client, user grammar.BaseChange) *change {
+	var old grammar.Base
+	var oldClient, oldUser grammar.BaseChange
+	next := e.setBaseNext(client, user)
+	return &change{
+		apply: func() *protocol.Error {
+			old, oldClient, oldUser = e.base, e.clientBase, e.config.Base
+			e.base, e.clientBase, e.config.Base = next, client, user
+			clear(e.parsers)
+			return nil
+		},
+		undo: func() {
+			if reflect.DeepEqual(e.base, next) {
+				e.base, e.clientBase, e.config.Base = old, oldClient, oldUser
+				clear(e.parsers)
+			}
+		},
+		done: func() { e.changed("base") },
+	}
+}
+
+func (e *engine) setBaseNext(client, user grammar.BaseChange) grammar.Base {
+	return base.Default().Changed(user).Changed(client)
+}
+
+func (e *engine) initialize(s *session, p protocol.InitializeParams) (any, *protocol.Error) {
 	if p.ProtocolVersion != protocol.Version || p.SchemaVersion != grammar.SchemaVersion {
 		return nil, &protocol.Error{Code: protocol.Unsupported, Message: fmt.Sprintf(
 			"the client speaks protocol %d and grammar schema %d; this engine speaks protocol %d and grammar schema %d",
@@ -436,9 +502,80 @@ func (e *engine) initialize(p protocol.InitializeParams) (any, *protocol.Error) 
 	default:
 		return nil, &protocol.Error{Code: protocol.InvalidParams, Message: fmt.Sprintf("unknown role %q", p.Role)}
 	}
-	e.initialized, e.role, e.answer, e.debug = true, p.Role, p.Answer, p.Debug
+	if s.initialized && !s.preset {
+		return nil, protocol.Errorf("initialized already")
+	}
+	s.preset = false
+	if !s.trusted {
+		s.approved = e.config.approved(s.identity)
+	}
+	if p.Role == protocol.Owner {
+		if err := e.takeOver(s); err != nil {
+			return nil, err
+		}
+	}
+	s.initialized, s.name, s.role, s.answer, s.debug = true, p.ClientName, p.Role, p.Answer, p.Debug
+	e.logger.Printf("client %q (%s) connected as %s, approved %v", s.name, s.identityName(), s.role, s.approved)
+	if s.role == protocol.Owner {
+		if s.identity != e.ownerOf {
+			e.forgetGrammars()
+			e.ownerOf = s.identity
+		}
+		e.syncInput()
+	}
 	return protocol.InitializeResult{EngineVersion: version, ProtocolVersion: protocol.Version,
-		SchemaVersion: grammar.SchemaVersion, BaseVersion: e.base.Version, Capabilities: e.caps, State: e.state("")}, nil
+		SchemaVersion: grammar.SchemaVersion, BaseVersion: e.base.Version, Capabilities: e.caps,
+		Approved: s.approved, State: e.state(s, "")}, nil
+}
+
+// takeOver makes s the owner, replacing an owner of its identity, or
+// one the user did not approve when s is approved.
+func (e *engine) takeOver(s *session) *protocol.Error {
+	old := e.owner()
+	if old == nil || old == s {
+		return nil
+	}
+	if old.identity != s.identity && (old.approved || !s.approved) {
+		return protocol.Errorf("Incant has an owner already: %q, run by %s", old.name, old.identityName())
+	}
+	e.logger.Printf("client %q takes over from %q", s.name, old.name)
+	old.replaced = true
+	old.pending = nil
+	e.stopRecordingOf(old)
+	e.send(old, "state", e.state(old, "ownerLost"))
+	e.wakeFromHung()
+	return nil
+}
+
+// forgetGrammars drops every grammar and the owner's base change, for
+// an owner of another identity: a client's grammars and base are its own.
+func (e *engine) forgetGrammars() {
+	baseChanged := !reflect.ValueOf(e.clientBase).IsZero()
+	if len(e.grammars) == 0 && !baseChanged {
+		return
+	}
+	if baseChanged {
+		e.clientBase = grammar.BaseChange{}
+		e.base = e.setBaseNext(e.clientBase, e.config.Base)
+		defer e.changed("base")
+	}
+	e.grammars, e.hashes, e.byHash = map[string]grammar.Grammar{}, map[string]string{}, map[string]grammar.Grammar{}
+	e.context, e.sent = nil, nil
+	clear(e.parsers)
+	clear(e.stale)
+	if err := e.relisten(); err != nil {
+		e.log("error", "bad_vocabulary", "%s", err.Message)
+	}
+}
+
+// owner is the client whose grammars are heard, if one is connected.
+func (e *engine) owner() *session {
+	for _, s := range e.sessions {
+		if s.isOwner() {
+			return s
+		}
+	}
+	return nil
 }
 
 // setGrammar keeps a grammar by its name, and listens with it when it
@@ -602,9 +739,10 @@ func (e *engine) relisten() *protocol.Error {
 	e.switched = recognizer.Build{Reused: true}
 	names := e.contextNames()
 	if len(names) == 0 {
-		// Nothing to hear: no audio waits.
+		// Nothing to hear: no audio waits, and none is heard.
 		e.unheard, e.holding = false, false
 		e.heldAudio, e.heldSamples = nil, 0
+		e.listening, e.listened, e.heardListen = false, "", nil
 		return nil
 	}
 	awake := e.vocabulary(names)
@@ -706,8 +844,9 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 	if !v.Asleep {
 		e.heardListen = slices.Clone(v.Listen)
 	}
-	if !e.listening && e.startFile != nil {
-		if err := e.startFile(); err != nil {
+	if start := e.startFile; start != nil {
+		e.startFile = nil
+		if err := start(); err != nil {
 			e.log("error", "input_unavailable", "%v", err)
 			e.done = true
 		}
@@ -795,7 +934,11 @@ func (e *engine) setAsleep(asleep bool) {
 func (e *engine) result(r recognizer.Result) {
 	switch {
 	case !r.Final:
-		e.notify("partial", protocol.Partial{Text: r.Text})
+		for _, s := range e.hearing() {
+			if s.isOwner() || !e.sensitive() {
+				e.send(s, "partial", protocol.Partial{Text: r.Text})
+			}
+		}
 		return
 	case r.Rejected:
 		e.rejected(r)
@@ -803,19 +946,24 @@ func (e *engine) result(r recognizer.Result) {
 	}
 	p := e.heard.bySeq[r.Seq]
 	if p == nil {
-		e.logger.Printf("dropping %q, heard with a vocabulary no longer kept", r.Text)
+		e.logger.Printf("dropping %s, heard with a vocabulary no longer kept", e.words(r.Text))
 		return
 	}
 	said, sleep, ok := p.parse(r.Text)
 	if !ok {
 		// The recognizer's matcher accepted it: a bug.
-		e.logger.Printf("bug: the parser rejects %q, which the recognizer accepted", r.Text)
+		e.logger.Printf("bug: the parser rejects %s, which the recognizer accepted", e.words(r.Text))
 		e.rejected(r)
 		return
 	}
 	if p.asleep {
-		// Asleep, only the wake phrase is heard.
+		// Asleep, only the wake phrase is heard, and not while the
+		// owner hangs: it would get no command.
 		if !e.asleep {
+			return
+		}
+		if e.sleptHung {
+			e.logger.Print("the wake phrase, ignored: the owner has not answered")
 			return
 		}
 		e.setAsleep(false)
@@ -839,53 +987,108 @@ func (e *engine) result(r recognizer.Result) {
 	}
 }
 
+// sendPhrase sends a phrase to the owner, as a request when it answers,
+// and to observers, without its words while input is sensitive.
 func (e *engine) sendPhrase(ph protocol.Phrase) {
-	if !e.answer {
-		e.notify("phrase", ph)
-		return
+	sensitive := e.sensitive()
+	for _, s := range e.hearing() {
+		switch {
+		case !s.isOwner():
+			if sensitive {
+				e.send(s, "phrase", protocol.Phrase{StartMs: ph.StartMs, EndMs: ph.EndMs, LatencyMs: ph.LatencyMs, Sensitive: true})
+			} else {
+				e.send(s, "phrase", ph)
+			}
+		case s.hung:
+			e.logger.Printf("%s not sent to %q, which has not answered", e.words(ph.Text), s.name)
+		case !s.answer:
+			e.send(s, "phrase", ph)
+		default:
+			id, err := s.conn.Request("phrase", ph)
+			if err != nil {
+				e.lost(s, err)
+				continue
+			}
+			// As the log may hold it now: input may be no longer secret by its answer.
+			s.pending[id] = pendingPhrase{words: e.words(ph.Text), sent: time.Now()}
+		}
 	}
-	id, err := e.conn.Request("phrase", ph)
-	if err != nil {
-		e.logger.Fatalf("stdout: %v", err)
-	}
-	e.pending[id] = pendingPhrase{text: ph.Text, sent: time.Now()}
 }
 
-// answered takes a client's answer to a phrase.
-func (e *engine) answered(m protocol.Message) {
+// answered takes a client's answer to a phrase or a ping. A hung
+// owner's answer brings it back, awake if hanging put it to sleep.
+func (e *engine) answered(s *session, m protocol.Message) {
 	id, err := strconv.ParseInt(string(m.ID), 10, 64)
-	p, ok := e.pending[id]
-	if err != nil || !ok {
+	p, ok := s.pending[id]
+	switch {
+	case err == nil && id == s.ping:
+		s.ping = 0
+	case err != nil || !ok:
 		e.logger.Printf("an answer to no phrase sent: %s", m.ID)
 		return
+	default:
+		delete(s.pending, id)
+		took := time.Since(p.sent).Round(time.Millisecond)
+		if m.Error != nil {
+			e.logger.Printf("phrase %s refused after %v: %s", p.words, took, m.Error.Message)
+		} else {
+			e.logger.Printf("phrase %s handled after %v", p.words, took)
+		}
 	}
-	delete(e.pending, id)
-	took := time.Since(p.sent).Round(time.Millisecond)
-	if m.Error != nil {
-		e.logger.Printf("phrase %q refused after %v: %s", p.text, took, m.Error.Message)
-		return
+	if s.hung {
+		s.hung = false
+		e.logger.Printf("%q answers again", s.name)
+		e.wakeFromHung()
 	}
-	e.logger.Printf("phrase %q handled after %v", p.text, took)
 }
 
-// unanswered is how long the oldest phrase sent has waited for its
-// answer, 0 when none waits.
-func (e *engine) unanswered() time.Duration {
-	var oldest time.Duration
-	for _, p := range e.pending {
-		oldest = max(oldest, time.Since(p.sent))
+// checkHung marks an owner hung that has sent nothing for hungAfter
+// while a phrase waits for its answer: it gets no more phrases, and the
+// engine sleeps, so a hung client gets no command it would run late.
+func (e *engine) checkHung() {
+	s := e.owner()
+	if s == nil || s.hung || !s.approved || len(s.pending) == 0 || e.hungAfter <= 0 {
+		return
 	}
-	return oldest
+	// A phrase may wait on the user, in a prompt its command opened:
+	// the client is hung only if it answers nothing, a ping included.
+	quiet := min(s.unanswered(), time.Since(s.heard))
+	if quiet < e.hungAfter {
+		if quiet >= e.hungAfter/2 && s.ping == 0 {
+			id, err := s.conn.Request("ping", nil)
+			if err != nil {
+				e.lost(s, err)
+				return
+			}
+			s.ping = id
+		}
+		return
+	}
+	s.hung = true
+	e.log("warning", "client_hung", "%q has not answered a phrase for %v: it gets none until it does", s.name, e.hungAfter)
+	if !e.asleep {
+		e.sleptHung = true
+		e.setAsleep(true)
+		if err := e.relisten(); err != nil {
+			e.log("error", "bad_vocabulary", "%s", err.Message)
+		}
+		e.answerWaiting()
+	}
 }
 
 func (e *engine) rejected(r recognizer.Result) {
-	rej := protocol.Rejected{Text: r.Text, StartMs: r.StartMs, EndMs: r.EndMs}
-	if p := e.heard.bySeq[r.Seq]; e.debug && p != nil {
-		if c, ok := p.matcher.Closest(r.Text); ok {
-			rej.Closest = &protocol.Closest{ID: c.ID, Grammar: c.Grammar, Matched: c.Matched, Unfitted: c.Unfitted}
+	sensitive := e.sensitive()
+	for _, s := range e.hearing() {
+		rej := protocol.Rejected{Text: r.Text, StartMs: r.StartMs, EndMs: r.EndMs}
+		if !s.isOwner() && sensitive {
+			rej.Text = ""
+		} else if p := e.heard.bySeq[r.Seq]; s.debug && p != nil {
+			if c, ok := p.matcher.Closest(r.Text); ok {
+				rej.Closest = &protocol.Closest{ID: c.ID, Grammar: c.Grammar, Matched: c.Matched, Unfitted: c.Unfitted}
+			}
 		}
+		e.send(s, "rejected", rej)
 	}
-	e.notify("rejected", rej)
 }
 
 // audio takes samples from the input.
@@ -910,7 +1113,12 @@ func (e *engine) audio(s []float32) {
 		}
 	}
 	if e.recording != nil {
-		if err := e.recording.Write(s); err != nil {
+		rec := s
+		if e.sensitive() {
+			// Silence keeps the recording's time; the client marks the gap.
+			rec = make([]float32, len(s))
+		}
+		if err := e.recording.Write(rec); err != nil {
 			e.log("error", "record_failed", "%v", err)
 			e.recording.Close()
 			e.recording = nil
@@ -985,14 +1193,17 @@ func (e *engine) mute(muted bool) *protocol.Error {
 	if muted == e.muted {
 		return nil
 	}
+	e.muted = muted
 	if e.mic != nil {
 		if muted {
 			e.stopInput()
-		} else if err := e.startInput(); err != nil {
-			return protocol.Errorf("%v", err)
+		} else if e.micWanted() {
+			if err := e.startInput(); err != nil {
+				e.muted = true
+				return protocol.Errorf("%v", err)
+			}
 		}
 	}
-	e.muted = muted
 	if muted {
 		e.changed("muted")
 	} else {
@@ -1032,7 +1243,7 @@ func (e *engine) setMicrophone(id string) *protocol.Error {
 	}
 	old := e.mic.Chosen()
 	e.mic.Choose(id)
-	if !e.muted {
+	if e.samples != nil {
 		e.stopInput()
 		if err := e.startInput(); err != nil {
 			e.mic.Choose(old)
@@ -1042,29 +1253,73 @@ func (e *engine) setMicrophone(id string) *protocol.Error {
 			return protocol.Errorf("%v", err)
 		}
 	}
-	if err := saveConfig(config{Microphone: id}); err != nil {
+	e.config.Microphone = id
+	if err := updateConfig(func(c *config) { c.Microphone = id }); err != nil {
 		e.log("warning", "config", "the microphone chosen is not kept: %v", err)
 	}
 	e.changed("microphone")
 	return nil
 }
 
-// openMicrophone starts the microphone chosen last, or the default when
-// it cannot.
+// openMicrophone takes mic as the input, choosing the device chosen
+// last, and starts it unless nothing should hear yet.
 func (e *engine) openMicrophone(mic microphone) error {
 	e.mic, e.source = mic, mic
 	if c, err := loadConfig(); err != nil {
 		e.log("warning", "config", "reading the config: %v", err)
 	} else {
-		mic.Choose(c.Microphone)
+		e.config.Microphone = c.Microphone
 	}
+	mic.Choose(e.config.Microphone)
+	if !e.micWanted() {
+		return nil
+	}
+	return e.startMic()
+}
+
+// startMic starts the microphone chosen, or the default when it cannot.
+func (e *engine) startMic() error {
 	err := e.startInput()
-	if err != nil && mic.Chosen() != "" {
+	if err != nil && e.mic.Chosen() != "" {
 		e.log("warning", "mic_unavailable", "%v; using the default microphone", err)
-		mic.Choose("")
+		e.mic.Choose("")
 		err = e.startInput()
 	}
 	return err
+}
+
+// micWanted says the microphone should be open: unmuted, and in a
+// daemon only while an approved owner is connected.
+func (e *engine) micWanted() bool {
+	if e.mic == nil || e.muted {
+		return false
+	}
+	if !e.daemon {
+		return true
+	}
+	o := e.owner()
+	return o != nil && o.approved
+}
+
+// syncInput opens or releases the microphone as micWanted says.
+func (e *engine) syncInput() {
+	if e.mic == nil {
+		return
+	}
+	switch open := e.samples != nil; {
+	case e.micWanted() && !open:
+		if err := e.startMic(); err != nil {
+			e.log("error", "mic_unavailable", "%v", err)
+			return
+		}
+		e.level, e.requested = &audio.Level{}, false
+		e.logger.Print("microphone opened")
+		e.changed("microphoneOpened")
+	case !e.micWanted() && open:
+		e.stopInput()
+		e.logger.Print("microphone released")
+		e.changed("microphoneReleased")
+	}
 }
 
 func (e *engine) startInput() error {
@@ -1086,13 +1341,15 @@ func (e *engine) stopInput() {
 	e.samples = nil
 }
 
+// record writes the input to a new WAV file, readable only by the
+// user, or stops.
 func (e *engine) record(path string) *protocol.Error {
 	if e.rec == nil {
 		return protocol.Errorf("no microphone: the engine only parses")
 	}
 	if e.recording != nil {
 		e.recording.Close()
-		e.recording = nil
+		e.recording, e.recordedBy = nil, nil
 	}
 	if path == "" {
 		return nil

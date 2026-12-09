@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/audio"
@@ -137,6 +139,7 @@ func (m *fakeMic) Choose(name string)               { m.chosen = name }
 type client struct {
 	t   *testing.T
 	e   *engine
+	s   *session
 	out *bytes.Buffer
 	in  *protocol.Conn
 	log *bytes.Buffer
@@ -146,15 +149,17 @@ type client struct {
 }
 
 func newClient(t *testing.T, rec recognizer.Recognizer) *client {
-	t.Setenv("VOICED_CONFIG_DIR", t.TempDir())
+	t.Setenv("INCANT_CONFIG_DIR", t.TempDir())
 	out, logs := &bytes.Buffer{}, &bytes.Buffer{}
-	e := newEngine(protocol.NewConn(strings.NewReader(""), out), log.New(logs, "", 0))
+	e := newEngine(log.New(logs, "", 0))
+	s := newSession(protocol.NewConn(strings.NewReader(""), out), "", true)
+	e.connect(s)
 	if rec != nil {
 		e.rec = rec
 	} else {
 		e.caps.ParseOnly = true
 	}
-	return &client{t: t, e: e, out: out, in: protocol.NewConn(out, io.Discard), log: logs}
+	return &client{t: t, e: e, s: s, out: out, in: protocol.NewConn(out, io.Discard), log: logs}
 }
 
 // received are the messages the engine sent since last asked.
@@ -188,7 +193,7 @@ func (c *client) send(method string, params any) json.RawMessage {
 	c.id++
 	p, _ := json.Marshal(params)
 	id, _ := json.Marshal(c.id)
-	c.e.handle(protocol.Message{JSONRPC: "2.0", ID: id, Method: method, Params: p})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: id, Method: method, Params: p})
 	return id
 }
 
@@ -293,16 +298,18 @@ func TestInitializeRefusesOtherVersionsNamingBoth(t *testing.T) {
 	if r.Error == nil || r.Error.Code != protocol.Unsupported {
 		t.Fatalf("initialize: %+v", r)
 	}
-	for _, v := range []string{"protocol 2", "schema 7", "protocol 3", "schema 1"} {
+	for _, v := range []string{"protocol 2", "schema 7", "protocol 4", "schema 1"} {
 		if !strings.Contains(r.Error.Message, v) {
 			t.Errorf("%q does not name %s", r.Error.Message, v)
 		}
 	}
 	var res protocol.InitializeResult
-	c.initialize(protocol.InitializeParams{})
 	c.ok("initialize", protocol.InitializeParams{ProtocolVersion: protocol.Version, SchemaVersion: grammar.SchemaVersion}, &res)
-	if !res.Capabilities.ParseOnly || res.BaseVersion != base.Default().Version || res.State.Listening != "awake" {
+	if !res.Capabilities.ParseOnly || res.BaseVersion != base.Default().Version || res.State.Listening != "awake" || !res.Approved {
 		t.Errorf("initialize: %+v", res)
+	}
+	if r := c.request("initialize", protocol.InitializeParams{ProtocolVersion: protocol.Version, SchemaVersion: grammar.SchemaVersion}); r.Error == nil {
+		t.Error("initialized twice")
 	}
 }
 
@@ -520,12 +527,12 @@ func TestAnsweringClientsGetPhrasesAsRequests(t *testing.T) {
 	if len(got) != 1 || !got[0].IsRequest() || got[0].Method != "phrase" {
 		t.Fatalf("chuck air: %+v", got)
 	}
-	if c.e.unanswered() == 0 {
+	if c.s.unanswered() == 0 {
 		t.Error("an unanswered phrase is not counted")
 	}
-	c.e.handle(protocol.Message{JSONRPC: "2.0", ID: got[0].ID, Error: &protocol.Error{Code: 1, Message: "No hat air"}})
-	if c.e.unanswered() != 0 || !strings.Contains(c.log.String(), "No hat air") {
-		t.Errorf("the refusal: unanswered %v, log %s", c.e.unanswered(), c.log)
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: got[0].ID, Error: &protocol.Error{Code: 1, Message: "No hat air"}})
+	if c.s.unanswered() != 0 || !strings.Contains(c.log.String(), "No hat air") {
+		t.Errorf("the refusal: unanswered %v, log %s", c.s.unanswered(), c.log)
 	}
 
 	rec2 := &fakeRecognizer{built: map[string]bool{}}
@@ -533,8 +540,8 @@ func TestAnsweringClientsGetPhrasesAsRequests(t *testing.T) {
 	n.initialize(protocol.InitializeParams{})
 	n.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
 	got = n.heard(rec2, "chuck air", false)
-	if len(got) != 1 || !got[0].IsNotification() || n.e.unanswered() != 0 {
-		t.Errorf("a client that does not answer: %+v, unanswered %v", got, n.e.unanswered())
+	if len(got) != 1 || !got[0].IsNotification() || n.s.unanswered() != 0 {
+		t.Errorf("a client that does not answer: %+v, unanswered %v", got, n.s.unanswered())
 	}
 }
 
@@ -550,7 +557,7 @@ func TestDebugNamesTheClosestTemplate(t *testing.T) {
 	if rej.Closest == nil || rej.Closest.ID != "call" || rej.Closest.Matched != 2 || rej.Closest.Unfitted != "jones" {
 		t.Errorf("call alice jones now: %+v", rej.Closest)
 	}
-	c.e.debug = false
+	c.s.debug = false
 	got = c.heard(rec, "call alice jones now", true)
 	if params[protocol.Rejected](t, got[0]).Closest != nil {
 		t.Error("explained without debug")
@@ -612,7 +619,7 @@ func TestTheChosenMicrophoneIsUsedAfterARestart(t *testing.T) {
 	c.ok("setMicrophone", protocol.SetMicrophoneParams{ID: "USB headset"}, nil)
 
 	again := &fakeMic{}
-	restarted := newEngine(protocol.NewConn(strings.NewReader(""), io.Discard), log.New(io.Discard, "", 0))
+	restarted := newEngine(log.New(io.Discard, "", 0))
 	if err := restarted.openMicrophone(again); err != nil || again.chosen != "USB headset" {
 		t.Errorf("after a restart: %q, %v", again.chosen, err)
 	}
@@ -1109,4 +1116,298 @@ func TestSwitchingBackToTheGrammarsHeardHearsAtOnce(t *testing.T) {
 	}
 	close(rec.hold)
 	c.settle()
+}
+
+// another is a second client of c's engine, connected as identity.
+func (c *client) another(identity string) *client {
+	out := &bytes.Buffer{}
+	s := newSession(protocol.NewConn(strings.NewReader(""), out), identity, identity == "")
+	c.e.connect(s)
+	return &client{t: c.t, e: c.e, s: s, out: out, in: protocol.NewConn(out, io.Discard), log: c.log}
+}
+
+func TestAHungOwnerGetsNoPhraseAndIncantSleepsUntilItAnswers(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.hungAfter = time.Millisecond
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	first := c.heard(rec, "chuck air", false)
+	time.Sleep(5 * time.Millisecond)
+	c.e.checkHung()
+	got := c.received()
+	if !slices.Equal(methods(got), []string{"log", "state"}) || params[protocol.State](t, got[1]).Listening != "asleep" {
+		t.Fatalf("hung: %v", methods(got))
+	}
+	if got := c.heard(rec, "wake up", false); len(got) != 0 {
+		t.Errorf("the wake phrase woke Incant for a hung owner: %v", methods(got))
+	}
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	got = c.received()
+	if len(got) != 1 || params[protocol.State](t, got[0]).Listening != "awake" {
+		t.Fatalf("answered: %v", methods(got))
+	}
+	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) {
+		t.Errorf("back: %v", methods(got))
+	}
+}
+
+func TestAnOwnerWaitingOnTheUserAnswersPingsAndIsNotHung(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.hungAfter = 100 * time.Millisecond
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.heard(rec, "chuck air", false) // its command waits in a prompt, unanswered
+	for range 3 {
+		time.Sleep(60 * time.Millisecond)
+		c.e.checkHung()
+		got := c.received()
+		if !slices.Equal(methods(got), []string{"ping"}) {
+			t.Fatalf("no ping: %v", methods(got))
+		}
+		c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: got[0].ID, Result: json.RawMessage(`{}`)})
+	}
+	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) || c.e.asleep {
+		t.Errorf("an owner answering pings: %v, asleep %v", methods(got), c.e.asleep)
+	}
+}
+
+func TestHungAfterZeroNeverSleeps(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.hungAfter = 0
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.e.checkHung()
+	c.heard(rec, "chuck air", false)
+	time.Sleep(5 * time.Millisecond)
+	c.e.checkHung()
+	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) || c.e.asleep {
+		t.Errorf("with -hung-after 0: %v, asleep %v", methods(got), c.e.asleep)
+	}
+}
+
+func TestAClientThatDoesNotAnswerIsNeverHung(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.hungAfter = time.Millisecond
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.heard(rec, "chuck air", false)
+	time.Sleep(5 * time.Millisecond)
+	c.e.checkHung()
+	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) || c.e.asleep {
+		t.Errorf("a client that does not answer: %v", methods(got))
+	}
+}
+
+func TestSensitiveInputReachesTheOwnerOnly(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.logWords = true
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	o := c.another("")
+	o.initialize(protocol.InitializeParams{Role: protocol.Observer})
+	wav := filepath.Join(t.TempDir(), "session.wav")
+	c.ok("record", protocol.RecordParams{Path: wav}, nil)
+	c.ok("setSensitive", protocol.SetSensitiveParams{On: true}, nil)
+
+	rec.heard = []recognizer.Result{{Text: "say hunter two", Final: true, Seq: c.e.seq}}
+	loud := make([]float32, 1600)
+	for i := range loud {
+		loud[i] = 0.5
+	}
+	c.e.audio(loud)
+	ph := params[protocol.Phrase](t, c.received()[0])
+	if ph.Text != "say hunter two" {
+		t.Errorf("the owner got %q", ph.Text)
+	}
+	var seen []protocol.Phrase
+	for _, m := range o.received() {
+		if m.Method == "phrase" {
+			seen = append(seen, params[protocol.Phrase](t, m))
+		}
+	}
+	if len(seen) != 1 || seen[0].Text != "" || seen[0].Commands != nil || !seen[0].Sensitive {
+		t.Errorf("the observer got %+v", seen)
+	}
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: json.RawMessage("1"), Result: json.RawMessage(`{"handled":true}`)})
+	c.ok("record", protocol.RecordParams{Path: ""}, nil)
+	if strings.Contains(c.log.String(), "hunter") {
+		t.Errorf("the log holds the words: %s", c.log)
+	}
+	data, err := os.ReadFile(wav)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) <= 44 || slices.ContainsFunc(data[44:], func(b byte) bool { return b != 0 }) {
+		t.Errorf("the recording holds the audio: %d bytes", len(data))
+	}
+	if info, _ := os.Stat(wav); info.Mode().Perm() != 0o600 {
+		t.Errorf("the recording's mode: %v", info.Mode())
+	}
+	if r := c.request("record", protocol.RecordParams{Path: wav}); r.Error == nil {
+		t.Error("recorded over a file that exists")
+	}
+}
+
+func TestADaemonOpensTheMicrophoneOnlyForAnApprovedOwner(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.daemon = true
+	c.e.sessions = nil
+	mic := &fakeMic{}
+	if err := c.e.openMicrophone(mic); err != nil || mic.open() {
+		t.Fatalf("open with no owner: %v", err)
+	}
+	stranger := c.another("/usr/bin/stranger")
+	stranger.initialize(protocol.InitializeParams{})
+	if mic.open() {
+		t.Error("open for an unapproved owner")
+	}
+	c.e.left(stranger.s)
+	owner := c.another("")
+	owner.initialize(protocol.InitializeParams{})
+	if !mic.open() {
+		t.Fatal("closed with an owner")
+	}
+	observer := c.another("")
+	observer.initialize(protocol.InitializeParams{Role: protocol.Observer})
+	c.e.left(owner.s)
+	if mic.open() {
+		t.Error("open once the owner left, with an observer still connected")
+	}
+	if !slices.Contains(observerStates(t, observer), "microphoneReleased") {
+		t.Error("the observer was not told")
+	}
+}
+
+func observerStates(t *testing.T, c *client) []string {
+	var out []string
+	for _, m := range c.received() {
+		if m.Method == "state" {
+			out = append(out, params[protocol.State](t, m).Changed)
+		}
+	}
+	return out
+}
+
+func TestExitIdleIsRefusedWhileClientsAreConnected(t *testing.T) {
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	relay := c.another("/usr/bin/relay")
+	if r := relay.request("exitIdle", nil); r.Error == nil || c.e.done {
+		t.Error("exited with a client connected")
+	}
+	c.e.left(c.s)
+	arriving := c.another("/usr/bin/editor")
+	if r := relay.request("exitIdle", nil); r.Error == nil || c.e.done {
+		t.Error("exited with a client connected and not yet initialized")
+	}
+	c.e.left(arriving.s)
+	if r := relay.request("exitIdle", nil); r.Error != nil || !c.e.done {
+		t.Errorf("idle, not exited: %+v", r.Error)
+	}
+}
+
+// hangs makes c's owner hang, Incant asleep for it.
+func hangs(t *testing.T, c *client, rec *fakeRecognizer) {
+	t.Helper()
+	c.e.hungAfter = time.Millisecond
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.heard(rec, "chuck air", false)
+	time.Sleep(5 * time.Millisecond)
+	c.e.checkHung()
+	if !c.e.asleep {
+		t.Fatal("not asleep for a hung owner")
+	}
+}
+
+func TestAnOwnerTakingOverFromAHungOneFindsIncantAwake(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{Answer: true})
+	hangs(t, c, rec)
+	next := c.another("")
+	next.initialize(protocol.InitializeParams{Answer: true})
+	if got := next.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) {
+		t.Errorf("the new owner heard %v", methods(got))
+	}
+}
+
+func TestRevokingAHungOwnerWakesIncant(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.config.Approved = []string{"/usr/bin/editor"}
+	editor := c.another("/usr/bin/editor")
+	editor.initialize(protocol.InitializeParams{Answer: true})
+	c.initialize(protocol.InitializeParams{Role: protocol.Observer})
+	hangs(t, editor, rec)
+	c.received()
+	c.e.config.Approved = nil
+	c.e.approvalsChanged()
+	if !slices.Contains(observerStates(t, c), "awake") {
+		t.Error("still asleep once the hung owner was revoked")
+	}
+}
+
+func TestTheClientOfAVocabularyGivenAtStartHearsAfterItsInitialize(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.s.initialized, c.s.preset, c.s.role = true, true, protocol.Owner
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.initialize(protocol.InitializeParams{})
+	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) {
+		t.Errorf("heard %v", methods(got))
+	}
+}
+
+func TestARecordingEndsWhenTheOwnerThatStartedItLeaves(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	wav := filepath.Join(t.TempDir(), "session.wav")
+	c.ok("record", protocol.RecordParams{Path: wav}, nil)
+	c.e.audio(make([]float32, 1600))
+	c.e.left(c.s)
+	before, _ := os.Stat(wav)
+	next := c.another("")
+	next.initialize(protocol.InitializeParams{})
+	c.e.audio(make([]float32, 1600))
+	if after, _ := os.Stat(wav); after.Size() != before.Size() {
+		t.Errorf("the next owner's speech was recorded: %d bytes, then %d", before.Size(), after.Size())
+	}
+}
+
+func TestAnOwnerOfAnotherExecutableHearsTheBaseWithoutTheLastOnesChange(t *testing.T) {
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.ok("setBase", protocol.SetBaseParams{Change: grammar.BaseChange{Rename: map[string]string{"sleep now": "nap time"}}}, nil)
+	c.e.left(c.s)
+	other := c.another("/usr/bin/other")
+	other.initialize(protocol.InitializeParams{})
+	other.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	var r protocol.ParseResult
+	other.ok("parse", protocol.ParseParams{Text: "chuck air sleep now"}, &r)
+	if !r.Sleep {
+		t.Errorf("the base's sleep words are not heard: %+v", r)
+	}
+}
+
+func TestAPhraseSaidAtAPasswordPromptIsNotLoggedWhenAnsweredAfterIt(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.e.logWords = true
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.ok("setSensitive", protocol.SetSensitiveParams{On: true}, nil)
+	ph := c.heard(rec, "say hunter two", false)
+	c.ok("setSensitive", protocol.SetSensitiveParams{On: false}, nil)
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: ph[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	if strings.Contains(c.log.String(), "hunter") {
+		t.Errorf("the log holds the words: %s", c.log)
+	}
 }

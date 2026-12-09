@@ -9,7 +9,15 @@ src=${1:-dist}
 dir=$(mktemp -d)
 pid=
 trap '[ -n "$pid" ] && kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
-cp "$src"/voiced "$src"/lib* "$dir/"
+export INCANT_CONFIG_DIR=$dir/config
+if [ -d "$src/Incant.app" ] && [ ! -e "$src/incant" ]; then
+  # A macOS release: incant is inside the app, with its libraries.
+  cp -R "$src/Incant.app" "$dir/"
+  incant=$dir/Incant.app/Contents/MacOS/incant
+else
+  cp "$src"/incant "$src"/lib* "$dir/"
+  incant=$dir/incant
+fi
 if [ -d "$src/models" ] && [ ! -L "$src/models" ]; then models=$(cd "$src/models" && pwd); else models=$PWD/testdata/external/models; fi
 ln -s "$models" "$dir/models"
 emacs -Q --batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el \
@@ -17,9 +25,9 @@ emacs -Q --batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multi
             (princ (json-serialize (list (cons (quote name) "awake")
                                          (cons (quote grammar) (voxmacs-grammar-protocol-vocabulary (quote awake))))))
             (terpri))' > "$dir/grammar.json"
-# stdin stays open until the phrase arrives: the helper exits when it closes.
+# stdin stays open until the phrase arrives: incant stdio exits when it closes.
 mkfifo "$dir/stdin"
-"$dir/voiced" -input testdata/ci/clips/001-0-clean.wav -fast -dictation-model none -graph-cache none \
+"$incant" stdio -input testdata/ci/clips/001-0-clean.wav -fast -dictation-model none -graph-cache none \
   -vocabulary "$dir/grammar.json" <"$dir/stdin" >"$dir/stdout" 2>"$dir/stderr" &
 pid=$!
 exec 3>"$dir/stdin"
@@ -34,6 +42,6 @@ exec 3>&-
 if grep -q "$want" "$dir/stdout"; then
   echo "dist works on $(uname -s)/$(uname -m)"
 else
-  echo "FAIL: expected the phrase \"front pink sun\" within 120 s; helper said:"
+  echo "FAIL: expected the phrase \"front pink sun\" within 120 s; incant said:"
   cat "$dir/stdout"; tail -20 "$dir/stderr"; exit 1
 fi
