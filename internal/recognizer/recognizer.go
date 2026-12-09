@@ -137,10 +137,13 @@ type Warmer interface {
 	Warm(v Vocabulary)
 }
 
-// Preparer is implemented by recognizers that build a vocabulary's
-// recognizer ahead of listening with it, and say how they got it.
-type Preparer interface {
-	Prepare(v Vocabulary) (Build, error)
+// Builder is implemented by recognizers that build a vocabulary's
+// recognizer ahead of listening with it, and say how they got it. Build
+// may run on another goroutine while the recognizer listens; Ready says
+// whether SetVocabulary would switch to v without building.
+type Builder interface {
+	Build(v Vocabulary) (Build, error)
+	Ready(v Vocabulary) bool
 }
 
 // Build is how a vocabulary's recognizer was got: Reused when it was

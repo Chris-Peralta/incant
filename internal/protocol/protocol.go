@@ -55,6 +55,9 @@ const (
 	// Unsupported refuses an initialize whose versions the engine does
 	// not speak.
 	Unsupported = -32001
+	// TakenBack refuses a change taken back with an earlier one whose
+	// build failed: it was not built itself, and may be sent again.
+	TakenBack = -32003
 	// Failed is a request the engine understood and could not do: a
 	// grammar it refuses, a microphone it cannot open.
 	Failed = -32000
@@ -217,13 +220,12 @@ type SetGrammarResult struct {
 	Compiled bool `json:"compiled"`
 }
 
-// SetListParams: the new entries of one list of a grammar already sent,
-// and Hash, the client's name for the grammar they make.
-type SetListParams struct {
-	Grammar string          `json:"grammar"`
-	List    string          `json:"list"`
-	Entries []grammar.Entry `json:"entries"`
-	Hash    string          `json:"hash,omitempty"`
+// SetListsParams: the new entries of lists of a grammar already sent,
+// by list name, and Hash, the client's name for the grammar they make.
+type SetListsParams struct {
+	Grammar string                     `json:"grammar"`
+	Lists   map[string][]grammar.Entry `json:"lists"`
+	Hash    string                     `json:"hash,omitempty"`
 }
 
 // SetContextParams: the grammars to listen with, in priority order.

@@ -2,6 +2,7 @@ package recognizer
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +39,20 @@ func TestCacheTakeHandsOverWithoutClosing(t *testing.T) {
 	c.put("d", "D")
 	if _, ok := c.get("a"); ok || !slices.Equal(closed, []string{"B"}) {
 		t.Fatalf("closed %v, want only B", closed)
+	}
+}
+
+func TestCacheNeverDropsAValueKept(t *testing.T) {
+	var closed []string
+	c := newCache(2, func(v string) { closed = append(closed, v) })
+	c.keep = func(v string) bool { return v == "A" }
+	for _, k := range []string{"a", "b", "c", "d"} {
+		c.put(k, strings.ToUpper(k))
+	}
+	if !slices.Equal(closed, []string{"B", "C"}) {
+		t.Fatalf("closed %v, want B and C", closed)
+	}
+	if _, ok := c.get("a"); !ok {
+		t.Error("the value kept was dropped")
 	}
 }

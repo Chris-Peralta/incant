@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"voxmacs/helper/base"
@@ -21,33 +22,78 @@ import (
 // fakeRecognizer hears what a test says it heard, and counts what it
 // was asked to build.
 type fakeRecognizer struct {
+	mu        sync.Mutex // builds run off the engine's loop
 	built     map[string]bool
 	builds    int
+	hold      chan struct{} // when set, awake builds wait for it to close
 	listening []recognizer.Vocabulary
 	heard     []recognizer.Result
-	fed       int  // samples accepted
-	refuse    bool // fails every build
+	fed       int    // samples accepted
+	refuse    bool   // fails every build
+	poison    string // fails a build of any list holding this word
 }
 
+func (f *fakeRecognizer) refuses(v recognizer.Vocabulary) bool {
+	if f.refuse {
+		return true
+	}
+	for _, n := range v.Listen {
+		for _, entries := range v.Client[n].Lists {
+			for _, en := range entries {
+				if f.poison != "" && en.Words == f.poison {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// key is what the vocabulary is built from: the grammars heard, not
+// every grammar sent.
 func (f *fakeRecognizer) key(v recognizer.Vocabulary) string {
-	data, _ := json.Marshal([]any{v.Asleep, v.Listen, v.Client, v.Base})
+	heard := map[string]grammar.Grammar{}
+	var add func(string)
+	add = func(n string) {
+		if _, ok := heard[n]; !ok {
+			heard[n] = v.Client[n]
+			for _, u := range v.Client[n].Uses {
+				add(u)
+			}
+		}
+	}
+	for _, n := range v.Listen {
+		add(n)
+	}
+	data, _ := json.Marshal([]any{v.Asleep, v.Listen, heard, v.Base})
 	return string(data)
 }
 
-func (f *fakeRecognizer) Prepare(v recognizer.Vocabulary) (recognizer.Build, error) {
-	if f.refuse {
-		return recognizer.Build{}, io.ErrShortWrite
-	}
-	if f.built[f.key(v)] {
+func (f *fakeRecognizer) Build(v recognizer.Vocabulary) (recognizer.Build, error) {
+	if f.Ready(v) {
 		return recognizer.Build{Reused: true}, nil
+	}
+	if f.hold != nil && !v.Asleep {
+		<-f.hold
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuses(v) {
+		return recognizer.Build{}, io.ErrShortWrite
 	}
 	f.built[f.key(v)] = true
 	f.builds++
 	return recognizer.Build{}, nil
 }
 
+func (f *fakeRecognizer) Ready(v recognizer.Vocabulary) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.built[f.key(v)]
+}
+
 func (f *fakeRecognizer) SetVocabulary(v recognizer.Vocabulary) error {
-	if _, err := f.Prepare(v); err != nil {
+	if _, err := f.Build(v); err != nil {
 		return err
 	}
 	f.listening = append(f.listening, v)
@@ -69,18 +115,18 @@ func (f *fakeRecognizer) current() recognizer.Vocabulary { return f.listening[le
 type fakeMic struct {
 	devices []audio.Device
 	chosen  string
-	open    bool
-	missing string // a device that fails to open
+	started context.Context // of the last start; open until it ends
+	missing string          // a device that fails to open
 }
+
+func (m *fakeMic) open() bool { return m.started != nil && m.started.Err() == nil }
 
 func (m *fakeMic) Start(ctx context.Context) (<-chan []float32, error) {
 	if m.chosen != "" && m.chosen == m.missing {
 		return nil, io.ErrUnexpectedEOF
 	}
-	m.open = true
-	ch := make(chan []float32)
-	go func() { <-ctx.Done(); m.open = false }()
-	return ch, nil
+	m.started = ctx
+	return make(chan []float32), nil
 }
 func (m *fakeMic) Close() error                     { return nil }
 func (m *fakeMic) Devices() ([]audio.Device, error) { return m.devices, nil }
@@ -124,13 +170,48 @@ func (c *client) received() []protocol.Message {
 	}
 }
 
-// request sends a request and returns its reply.
+// request sends a request and returns its reply, once the engine's
+// builds are done.
 func (c *client) request(method string, params any) protocol.Message {
 	c.t.Helper()
+	id := c.send(method, params)
+	c.settle()
+	reply, ok := c.reply(id)
+	if !ok {
+		c.t.Fatalf("%s: no reply", method)
+	}
+	return reply
+}
+
+// send sends a request without waiting for builds, and returns its id.
+func (c *client) send(method string, params any) json.RawMessage {
 	c.id++
 	p, _ := json.Marshal(params)
 	id, _ := json.Marshal(c.id)
 	c.e.handle(protocol.Message{JSONRPC: "2.0", ID: id, Method: method, Params: p})
+	return id
+}
+
+// now sends a request the engine must answer without waiting for a
+// build, and returns its result.
+func (c *client) now(method string, params any) json.RawMessage {
+	c.t.Helper()
+	r, ok := c.reply(c.send(method, params))
+	if !ok || r.Error != nil {
+		c.t.Fatalf("%s: %+v, answered %v", method, r.Error, ok)
+	}
+	return r.Result
+}
+
+// settle waits for the engine's builds as its loop does.
+func (c *client) settle() {
+	for c.e.building {
+		c.e.finished(<-c.e.builds)
+	}
+}
+
+// reply returns the reply to id, if the engine sent it.
+func (c *client) reply(id json.RawMessage) (protocol.Message, bool) {
 	var reply *protocol.Message
 	for _, m := range c.received() {
 		if string(m.ID) == string(id) && m.Method == "" {
@@ -140,9 +221,9 @@ func (c *client) request(method string, params any) protocol.Message {
 		}
 	}
 	if reply == nil {
-		c.t.Fatalf("%s: no reply", method)
+		return protocol.Message{}, false
 	}
-	return *reply
+	return *reply, true
 }
 
 // ok sends a request the engine must do, and decodes its result into
@@ -337,12 +418,12 @@ func TestAKnownHashCompilesNothing(t *testing.T) {
 	}
 }
 
-func TestSetListChangesOneListHeard(t *testing.T) {
+func TestSetListsChangesTheListsHeard(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	global := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")},
-		Templates: grammar.Templates("", "focus <app>")}
+	global := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome"), "tab": grammar.Words("mail")},
+		Templates: grammar.Templates("", "focus <app>", "show <tab>")}
 	editor := grammar.Grammar{Schema: 1, Uses: []string{"global"}, Templates: grammar.Templates("", "switch <app>")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "global", Grammar: &global}, nil)
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "editor", Grammar: &editor}, nil)
@@ -353,21 +434,26 @@ func TestSetListChangesOneListHeard(t *testing.T) {
 		return r.Commands != nil
 	}
 	if !says("switch chrome") || !says("focus chrome") || says("focus firefox") {
-		t.Fatal("before setList")
+		t.Fatal("before setLists")
 	}
-	c.ok("setList", protocol.SetListParams{Grammar: "global", List: "app", Entries: grammar.Words("firefox")}, nil)
-	if !says("switch firefox") || !says("focus firefox") || says("focus chrome") {
-		t.Error("after setList")
+	c.ok("setLists", protocol.SetListsParams{Grammar: "global", Lists: map[string][]grammar.Entry{
+		"app": grammar.Words("firefox"), "tab": grammar.Words("news")}}, nil)
+	if !says("switch firefox") || !says("focus firefox") || says("focus chrome") || !says("show news") || says("show mail") {
+		t.Error("after setLists")
 	}
 	if entries := rec.current().Client["global"].Lists["app"]; len(entries) != 1 || entries[0].Words != "firefox" {
 		t.Errorf("the recognizer listens with %v", entries)
 	}
-	c.ok("setList", protocol.SetListParams{Grammar: "global", List: "app", Entries: []grammar.Entry{}}, nil)
-	if says("focus firefox") {
-		t.Error("an emptied list's word is heard")
+	c.ok("setLists", protocol.SetListsParams{Grammar: "global", Lists: map[string][]grammar.Entry{"app": {}}}, nil)
+	if says("focus firefox") || !says("show news") {
+		t.Error("an emptied list's word is heard, or a list not sent changed")
 	}
-	if r := c.request("setList", protocol.SetListParams{Grammar: "global", List: "nope"}); r.Error == nil {
+	nope := map[string][]grammar.Entry{"app": grammar.Words("vim"), "nope": nil}
+	if r := c.request("setLists", protocol.SetListsParams{Grammar: "global", Lists: nope}); r.Error == nil {
 		t.Error("set a list the grammar does not have")
+	}
+	if says("focus vim") {
+		t.Error("a refused request changed a list")
 	}
 }
 
@@ -488,7 +574,7 @@ func TestMutedAndReleasedTheEngineHearsNothing(t *testing.T) {
 		t.Error("muted, the microphone is still read")
 	}
 	c.ok("unmute", nil, nil)
-	if c.e.samples == nil || !mic.open {
+	if c.e.samples == nil || !mic.open() {
 		t.Error("unmuted, the microphone is closed")
 	}
 	c.received()
@@ -531,7 +617,7 @@ func TestTheChosenMicrophoneIsUsedAfterARestart(t *testing.T) {
 		t.Errorf("after a restart: %q, %v", again.chosen, err)
 	}
 	gone := &fakeMic{missing: "USB headset"}
-	if err := restarted.openMicrophone(gone); err != nil || gone.chosen != "" || !gone.open {
+	if err := restarted.openMicrophone(gone); err != nil || gone.chosen != "" || !gone.open() {
 		t.Errorf("a chosen microphone unplugged: %q, %v", gone.chosen, err)
 	}
 }
@@ -579,7 +665,7 @@ func TestAChangeToAGrammarUsedIsHeard(t *testing.T) {
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "shared", Grammar: &shared}, nil)
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "editor", Grammar: &editor}, nil)
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"editor"}}, nil)
-	c.ok("setList", protocol.SetListParams{Grammar: "shared", List: "app", Entries: grammar.Words("firefox")}, nil)
+	c.ok("setLists", protocol.SetListsParams{Grammar: "shared", Lists: map[string][]grammar.Entry{"app": grammar.Words("firefox")}}, nil)
 	if entries := rec.current().Client["shared"].Lists["app"]; len(entries) != 1 || entries[0].Words != "firefox" {
 		t.Errorf("the recognizer listens with %v", entries)
 	}
@@ -628,4 +714,399 @@ func TestLatencyCountsOnlyWhatWasHeard(t *testing.T) {
 		}
 	}
 	t.Error("no phrase")
+}
+
+func appGrammar(apps ...string) *grammar.Grammar {
+	return &grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words(apps...)},
+		Templates: grammar.Templates("", "focus <app>")}
+}
+
+func apps(apps ...string) map[string][]grammar.Entry {
+	return map[string][]grammar.Entry{"app": grammar.Words(apps...)}
+}
+
+func TestACommandSaidDuringABuildIsHeardAtOnce(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	rec.hold = make(chan struct{})
+	id := c.send("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("firefox")})
+	if _, ok := c.reply(id); ok {
+		t.Fatal("answered before the build")
+	}
+	got := c.heard(rec, "focus chrome", false)
+	if !slices.Equal(methods(got), []string{"phrase"}) {
+		t.Fatalf("focus chrome during the build: %v", methods(got))
+	}
+	var r protocol.ParseResult
+	if json.Unmarshal(c.now("parse", protocol.ParseParams{Text: "focus firefox"}), &r); r.Commands == nil {
+		t.Error("typed words are not parsed with the new list during the build")
+	}
+	c.now("sleep", nil)
+	if !rec.current().Asleep {
+		t.Error("asleep during the build, still listening awake")
+	}
+	c.now("wake", nil)
+	close(rec.hold)
+	c.settle()
+	reply, ok := c.reply(id)
+	if !ok || reply.Error != nil {
+		t.Fatalf("after the build: %+v", reply)
+	}
+	var set protocol.SetGrammarResult
+	if json.Unmarshal(reply.Result, &set); !set.Compiled {
+		t.Error("not reported compiled")
+	}
+	if entries := rec.current().Client["apps"].Lists["app"]; rec.current().Asleep || entries[0].Words != "firefox" {
+		t.Errorf("after the build, listening asleep %v with %v", rec.current().Asleep, entries)
+	}
+	if got := c.heard(rec, "focus firefox", false); !slices.Contains(methods(got), "phrase") {
+		t.Errorf("focus firefox after the build: %v", methods(got))
+	}
+}
+
+func TestOnlyTheLastOfQuickChangesIsBuilt(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	rec.hold = make(chan struct{})
+	var ids []json.RawMessage
+	for _, app := range []string{"firefox", "mail", "terminal"} {
+		ids = append(ids, c.send("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps(app)}))
+	}
+	close(rec.hold)
+	c.settle()
+	for _, id := range ids {
+		if r, ok := c.reply(id); !ok || r.Error != nil {
+			t.Errorf("request %s: %+v", id, r)
+		}
+	}
+	// The first, started at once, and the last.
+	if rec.builds != 3 {
+		t.Errorf("%d builds, want 3 with the first grammar's", rec.builds)
+	}
+	if entries := rec.current().Client["apps"].Lists["app"]; entries[0].Words != "terminal" {
+		t.Errorf("listening with %v", entries)
+	}
+}
+
+func TestAContextChosenDuringABuildIsKept(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}}, nil)
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps"}}, nil)
+	rec.hold = make(chan struct{})
+	list := c.send("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("firefox")})
+	context := c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
+	if r, ok := c.reply(context); !ok || r.Error != nil {
+		t.Errorf("a context already built is not taken at once: %+v", r)
+	}
+	if _, ok := c.reply(list); ok {
+		t.Error("the list was answered before its build")
+	}
+	if v := rec.current(); !slices.Equal(v.Listen, []string{"tabs"}) {
+		t.Errorf("during the build, listening with %v", v.Listen)
+	}
+	close(rec.hold)
+	c.settle()
+	if v := rec.current(); !slices.Equal(v.Listen, []string{"tabs"}) {
+		t.Errorf("the build finished, listening with %v", v.Listen)
+	}
+	if r, ok := c.reply(list); !ok || r.Error != nil {
+		t.Errorf("the list after its build: %+v", r)
+	}
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps"}}, nil)
+	if got := c.heard(rec, "focus firefox", false); !slices.Contains(methods(got), "phrase") {
+		t.Errorf("the list changed during the build is not heard: %v", methods(got))
+	}
+}
+
+func TestSpeechAfterASwitchWaitsForItsBuild(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	rec.hold = make(chan struct{})
+	id := c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
+	rec.heard = []recognizer.Result{{Text: "close tab", Final: true, Seq: c.e.seq + 1}}
+	c.e.audio(make([]float32, 160))
+	if rec.fed != 0 || len(c.received()) != 0 {
+		t.Fatalf("speech after the switch was heard with the grammars before: %d samples", rec.fed)
+	}
+	if r := c.now("parse", protocol.ParseParams{Text: "close tab"}); r == nil {
+		t.Error("parse waited for the build")
+	}
+	close(rec.hold)
+	c.settle()
+	if _, ok := c.reply(id); !ok {
+		t.Fatal("setContext not answered after the build")
+	}
+	c.e.audio(make([]float32, 160))
+	got := c.received()
+	if rec.fed != 320 || !slices.Contains(methods(got), "phrase") || params[protocol.Phrase](t, got[0]).Commands[0].Command.Grammar != "tabs" {
+		t.Errorf("after the build: %d samples, %v", rec.fed, methods(got))
+	}
+}
+
+func TestAFailedBuildRefusesTheChangesItHeldUntilSentWhole(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	rec.hold = make(chan struct{})
+	ids := []json.RawMessage{
+		c.send("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("poison")}),
+		c.send("setContext", protocol.SetContextParams{Grammars: []string{"apps", "tabs"}}),
+	}
+	close(rec.hold)
+	c.settle()
+	for _, id := range ids {
+		if r, ok := c.reply(id); !ok || r.Error == nil {
+			t.Errorf("request %s: answered %v, %+v", id, ok, r.Error)
+		}
+	}
+	v := rec.current()
+	if entries := v.Client["apps"].Lists["app"]; !slices.Equal(v.Listen, []string{"apps"}) || entries[0].Words != "chrome" {
+		t.Errorf("listening with %v and %v", v.Listen, entries)
+	}
+	// Lists the client made from the refused grammar would apply to the wrong one.
+	if r := c.request("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("firefox")}); r.Error == nil {
+		t.Error("lists of a grammar refused were taken before it was sent whole")
+	}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("firefox")}, nil)
+	c.ok("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("mail")}, nil)
+	if entries := rec.current().Client["apps"].Lists["app"]; entries[0].Words != "mail" {
+		t.Errorf("sent whole, then its lists: listening with %v", entries)
+	}
+}
+
+func TestAGrammarSentWhileTheFirstFailsIsHeard(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	rec.hold = make(chan struct{})
+	first := c.send("setGrammar", protocol.SetGrammarParams{Name: "bad", Grammar: appGrammar("poison")})
+	c.now("setGrammar", protocol.SetGrammarParams{Name: "good", Grammar: appGrammar("chrome")})
+	close(rec.hold)
+	c.settle()
+	if r, ok := c.reply(first); !ok || r.Error == nil {
+		t.Errorf("the grammar that cannot be built: %+v", r)
+	}
+	if v := rec.current(); !slices.Equal(v.Listen, []string{"good"}) {
+		t.Errorf("listening with %v", v.Listen)
+	}
+}
+
+func TestAudioHeldForASwitchIsHeardWhenItsBuildEnds(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	c.ok("listen", protocol.ListenParams{Action: protocol.Hold}, nil)
+	rec.hold = make(chan struct{})
+	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
+	rec.heard = []recognizer.Result{{Text: "close tab", Final: true, Seq: c.e.seq + 1}}
+	c.e.audio(make([]float32, 160))
+	c.now("listen", protocol.ListenParams{Action: protocol.Release})
+	c.e.audio(nil) // the file ends
+	if got := methods(c.received()); slices.Contains(got, "inputFinished") || slices.Contains(got, "phrase") {
+		t.Fatalf("before the build: %v", got)
+	}
+	close(rec.hold)
+	c.settle()
+	got := methods(c.received())
+	if i, j := slices.Index(got, "phrase"), slices.Index(got, "inputFinished"); i < 0 || j < i {
+		t.Errorf("after the build, with no more audio: %v", got)
+	}
+}
+
+func TestSleepDuringASwitchsBuildHearsTheWakePhrase(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	rec.hold = make(chan struct{})
+	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
+	c.now("sleep", nil)
+	c.e.audio(make([]float32, 160))
+	if rec.fed != 160 || !rec.current().Asleep {
+		t.Errorf("asleep during the build: %d samples heard", rec.fed)
+	}
+	close(rec.hold)
+	c.settle()
+}
+
+func TestTheVocabularyGivenAtStartFailsWhenItCannotBeBuilt(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, refuse: true}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	data, _ := json.Marshal(protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")})
+	if err := c.e.request("setGrammar", data); err == nil {
+		t.Error("a vocabulary the recognizer refused was taken")
+	}
+	rec.refuse = false
+	if err := c.e.request("setGrammar", data); err != nil || len(rec.listening) == 0 {
+		t.Errorf("built: %v, listening with %d vocabularies", err, len(rec.listening))
+	}
+}
+
+func TestSetListsNamesTheFirstUnknownList(t *testing.T) {
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	for range 5 {
+		lists := map[string][]grammar.Entry{"zebra": nil, "nope": nil, "other": nil}
+		r := c.request("setLists", protocol.SetListsParams{Grammar: "apps", Lists: lists})
+		if r.Error == nil || !strings.Contains(r.Error.Message, `"nope"`) {
+			t.Fatalf("%+v", r.Error)
+		}
+	}
+}
+
+func TestSpeechBeforeTheFirstBuildEndsIsHeard(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, hold: make(chan struct{})}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.send("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")})
+	c.e.audio(make([]float32, 160))
+	close(rec.hold)
+	c.settle()
+	if rec.fed != 160 {
+		t.Errorf("%d samples heard of those said during the first build", rec.fed)
+	}
+}
+
+func TestSpeechHeldForAFirstGrammarThatFailsIsDropped(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison", hold: make(chan struct{})}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.send("setGrammar", protocol.SetGrammarParams{Name: "bad", Grammar: appGrammar("poison")})
+	c.e.audio(make([]float32, 160))
+	close(rec.hold)
+	c.settle()
+	c.e.audio(make([]float32, 160))
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "good", Grammar: appGrammar("chrome")}, nil)
+	c.e.audio(make([]float32, 100))
+	if rec.fed != 100 {
+		t.Errorf("%d samples heard: speech from before the grammar was heard with it", rec.fed)
+	}
+}
+
+func TestReleasingDuringTheFirstBuildEndsTheUtterance(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, hold: make(chan struct{})}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("listen", protocol.ListenParams{Action: protocol.Hold}, nil)
+	c.send("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")})
+	c.e.audio(make([]float32, 160))
+	c.now("listen", protocol.ListenParams{Action: protocol.Release})
+	close(rec.hold)
+	c.settle()
+	if rec.fed <= 160 {
+		t.Errorf("%d samples heard: no silence ended the utterance", rec.fed)
+	}
+}
+
+func TestAChangeAfterAFailedBuildIsTakenBackToBeSentAgain(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	rec.hold = make(chan struct{})
+	bad := c.send("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("poison")})
+	later := c.send("setContext", protocol.SetContextParams{Grammars: []string{"apps", "tabs"}})
+	close(rec.hold)
+	c.settle()
+	if r, _ := c.reply(bad); r.Error == nil || r.Error.Code == protocol.TakenBack {
+		t.Errorf("the change that failed: %+v", r.Error)
+	}
+	if r, _ := c.reply(later); r.Error == nil || r.Error.Code != protocol.TakenBack {
+		t.Errorf("the change after it: %+v", r.Error)
+	}
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps", "tabs"}}, nil)
+}
+
+func TestARefusedGrammarSentWholeByAKnownHashTakesItsListsAgain(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Hash: "h1", Grammar: appGrammar("chrome")}, nil)
+	if r := c.request("setLists", protocol.SetListsParams{Grammar: "apps", Hash: "h2", Lists: apps("poison")}); r.Error == nil {
+		t.Fatal("the poisoned list was taken")
+	}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Hash: "h1", Grammar: appGrammar("chrome")}, nil)
+	c.ok("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("firefox")}, nil)
+}
+
+func TestARepeatedChangeWaitsForTheBuildOfTheFirst(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	rec.hold = make(chan struct{})
+	c.send("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("poison")})
+	again := c.send("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("poison")})
+	if _, ok := c.reply(again); ok {
+		t.Error("the repeat was answered before the build")
+	}
+	close(rec.hold)
+	c.settle()
+	if r, ok := c.reply(again); !ok || r.Error == nil {
+		t.Errorf("the repeat after the build failed: %+v", r)
+	}
+}
+
+func TestAFileWaitsForABuildWithoutLosingAudio(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	rec.hold = make(chan struct{})
+	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
+	second := make([]float32, recognizer.Rate)
+	for range maxHeld + 5 {
+		c.e.audio(second)
+	}
+	close(rec.hold)
+	c.settle()
+	if rec.fed != (maxHeld+5)*recognizer.Rate {
+		t.Errorf("%d of %d samples heard", rec.fed, (maxHeld+5)*recognizer.Rate)
+	}
+}
+
+func TestSwitchingBackToTheGrammarsHeardHearsAtOnce(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	rec.hold = make(chan struct{})
+	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
+	c.send("setLists", protocol.SetListsParams{Grammar: "apps", Lists: apps("firefox")})
+	c.send("setContext", protocol.SetContextParams{Grammars: []string{"apps"}})
+	c.e.audio(make([]float32, 160))
+	if rec.fed != 160 {
+		t.Errorf("back to the grammars heard, %d samples heard during the build", rec.fed)
+	}
+	close(rec.hold)
+	c.settle()
 }

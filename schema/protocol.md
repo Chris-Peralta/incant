@@ -26,7 +26,7 @@ notifications.
 | `initialize` | `protocolVersion`, `schemaVersion`, `clientName`; optional `role` (`owner`, the default, or `observer`), `answer`, `debug`, `token` | `engineVersion`, `protocolVersion`, `schemaVersion`, `baseVersion`, `capabilities`, `state` |
 | `setBase` | `change`: the user's change to the base vocabulary | null |
 | `setGrammar` | `name`, `grammar`, optional `hash` | `compiled` |
-| `setList` | `grammar`, `list`, `entries`, optional `hash` | `compiled` |
+| `setLists` | `grammar`, `lists` (entries by list name), optional `hash` | `compiled` |
 | `setContext` | `grammars`: names, in priority order | null |
 | `warmContext` | `contexts`: lists of names | null |
 | `parse` | `text`; `grammars` or `asleep` | `commands`, `sleep`, `wake` |
@@ -68,14 +68,34 @@ by its hash. The engine also keeps compiled graphs on disk, by what
 they were built from, so a grammar heard in an earlier run loads
 instead of compiling.
 
-`setList` replaces one list's entries in a grammar already sent, as
-the list is written in a grammar. It costs a compile of the grammar,
-like `setGrammar`, but sends one list. `hash` is the hash of the
-grammar with the new list, so the client can later send it by hash.
+`setLists` replaces the entries of some lists of a grammar already
+sent, each as the list is written in a grammar; lists it does not name
+keep theirs. It costs a compile of the grammar, like `setGrammar`, but
+sends only the lists, so a client sends every list that changed in one
+request. `hash` is the hash of the grammar with the new lists, so the
+client can later send it by hash.
 
 `setContext` listens with the union of grammars already sent, the
 first winning a tie. `warmContext` compiles contexts the client
 expects to use next, while it is idle, without switching to them.
+
+A compile runs beside listening, and the engine answers other requests
+meanwhile. A change to the words of the grammars heard is heard once
+compiled, with the words before until then. After a switch to other
+grammars (`setContext`, or the first grammar) or a wake, speech is
+meant for what was switched to, so it waits and is heard with it once
+compiled. `setBase`, `setGrammar`, `setLists` and `setContext` are
+answered once what they changed is heard, or at once when it changes
+nothing heard, so their replies may come after those of later
+requests. Changes sent during a compile are compiled together once it
+ends. When a compile fails, every change waiting for it is refused and
+taken back, and the engine hears what it heard before: those it held
+with the reason, later ones with -32003, to be sent again. A change to
+a grammar with a change waiting waits with it, even one changing
+nothing heard. A grammar such a
+change changed must then be sent whole with `setGrammar` before
+`setLists` changes it again, since lists the client made from the
+refused grammar would apply to another. `sleep` takes effect at once.
 
 ### parse
 
@@ -232,8 +252,8 @@ sent:
 One list changes alone. "browser" is no longer heard after this:
 
 ```
--> {"id": 5, "method": "setList",
-    "params": {"grammar": "computer", "list": "app", "entries": ["terminal", "mail"]}}
+-> {"id": 5, "method": "setLists",
+    "params": {"grammar": "computer", "lists": {"app": ["terminal", "mail"]}}}
 <- {"id": 5, "result": {"compiled": true}}
 ```
 
@@ -337,6 +357,7 @@ that did not fit:
 | -32601 | no such method |
 | -32602 | bad params |
 | -32603 | the engine failed |
+| -32003 | a change taken back with an earlier one that could not be compiled; send it again |
 | -32002 | `initialize` first |
 | -32001 | a version the engine does not speak |
 | -32000 | refused, with the reason |

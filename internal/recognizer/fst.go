@@ -51,13 +51,8 @@ func (f *fst) writeFile(path string) error {
 
 func (f *fst) write(w io.Writer) error {
 	le := binary.LittleEndian
-	put := func(v any) error { return binary.Write(w, le, v) }
-	str := func(s string) error {
-		if err := put(int32(len(s))); err != nil {
-			return err
-		}
-		_, err := io.WriteString(w, s)
-		return err
+	str := func(b []byte, s string) []byte {
+		return append(le.AppendUint32(b, uint32(len(s))), s...)
 	}
 	numArcs := 0
 	for _, a := range f.arcs {
@@ -69,39 +64,35 @@ func (f *fst) write(w io.Writer) error {
 		expanded = 0x1
 		mutable  = 0x2
 	)
-	for _, step := range []func() error{
-		func() error { return put(int32(magic)) },
-		func() error { return str("vector") },
-		func() error { return str("standard") },
-		func() error { return put(int32(version)) },
-		func() error { return put(int32(0)) }, // flags: no symbol tables
-		func() error { return put(uint64(expanded | mutable)) },
-		func() error { return put(int64(f.start)) },
-		func() error { return put(int64(len(f.arcs))) },
-		func() error { return put(int64(numArcs)) },
-	} {
-		if err := step(); err != nil {
-			return err
-		}
-	}
+	b := le.AppendUint32(nil, magic)
+	b = str(b, "vector")
+	b = str(b, "standard")
+	b = le.AppendUint32(b, version)
+	b = le.AppendUint32(b, 0) // flags: no symbol tables
+	b = le.AppendUint64(b, expanded|mutable)
+	b = le.AppendUint64(b, uint64(f.start))
+	b = le.AppendUint64(b, uint64(len(f.arcs)))
+	b = le.AppendUint64(b, uint64(numArcs))
 	for s, arcs := range f.arcs {
+		if len(b) > 1<<20 {
+			if _, err := w.Write(b); err != nil {
+				return err
+			}
+			b = b[:0]
+		}
 		final := float32(math.Inf(1))
 		if w, ok := f.finals[int32(s)]; ok {
 			final = w
 		}
-		if err := put(final); err != nil {
-			return err
-		}
-		if err := put(int64(len(arcs))); err != nil {
-			return err
-		}
+		b = le.AppendUint32(b, math.Float32bits(final))
+		b = le.AppendUint64(b, uint64(len(arcs)))
 		for _, a := range arcs {
-			for _, v := range []any{a.ilabel, a.olabel, a.weight, a.next} {
-				if err := put(v); err != nil {
-					return err
-				}
-			}
+			b = le.AppendUint32(b, uint32(a.ilabel))
+			b = le.AppendUint32(b, uint32(a.olabel))
+			b = le.AppendUint32(b, math.Float32bits(a.weight))
+			b = le.AppendUint32(b, uint32(a.next))
 		}
 	}
-	return nil
+	_, err := w.Write(b)
+	return err
 }

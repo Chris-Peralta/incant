@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,8 +38,8 @@ type engine struct {
 	hashes   map[string]string          // each grammar's hash, as its client named it
 	byHash   map[string]grammar.Grammar // grammars by hash, so one is not sent twice
 	context  []string                   // the grammars listened with; nil: the first one set
-	first    string
-	parsers  map[string]*parser // for parse requests, by context
+	sent     []string                   // the grammars' names in the order first set
+	parsers  map[string]*parser         // for parse requests, by context
 
 	// Listening.
 	asleep    bool
@@ -47,6 +48,25 @@ type engine struct {
 	heard     heardParsers
 	startFile func() error // starts a file input once there is a vocabulary
 	listening bool
+
+	// Building: the vocabulary heard awake is built off the loop. unheard
+	// says the state's vocabulary waits for a build. A change to the
+	// words of the grammars heard is built while the engine hears with
+	// the ones before; speech after a switch of grammars or a wake is
+	// meant for the new ones, so its audio waits in heldAudio.
+	building    bool
+	buildUpTo   int64 // the last change the build running holds
+	builds      chan buildResult
+	unheard     bool
+	holding     bool
+	heldAudio   [][]float32
+	heldSamples int
+	inputEnded  bool // the file ended; told once the audio held is heard
+	changes     int64
+	waiting     []*change
+	stale       map[string]bool  // grammars a refused change changed: sent whole before their lists
+	switched    recognizer.Build // how the last switch got its recognizer
+	heardListen []string         // the grammars heard, nil asleep
 
 	// The microphone: closed while muted; with push-to-talk, heard only
 	// while held.
@@ -82,10 +102,32 @@ type pendingPhrase struct {
 	sent time.Time
 }
 
+// change is a request's change to what is heard: apply makes it,
+// refusing one that cannot be heard, and undo takes it back unless a
+// later change replaced it. It is answered once the engine hears what
+// its state says and no build running holds it.
+type change struct {
+	seq     int64
+	grammar string // the grammar it changes, if any
+	apply   func() *protocol.Error
+	undo    func()
+	result  func(recognizer.Build) any // the reply's result; nil for null
+	done    func()                     // runs when it is answered
+	reply   func(any, *protocol.Error)
+	build   recognizer.Build // how the vocabulary holding it was got
+}
+
+type buildResult struct {
+	key   string // the engine's vocabularyKey of what was built
+	upTo  int64  // the last change it holds
+	build recognizer.Build
+	err   error
+}
+
 func newEngine(conn *protocol.Conn, logger *log.Logger) *engine {
 	return &engine{conn: conn, logger: logger, base: base.Default(), role: protocol.Owner,
-		grammars: map[string]grammar.Grammar{}, hashes: map[string]string{}, byHash: map[string]grammar.Grammar{},
-		parsers: map[string]*parser{}, pending: map[int64]pendingPhrase{}}
+		grammars: map[string]grammar.Grammar{}, hashes: map[string]string{}, byHash: map[string]grammar.Grammar{}, stale: map[string]bool{},
+		parsers: map[string]*parser{}, pending: map[int64]pendingPhrase{}, builds: make(chan buildResult, 1)}
 }
 
 func (e *engine) notify(method string, params any) {
@@ -134,8 +176,118 @@ func (e *engine) handle(m protocol.Message) {
 		reply(nil, &protocol.Error{Code: protocol.NotInitialized, Message: "initialize first"})
 		return
 	}
-	result, err := e.dispatch(m.Method, m.Params)
-	reply(result, err)
+	e.serve(m.Method, m.Params, reply)
+}
+
+func (e *engine) serve(method string, params json.RawMessage, reply func(any, *protocol.Error)) {
+	result, err := e.dispatch(method, params)
+	if c, ok := result.(*change); ok && err == nil {
+		c.reply = reply
+		e.submit(c)
+	} else {
+		reply(result, err)
+	}
+	e.drain()
+}
+
+// request serves a request of the engine's own, such as the vocabulary
+// given at start, waiting for its builds.
+func (e *engine) request(method string, params json.RawMessage) *protocol.Error {
+	var perr *protocol.Error
+	answered := false
+	e.serve(method, params, func(_ any, err *protocol.Error) { answered, perr = true, err })
+	for !answered && e.building {
+		e.finished(<-e.builds)
+	}
+	if !answered {
+		return protocol.Errorf("%s was not answered", method)
+	}
+	return perr
+}
+
+// submit makes c, answering it once it is heard.
+func (e *engine) submit(c *change) {
+	e.start(c)
+	e.answerWaiting()
+}
+
+func (e *engine) start(c *change) {
+	e.changes++
+	c.seq = e.changes
+	before := e.vocabularyKey(e.vocabulary(e.contextNames()))
+	if err := c.apply(); err != nil {
+		c.reply(nil, err)
+		return
+	}
+	pending := slices.ContainsFunc(e.waiting, func(w *change) bool { return c.grammar != "" && w.grammar == c.grammar })
+	if e.vocabularyKey(e.vocabulary(e.contextNames())) == before && !pending {
+		// Not heard, so built once it is. A grammar with a change waiting
+		// waits too: that change's build failing would take it back.
+		c.build = recognizer.Build{Reused: true}
+		e.reply(c)
+		return
+	}
+	if err := e.relisten(); err != nil {
+		c.undo()
+		c.reply(nil, err)
+		return
+	}
+	c.build = recognizer.Build{Reused: true}
+	if !e.unheard {
+		c.build = e.switched
+	}
+	e.waiting = append(e.waiting, c)
+}
+
+// answerWaiting answers the changes no build running holds, once the
+// engine hears what its state says.
+func (e *engine) answerWaiting() {
+	if e.unheard {
+		return
+	}
+	var keep []*change
+	for _, c := range e.waiting {
+		if e.building && c.seq <= e.buildUpTo {
+			keep = append(keep, c)
+			continue
+		}
+		e.reply(c)
+	}
+	e.waiting = keep
+}
+
+func (e *engine) reply(c *change) {
+	if c.done != nil {
+		c.done()
+	}
+	var result any
+	if c.result != nil {
+		result = c.result(c.build)
+	}
+	c.reply(result, nil)
+}
+
+// takeBack refuses every change waiting, undoing them latest first:
+// those the failed build held with its error, later ones as taken back,
+// to be sent again. A grammar one of them changed must then be sent
+// whole: the client made any later lists of it from the grammar refused.
+func (e *engine) takeBack(upTo int64, err *protocol.Error) {
+	waiting := e.waiting
+	e.waiting = nil
+	for i := len(waiting) - 1; i >= 0; i-- {
+		waiting[i].undo()
+	}
+	later := &protocol.Error{Code: protocol.TakenBack, Message: "taken back with an earlier change that could not be built: " + err.Message}
+	for _, c := range waiting {
+		if c.grammar != "" {
+			e.stale[c.grammar] = true
+		}
+		if c.seq <= upTo {
+			c.reply(nil, err)
+		} else {
+			c.reply(nil, later)
+		}
+	}
 }
 
 func decode[T any](params json.RawMessage) (T, *protocol.Error) {
@@ -150,7 +302,7 @@ func decode[T any](params json.RawMessage) (T, *protocol.Error) {
 
 // driving are the methods an observer may not call: they change what
 // every client hears.
-var driving = []string{"setBase", "setGrammar", "setList", "setContext", "warmContext", "sleep", "wake",
+var driving = []string{"setBase", "setGrammar", "setLists", "setContext", "warmContext", "sleep", "wake",
 	"mute", "unmute", "listen", "setMicrophone", "record", "shutdown"}
 
 func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol.Error) {
@@ -172,28 +324,34 @@ func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol
 		if err != nil {
 			return nil, err
 		}
-		old := e.base
-		e.base = base.Default().Changed(p.Change)
-		clear(e.parsers)
-		if err := e.relisten(); err != nil {
-			e.base = old
-			clear(e.parsers)
-			return nil, err
-		}
-		e.changed("base")
-		return nil, nil
+		var old grammar.Base
+		next := base.Default().Changed(p.Change)
+		return &change{
+			apply: func() *protocol.Error {
+				old, e.base = e.base, next
+				clear(e.parsers)
+				return nil
+			},
+			undo: func() {
+				if reflect.DeepEqual(e.base, next) {
+					e.base = old
+					clear(e.parsers)
+				}
+			},
+			done: func() { e.changed("base") },
+		}, nil
 	case "setGrammar":
 		p, err := decode[protocol.SetGrammarParams](params)
 		if err != nil {
 			return nil, err
 		}
 		return e.setGrammar(p)
-	case "setList":
-		p, err := decode[protocol.SetListParams](params)
+	case "setLists":
+		p, err := decode[protocol.SetListsParams](params)
 		if err != nil {
 			return nil, err
 		}
-		return e.setList(p)
+		return e.setLists(p)
 	case "setContext":
 		p, err := decode[protocol.SetContextParams](params)
 		if err != nil {
@@ -219,7 +377,9 @@ func (e *engine) dispatch(method string, params json.RawMessage) (any, *protocol
 		return e.parse(p)
 	case "sleep", "wake":
 		e.setAsleep(method == "sleep")
-		return nil, e.relisten()
+		err := e.relisten()
+		e.answerWaiting()
+		return nil, err
 	case "mute", "unmute":
 		return nil, e.mute(method == "mute")
 	case "listen":
@@ -294,74 +454,93 @@ func (e *engine) setGrammar(p protocol.SetGrammarParams) (any, *protocol.Error) 
 			return nil, protocol.Errorf("no grammar with hash %q: send the grammar", p.Hash)
 		}
 		p.Grammar = &g
-	} else if p.Hash != "" {
-		e.byHash[p.Hash] = *p.Grammar
 	}
-	if p.Hash != "" && e.hashes[p.Name] == p.Hash && e.listening && slices.Contains(e.contextNames(), p.Name) {
+	if p.Hash != "" && e.hashes[p.Name] == p.Hash && e.listening && !e.unheard && !e.stale[p.Name] &&
+		slices.Contains(e.contextNames(), p.Name) {
 		e.logger.Printf("grammar %s: hash %s known, nothing compiled (%v)", p.Name, p.Hash, time.Since(start))
 		return protocol.SetGrammarResult{}, nil
 	}
-	return e.replace(p.Name, *p.Grammar, p.Hash, start)
+	return e.replace(p.Name, *p.Grammar, p.Hash, start), nil
 }
 
-// replace sets the grammar name to g, refusing one that cannot be heard
-// with the grammars it uses, or that the recognizer cannot build.
-func (e *engine) replace(name string, g grammar.Grammar, hash string, start time.Time) (any, *protocol.Error) {
-	client := maps.Clone(e.grammars)
-	client[name] = g
-	if _, err := grammar.NewContext(e.base, client, name); err != nil {
-		return nil, protocol.Errorf("%v", err)
+// replace sets the grammar name to g, refusing one that cannot be
+// heard with the grammars it uses, or that the recognizer cannot build.
+// Its hash names it once it is taken.
+func (e *engine) replace(name string, g grammar.Grammar, hash string, start time.Time) *change {
+	var old grammar.Grammar
+	var had, added, wasStale bool
+	var oldHash string
+	return &change{
+		grammar: name,
+		apply: func() *protocol.Error {
+			client := maps.Clone(e.grammars)
+			client[name] = g
+			if _, err := grammar.NewContext(e.base, client, name); err != nil {
+				return protocol.Errorf("%v", err)
+			}
+			old, had = e.grammars[name]
+			oldHash, wasStale = e.hashes[name], e.stale[name]
+			e.grammars, e.hashes[name] = client, hash
+			delete(e.stale, name)
+			if added = !slices.Contains(e.sent, name); added {
+				e.sent = append(e.sent, name)
+			}
+			clear(e.parsers)
+			return nil
+		},
+		undo: func() {
+			if cur, ok := e.grammars[name]; !ok || !reflect.DeepEqual(cur, g) {
+				return
+			}
+			c := maps.Clone(e.grammars)
+			if had {
+				c[name] = old
+			} else {
+				delete(c, name)
+			}
+			e.grammars = c
+			if e.hashes[name] == hash {
+				e.hashes[name] = oldHash
+			}
+			if wasStale {
+				e.stale[name] = true
+			}
+			if added {
+				e.sent = slices.DeleteFunc(e.sent, func(n string) bool { return n == name })
+			}
+			clear(e.parsers)
+		},
+		done: func() {
+			if hash != "" {
+				e.byHash[hash] = g
+			}
+		},
+		result: func(b recognizer.Build) any {
+			compiled := !b.Reused && !b.GraphCached
+			if e.rec != nil {
+				e.logger.Printf("grammar %s: compiled %v, graph cached %v, %v", name, compiled, b.GraphCached, time.Since(start))
+			}
+			return protocol.SetGrammarResult{Compiled: compiled}
+		},
 	}
-	old, first := e.grammars, e.first
-	e.grammars = client
-	if e.first == "" {
-		e.first = name
-	}
-	clear(e.parsers)
-	if _, heard := e.grammarsOf(e.contextNames())[name]; !heard {
-		e.hashes[name] = hash
-		return protocol.SetGrammarResult{}, nil
-	}
-	b, err := e.switchTo()
-	if pr, ok := e.rec.(recognizer.Preparer); ok && err == nil && e.asleep {
-		// Built now, so the wake phrase is heard with it at once.
-		var perr error
-		if b, perr = pr.Prepare(e.vocabulary(e.contextNames())); perr != nil {
-			err = protocol.Errorf("%v", perr)
-		}
-	}
-	if err != nil {
-		e.grammars, e.first = old, first
-		clear(e.parsers)
-		return nil, err
-	}
-	e.hashes[name] = hash
-	compiled := !b.Reused && !b.GraphCached
-	if e.rec != nil {
-		e.logger.Printf("grammar %s: compiled %v, graph cached %v, %v", name, compiled, b.GraphCached, time.Since(start))
-	}
-	return protocol.SetGrammarResult{Compiled: compiled}, nil
 }
 
-func (e *engine) setList(p protocol.SetListParams) (any, *protocol.Error) {
-	start := time.Now()
+func (e *engine) setLists(p protocol.SetListsParams) (any, *protocol.Error) {
 	g, ok := e.grammars[p.Grammar]
-	if !ok {
+	switch {
+	case !ok:
 		return nil, protocol.Errorf("no grammar %q", p.Grammar)
-	}
-	if _, ok := g.Lists[p.List]; !ok {
-		return nil, protocol.Errorf("grammar %q has no list %q", p.Grammar, p.List)
+	case e.stale[p.Grammar]:
+		return nil, protocol.Errorf("a change to grammar %q was refused: send it whole", p.Grammar)
 	}
 	g.Lists = maps.Clone(g.Lists)
-	g.Lists[p.List] = p.Entries
-	if p.Hash != "" {
-		e.byHash[p.Hash] = g
+	for _, name := range slices.Sorted(maps.Keys(p.Lists)) {
+		if _, ok := g.Lists[name]; !ok {
+			return nil, protocol.Errorf("grammar %q has no list %q", p.Grammar, name)
+		}
+		g.Lists[name] = p.Lists[name]
 	}
-	r, err := e.replace(p.Grammar, g, p.Hash, start)
-	if err == nil {
-		e.logger.Printf("list %s of %s: %d entries, %v", p.List, p.Grammar, len(p.Entries), time.Since(start))
-	}
-	return r, err
+	return e.replace(p.Grammar, g, p.Hash, time.Now()), nil
 }
 
 func (e *engine) setContext(names []string) (any, *protocol.Error) {
@@ -373,13 +552,23 @@ func (e *engine) setContext(names []string) (any, *protocol.Error) {
 			return nil, protocol.Errorf("no grammar %q", n)
 		}
 	}
-	old := e.context
-	e.context = slices.Clone(names)
-	if _, err := e.switchTo(); err != nil {
-		e.context = old
-		return nil, err
-	}
-	return nil, nil
+	var old []string
+	return &change{
+		apply: func() *protocol.Error {
+			for _, n := range names {
+				if _, ok := e.grammars[n]; !ok {
+					return protocol.Errorf("no grammar %q", n)
+				}
+			}
+			old, e.context = e.context, slices.Clone(names)
+			return nil
+		},
+		undo: func() {
+			if slices.Equal(e.context, names) {
+				e.context = old
+			}
+		},
+	}, nil
 }
 
 // contextNames are the grammars listened with awake.
@@ -387,8 +576,8 @@ func (e *engine) contextNames() []string {
 	if e.context != nil {
 		return e.context
 	}
-	if e.first != "" {
-		return []string{e.first}
+	if len(e.sent) > 0 {
+		return e.sent[:1]
 	}
 	return nil
 }
@@ -404,14 +593,88 @@ func (e *engine) listenedVocabulary() recognizer.Vocabulary {
 	return e.vocabulary(e.contextNames())
 }
 
-// relisten listens again with what the engine's state says, after a
-// change to it.
+// relisten listens with what the engine's state says: at once when its
+// recognizer is built, else once a build started here finishes, hearing
+// with the vocabulary before meanwhile. Asleep, it hears the wake phrase
+// at once and still builds the awake vocabulary, so waking needs no
+// build.
 func (e *engine) relisten() *protocol.Error {
-	if len(e.contextNames()) == 0 {
+	e.switched = recognizer.Build{Reused: true}
+	names := e.contextNames()
+	if len(names) == 0 {
+		// Nothing to hear: no audio waits.
+		e.unheard, e.holding = false, false
+		e.heldAudio, e.heldSamples = nil, 0
 		return nil
 	}
-	_, err := e.switchTo()
-	return err
+	awake := e.vocabulary(names)
+	if b, ok := e.rec.(recognizer.Builder); ok && !b.Ready(awake) {
+		if _, err := newParser(awake); err != nil {
+			return protocol.Errorf("%v", err)
+		}
+		if e.asleep {
+			if _, err := e.switchTo(); err != nil {
+				return err
+			}
+		}
+		e.holding = !e.asleep && !slices.Equal(names, e.heardListen)
+		e.unheard = true
+		e.startBuild(b, awake, e.vocabularyKey(awake))
+		return nil
+	}
+	b, err := e.switchTo()
+	if err != nil {
+		return err
+	}
+	e.unheard, e.holding, e.switched = false, false, b
+	return nil
+}
+
+// startBuild builds v off the loop, unless a build runs: once it
+// finishes, the next one builds what the state says then, so a burst of
+// changes builds only the last.
+func (e *engine) startBuild(b recognizer.Builder, v recognizer.Vocabulary, key string) {
+	if e.building {
+		return
+	}
+	e.building, e.buildUpTo = true, e.changes
+	upTo := e.changes
+	go func() {
+		built, err := b.Build(v)
+		e.builds <- buildResult{key: key, upTo: upTo, build: built, err: err}
+	}()
+}
+
+// finished takes a build's result: it listens with it if the state
+// still wants it, else builds what the state wants now. A failed build
+// takes back the changes it held.
+func (e *engine) finished(r buildResult) {
+	e.building = false
+	var held []*change
+	for _, c := range e.waiting {
+		if c.seq <= r.upTo {
+			held = append(held, c)
+		}
+	}
+	switch {
+	case r.err == nil:
+		for _, c := range held {
+			c.build = r.build
+		}
+	case len(held) == 0:
+		e.log("error", "bad_vocabulary", "%v", r.err)
+	default:
+		e.takeBack(r.upTo, protocol.Errorf("%v", r.err))
+	}
+	if r.err != nil && r.key == e.vocabularyKey(e.vocabulary(e.contextNames())) {
+		// Building it again would fail again: keep hearing what was heard.
+		e.unheard, e.holding = false, false
+	} else if err := e.relisten(); err != nil {
+		e.log("error", "bad_vocabulary", "%s", err.Message)
+		e.unheard, e.holding = false, false
+	}
+	e.answerWaiting()
+	e.drain()
 }
 
 // switchTo listens with what the state says, unless it does already.
@@ -427,8 +690,8 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 	}
 	var b recognizer.Build
 	if e.rec != nil {
-		if pr, ok := e.rec.(recognizer.Preparer); ok {
-			if b, err = pr.Prepare(v); err != nil {
+		if br, ok := e.rec.(recognizer.Builder); ok {
+			if b, err = br.Build(v); err != nil {
 				return b, protocol.Errorf("%v", err)
 			}
 		}
@@ -439,7 +702,10 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 	}
 	e.seq++
 	e.heard.add(e.seq, p)
-	e.listened = key
+	e.listened, e.heardListen = key, nil
+	if !v.Asleep {
+		e.heardListen = slices.Clone(v.Listen)
+	}
 	if !e.listening && e.startFile != nil {
 		if err := e.startFile(); err != nil {
 			e.log("error", "input_unavailable", "%v", err)
@@ -556,6 +822,7 @@ func (e *engine) result(r recognizer.Result) {
 		if err := e.relisten(); err != nil {
 			e.log("error", "bad_vocabulary", "%s", err.Message)
 		}
+		e.answerWaiting()
 		return
 	}
 	if len(said) > 0 {
@@ -568,6 +835,7 @@ func (e *engine) result(r recognizer.Result) {
 		if err := e.relisten(); err != nil {
 			e.log("error", "bad_vocabulary", "%s", err.Message)
 		}
+		e.answerWaiting()
 	}
 }
 
@@ -623,7 +891,8 @@ func (e *engine) rejected(r recognizer.Result) {
 // audio takes samples from the input.
 func (e *engine) audio(s []float32) {
 	if len(s) == 0 {
-		e.notify("inputFinished", nil)
+		e.inputEnded = true
+		e.drain()
 		return
 	}
 	if e.micSilence != nil && e.micSilence.Silent(s) {
@@ -647,10 +916,52 @@ func (e *engine) audio(s []float32) {
 			e.recording = nil
 		}
 	}
-	if !e.listening || e.pushToTalk && !e.held {
+	if !e.listening && !e.holding || e.pushToTalk && !e.held {
 		return
 	}
-	e.accept(s)
+	e.hear(s)
+}
+
+// reading is the input to read now: none from a file while audio is
+// held, so the file waits rather than piling up.
+func (e *engine) reading() <-chan []float32 {
+	if e.holding && e.mic == nil {
+		return nil
+	}
+	return e.samples
+}
+
+// hear gives the recognizer s after any audio held, or holds it too.
+func (e *engine) hear(s []float32) {
+	e.heldAudio = append(e.heldAudio, s)
+	e.heldSamples += len(s)
+	// A file waits instead (run reads none while held).
+	for e.mic != nil && e.heldSamples > maxHeld*recognizer.Rate && len(e.heldAudio) > 1 {
+		e.heldSamples -= len(e.heldAudio[0])
+		e.heldAudio = e.heldAudio[1:]
+	}
+	e.drain()
+}
+
+// maxHeld is how many seconds of audio wait for a build, the oldest
+// dropped first.
+const maxHeld = 30
+
+// drain gives the recognizer the audio held, unless it is still held,
+// and then says the file ended if it did.
+func (e *engine) drain() {
+	for len(e.heldAudio) > 0 && !e.holding && !e.done {
+		next := e.heldAudio[0]
+		e.heldAudio = e.heldAudio[1:]
+		e.heldSamples -= len(next)
+		if e.listening {
+			e.accept(next)
+		}
+	}
+	if e.inputEnded && (len(e.heldAudio) == 0 || e.done) {
+		e.inputEnded = false
+		e.notify("inputFinished", nil)
+	}
 }
 
 func (e *engine) accept(s []float32) {
@@ -701,9 +1012,9 @@ func (e *engine) listen(action string) *protocol.Error {
 	case protocol.Release:
 		wasHeld := e.held
 		e.pushToTalk, e.held = true, false
-		if wasHeld && e.listening {
+		if wasHeld && (e.listening || e.holding) {
 			// Silence past the endpoint ends the utterance now.
-			e.accept(make([]float32, int((e.silence+0.2)*recognizer.Rate)))
+			e.hear(make([]float32, int((e.silence+0.2)*recognizer.Rate)))
 		}
 		e.changed("released")
 	case protocol.Open:

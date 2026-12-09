@@ -37,14 +37,18 @@ type asr struct {
 	tv      *tokens.Vocab
 	dir     string
 	lock    *os.File // held while dir is in use
-	engines *cache[*asrEngine]
 
-	// Warmed engines are built off the main loop and kept apart, so they
-	// never evict an engine in use; switching to one moves it to engines.
-	warmMu    sync.Mutex
+	// mu guards engines, warmed and cur, since Build and warming add
+	// engines off the goroutine that listens. Warmed engines are kept
+	// apart, so they never evict one in use; switching to one moves it
+	// to engines.
+	mu        sync.Mutex
+	engines   *cache[*asrEngine]
 	warmed    *cache[*asrEngine]
 	warmQueue chan Vocabulary
 	warmDone  chan struct{}
+	builds    sync.WaitGroup // Build calls running
+	closed    bool           // Build refuses once Close began
 
 	cur    *asrEngine
 	seq    int64
@@ -91,9 +95,11 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{front: front, cfg: cfg, factory: factory, tv: tv, dir: dir, lock: lock, engines: newCache(maxEngines, closeEngine),
+	a := &asr{front: front, cfg: cfg, factory: factory, tv: tv, dir: dir, lock: lock,
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
+	a.engines = newCache(maxEngines, closeEngine)
+	a.engines.keep = func(e *asrEngine) bool { return e == a.cur }
 	go a.warmLoop()
 	if cfg.DictationModel != "" {
 		if a.dict, err = newDictation(cfg.DictationModel, cfg.Threads); err != nil {
@@ -103,31 +109,75 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	return a, nil
 }
 
+// engine returns v's engine, built unless it was.
 func (a *asr) engine(v Vocabulary) (*asrEngine, Build, error) {
 	k := v.key()
-	if e, ok := a.engines.get(k); ok {
-		return e, Build{Reused: true}, nil
-	}
-	a.warmMu.Lock()
-	e, ok := a.warmed.take(k)
-	a.warmMu.Unlock()
-	if ok {
-		a.engines.put(k, e)
+	if e, ok := a.built(k); ok {
 		return e, Build{Reused: true}, nil
 	}
 	e, err := a.build(v)
 	if err != nil {
 		return nil, Build{}, err
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if old, ok := a.engines.get(k); ok {
+		// Built meanwhile on another goroutine.
+		closeEngine(e)
+		return old, Build{Reused: true}, nil
+	}
+	if old, ok := a.warmed.take(k); ok {
+		closeEngine(e)
+		a.engines.put(k, old)
+		return old, Build{Reused: true}, nil
+	}
 	a.engines.put(k, e)
 	return e, e.built, nil
 }
 
-// Prepare builds v's recognizer, unless it is built, without listening
-// with it.
-func (a *asr) Prepare(v Vocabulary) (Build, error) {
+// built returns the engine for key k, moving a warmed one to engines.
+func (a *asr) built(k string) (*asrEngine, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if e, ok := a.engines.get(k); ok {
+		return e, true
+	}
+	if e, ok := a.warmed.take(k); ok {
+		a.engines.put(k, e)
+		return e, true
+	}
+	return nil, false
+}
+
+func (a *asr) Build(v Vocabulary) (Build, error) {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return Build{}, fmt.Errorf("the recognizer is closed")
+	}
+	a.builds.Add(1)
+	a.mu.Unlock()
+	defer a.builds.Done()
 	_, b, err := a.engine(v)
 	return b, err
+}
+
+// has reports whether k's engine is built or warmed.
+func (a *asr) has(k string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.engines.values[k]
+	if !ok {
+		_, ok = a.warmed.values[k]
+	}
+	return ok
+}
+
+// Ready moves a warmed engine to engines, so warming cannot drop it
+// before the switch.
+func (a *asr) Ready(v Vocabulary) bool {
+	_, ok := a.built(v.key())
+	return ok
 }
 
 func (a *asr) build(v Vocabulary) (*asrEngine, error) {
@@ -151,7 +201,7 @@ func (a *asr) build(v Vocabulary) (*asrEngine, error) {
 // Warm queues building the recognizer for v in the background, unless it
 // is built or the queue is full. It never delays recognition.
 func (a *asr) Warm(v Vocabulary) {
-	if _, ok := a.engines.values[v.key()]; ok {
+	if a.has(v.key()) {
 		return
 	}
 	select {
@@ -163,11 +213,7 @@ func (a *asr) Warm(v Vocabulary) {
 func (a *asr) warmLoop() {
 	defer close(a.warmDone)
 	for v := range a.warmQueue {
-		k := v.key()
-		a.warmMu.Lock()
-		_, ok := a.warmed.values[k]
-		a.warmMu.Unlock()
-		if ok {
+		if a.has(v.key()) {
 			continue
 		}
 		// A failed build is reported when the vocabulary is switched to.
@@ -175,13 +221,16 @@ func (a *asr) warmLoop() {
 		if err != nil {
 			continue
 		}
-		a.warmMu.Lock()
-		if _, ok := a.warmed.values[k]; ok {
+		k := v.key()
+		a.mu.Lock()
+		if _, ok := a.engines.values[k]; ok {
+			closeEngine(e)
+		} else if _, ok := a.warmed.values[k]; ok {
 			closeEngine(e)
 		} else {
 			a.warmed.put(k, e)
 		}
-		a.warmMu.Unlock()
+		a.mu.Unlock()
 	}
 }
 
@@ -196,7 +245,9 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	if a.stream != nil {
 		sherpa.DeleteOnlineStream(a.stream)
 	}
+	a.mu.Lock()
 	a.cur, a.seq = e, v.Seq
+	a.mu.Unlock()
 	a.stream = sherpa.NewOnlineStream(e.rec)
 	from := a.ring.total
 	if a.phraseEnd > 0 && a.phraseEnd < from {
@@ -335,8 +386,12 @@ func (a *asr) Close() error {
 	if a.stream != nil {
 		sherpa.DeleteOnlineStream(a.stream)
 	}
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
 	close(a.warmQueue)
 	<-a.warmDone
+	a.builds.Wait()
 	a.warmed.clear()
 	a.engines.clear()
 	a.vad.close()

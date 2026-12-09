@@ -3,10 +3,11 @@ package recognizer
 import "slices"
 
 // cache keeps the most recently used values up to a size, closing those
-// it drops. The current value is never dropped, since it is the newest.
+// it drops. It never drops the value just put, nor one keep holds.
 type cache[V any] struct {
 	size   int
 	close  func(V)
+	keep   func(V) bool
 	values map[string]V
 	order  []string // least recently used first
 }
@@ -36,9 +37,13 @@ func (c *cache[V]) take(k string) (V, bool) {
 func (c *cache[V]) put(k string, v V) {
 	c.values[k] = v
 	c.touch(k)
-	for len(c.order) > c.size {
-		old := c.order[0]
-		c.order = c.order[1:]
+	for i := 0; len(c.order) > c.size && i < len(c.order)-1; {
+		old := c.order[i]
+		if c.keep != nil && c.keep(c.values[old]) {
+			i++
+			continue
+		}
+		c.order = slices.Delete(c.order, i, i+1)
 		c.close(c.values[old])
 		delete(c.values, old)
 	}
