@@ -127,6 +127,7 @@ type relayed struct {
 func (h *home) connect(exe string, parent ...string) *relayed {
 	h.t.Helper()
 	cmd := h.command(exe, parent, "connect", "-parse-only", "-detach=setsid", "-hung-after=1s")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	cmd.Stderr = os.Stderr
@@ -150,8 +151,14 @@ func (h *home) connect(exe string, parent ...string) *relayed {
 
 func (r *relayed) close() {
 	r.in.Close()
-	r.cmd.Process.Kill()
+	r.kill()
 	r.cmd.Wait()
+}
+
+// kill kills the relay with its parent: macOS's time, unlike GNU
+// timeout, leaves its child running.
+func (r *relayed) kill() {
+	syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
 }
 
 // request sends a request and returns its reply, keeping what came
@@ -230,13 +237,17 @@ func TestADaemonServesEveryRelayAndOutlivesThem(t *testing.T) {
 	if h.pid() != pid || !alive(pid) {
 		t.Fatalf("a second relay started another daemon: %d, then %d", pid, h.pid())
 	}
-	a.cmd.Process.Signal(syscall.SIGKILL)
+	a.kill()
 	b.close()
 	time.Sleep(200 * time.Millisecond)
 	if !alive(pid) {
 		t.Fatal("the daemon died with its clients")
 	}
 	st, err := h.incant("status", "-json")
+	for end := time.Now().Add(5 * time.Second); err == nil && !strings.Contains(st, `"clients": []`) && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+		st, err = h.incant("status", "-json")
+	}
 	if err != nil || !strings.Contains(st, `"clients": []`) {
 		t.Errorf("status with no client: %v\n%s", err, st)
 	}
