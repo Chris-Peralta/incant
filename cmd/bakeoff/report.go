@@ -14,6 +14,7 @@ import (
 
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/internal/meanings"
 	"voxmacs/helper/internal/testset"
 )
 
@@ -184,14 +185,14 @@ func metric(s *commandStats) Metric {
 // <text> template.
 type proseCheck struct {
 	file    *grammar.File
-	parsers map[string]*grammar.Parser
+	parsers map[string]*meanings.Parser
 }
 
 func (p *proseCheck) prose(vocab, text string) bool {
 	parser, ok := p.parsers[vocab]
 	if !ok {
 		if g := p.file.Vocabulary(vocab, base.Default()); slices.ContainsFunc(g.Templates, func(t grammar.Template) bool { return t.Text == "<"+grammar.FreeSlot+">" }) {
-			parser, _ = grammar.NewParser(p.file, base.Default(), vocab)
+			parser, _ = meanings.NewParser(p.file, base.Default(), vocab)
 		}
 		p.parsers[vocab] = parser
 	}
@@ -247,7 +248,7 @@ func summarize(dir string) (Summary, error) {
 			if err != nil {
 				return sum, err
 			}
-			check := &proseCheck{file: g, parsers: map[string]*grammar.Parser{}}
+			check := &proseCheck{file: g, parsers: map[string]*meanings.Parser{}}
 			fa := map[string]*FalseAccepts{}
 			for _, r := range recs {
 				f := fa[r.Vocabulary]

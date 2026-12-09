@@ -10,6 +10,7 @@ import (
 
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/internal/meanings"
 	"voxmacs/helper/internal/testset"
 )
 
@@ -38,7 +39,7 @@ func writeSampledScript(name string, spec *testset.Sample) error {
 	if err != nil {
 		return err
 	}
-	parser, err := grammar.NewParser(g, base.Default(), vocab)
+	parser, err := meanings.NewParser(g, base.Default(), vocab)
 	if err != nil {
 		return err
 	}

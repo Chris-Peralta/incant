@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/internal/meanings"
 )
 
 func TestPoissonUpperBound(t *testing.T) {
@@ -28,7 +29,7 @@ func TestTypedProseIsNotAFalseCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := &proseCheck{file: g, parsers: map[string]*grammar.Parser{}}
+	check := &proseCheck{file: g, parsers: map[string]*meanings.Parser{}}
 	for _, c := range []struct {
 		vocab, text string
 		prose       bool

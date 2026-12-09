@@ -34,7 +34,8 @@ type Grammar struct {
 
 // Template is a command's words, as the template language writes them,
 // and the ID the client dispatches on. Chain is "" (it may be chained),
-// ChainAlone (never in a chain) or ChainEnd (it ends one).
+// ChainAlone (never in a chain), ChainStart (it starts one) or ChainEnd
+// (it ends one).
 type Template struct {
 	ID    string `json:"id"`
 	Text  string `json:"text"`
@@ -43,6 +44,7 @@ type Template struct {
 
 const (
 	ChainAlone = "alone"
+	ChainStart = "start"
 	ChainEnd   = "end"
 )
 
@@ -240,7 +242,7 @@ func (g Grammar) Check(b Base) error {
 			return fmt.Errorf("template %q has no id", t.Text)
 		case ids[t.ID]:
 			return fmt.Errorf("template id %q is used twice", t.ID)
-		case t.Chain != "" && t.Chain != ChainAlone && t.Chain != ChainEnd:
+		case t.Chain != "" && t.Chain != ChainAlone && t.Chain != ChainStart && t.Chain != ChainEnd:
 			return fmt.Errorf("template %q: unknown chain mark %q", t.ID, t.Chain)
 		}
 		ids[t.ID] = true

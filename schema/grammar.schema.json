@@ -45,7 +45,7 @@
       }
     },
     "meanings": {
-      "description": "Read under the meanings/1 extension: which list or rule names the action, the command and the fields.",
+      "description": "Read under the meanings/1 extension: which list or rule names the action, the command and the fields, which are targets, and the literals the user renamed.",
       "type": "object"
     }
   },
@@ -62,8 +62,8 @@
         },
         "text": {"description": "The words, in the template language.", "type": "string"},
         "chain": {
-          "description": "Absent: the command may be chained with others. alone: never in a chain. end: ends a chain, as a template ending in <text> does.",
-          "enum": ["alone", "end"]
+          "description": "Absent: the command may be chained with others. alone: never in a chain. start: only the first command of a chain. end: ends a chain, as a template ending in <text> does.",
+          "enum": ["alone", "start", "end"]
         }
       }
     },

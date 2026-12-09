@@ -1,0 +1,588 @@
+{
+ "comment": "SPDX-License-Identifier: Apache-2.0. A grammar of the core schema alone, for a made-up client that controls a computer, and what the engine reports for each input: its commands, each the words it took and the core command (id, parts, values), or null when the grammar says none of it. Heard with the shipped base.",
+ "grammar": {
+  "schema": 1,
+  "templates": [
+   {
+    "id": "scroll",
+    "text": "scroll <direction> [<number>]"
+   },
+   {
+    "id": "focus",
+    "text": "focus <app>"
+   },
+   {
+    "id": "swap",
+    "text": "swap <target> with <target>"
+   },
+   {
+    "id": "bring",
+    "text": "bring <target> to <target:destination>"
+   },
+   {
+    "id": "undo",
+    "text": "{undo that} [please]"
+   },
+   {
+    "id": "type",
+    "text": "type <text>"
+   },
+   {
+    "id": "volume",
+    "text": "volume <quantity>"
+   },
+   {
+    "id": "dictate",
+    "text": "<text>",
+    "chain": "alone"
+   }
+  ],
+  "lists": {
+   "app": [
+    {
+     "words": "browser",
+     "value": {
+      "bundle": "com.example.browser"
+     }
+    },
+    "terminal"
+   ]
+  },
+  "rules": {
+   "direction": [
+    "up",
+    "down"
+   ],
+   "target": [
+    {
+     "text": "<letter>",
+     "id": "letter"
+    },
+    {
+     "text": "line <number>",
+     "id": "line"
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "input": "scroll up",
+   "commands": [
+    {
+     "words": "scroll up",
+     "command": {
+      "id": "scroll",
+      "parts": [
+       {
+        "word": "scroll"
+       },
+       {
+        "capture": "direction",
+        "ref": "direction",
+        "words": "up"
+       },
+       {
+        "optional": false
+       }
+      ],
+      "values": {
+       "direction": {
+        "alt": 0,
+        "parts": [
+         {
+          "word": "up"
+         }
+        ],
+        "values": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "scroll down three",
+   "commands": [
+    {
+     "words": "scroll down three",
+     "command": {
+      "id": "scroll",
+      "parts": [
+       {
+        "word": "scroll"
+       },
+       {
+        "capture": "direction",
+        "ref": "direction",
+        "words": "down"
+       },
+       {
+        "optional": true,
+        "parts": [
+         {
+          "capture": "number",
+          "ref": "number",
+          "words": "three"
+         }
+        ]
+       }
+      ],
+      "values": {
+       "direction": {
+        "alt": 1,
+        "parts": [
+         {
+          "word": "down"
+         }
+        ],
+        "values": {}
+       },
+       "number": "3"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "focus browser",
+   "commands": [
+    {
+     "words": "focus browser",
+     "command": {
+      "id": "focus",
+      "parts": [
+       {
+        "word": "focus"
+       },
+       {
+        "capture": "app",
+        "ref": "app",
+        "words": "browser"
+       }
+      ],
+      "values": {
+       "app": {
+        "bundle": "com.example.browser"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "focus terminal",
+   "commands": [
+    {
+     "words": "focus terminal",
+     "command": {
+      "id": "focus",
+      "parts": [
+       {
+        "word": "focus"
+       },
+       {
+        "capture": "app",
+        "ref": "app",
+        "words": "terminal"
+       }
+      ],
+      "values": {
+       "app": "terminal"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "swap air with line twelve",
+   "commands": [
+    {
+     "words": "swap air with line twelve",
+     "command": {
+      "id": "swap",
+      "parts": [
+       {
+        "word": "swap"
+       },
+       {
+        "capture": "target_1",
+        "ref": "target",
+        "words": "air"
+       },
+       {
+        "word": "with"
+       },
+       {
+        "capture": "target_2",
+        "ref": "target",
+        "words": "line twelve"
+       }
+      ],
+      "values": {
+       "target_1": {
+        "alt": 0,
+        "id": "letter",
+        "parts": [
+         {
+          "capture": "letter",
+          "ref": "letter",
+          "words": "air"
+         }
+        ],
+        "values": {
+         "letter": "a"
+        }
+       },
+       "target_2": {
+        "alt": 1,
+        "id": "line",
+        "parts": [
+         {
+          "word": "line"
+         },
+         {
+          "capture": "number",
+          "ref": "number",
+          "words": "twelve"
+         }
+        ],
+        "values": {
+         "number": "12"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "bring air to bomb",
+   "commands": [
+    {
+     "words": "bring air to bomb",
+     "command": {
+      "id": "bring",
+      "parts": [
+       {
+        "word": "bring"
+       },
+       {
+        "capture": "target",
+        "ref": "target",
+        "words": "air"
+       },
+       {
+        "word": "to"
+       },
+       {
+        "capture": "destination",
+        "ref": "target",
+        "words": "bomb"
+       }
+      ],
+      "values": {
+       "destination": {
+        "alt": 0,
+        "id": "letter",
+        "parts": [
+         {
+          "capture": "letter",
+          "ref": "letter",
+          "words": "bomb"
+         }
+        ],
+        "values": {
+         "letter": "b"
+        }
+       },
+       "target": {
+        "alt": 0,
+        "id": "letter",
+        "parts": [
+         {
+          "capture": "letter",
+          "ref": "letter",
+          "words": "air"
+         }
+        ],
+        "values": {
+         "letter": "a"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "undo that",
+   "commands": [
+    {
+     "words": "undo that",
+     "command": {
+      "id": "undo",
+      "parts": [
+       {
+        "literal": "undo that"
+       },
+       {
+        "optional": false
+       }
+      ],
+      "values": {}
+     }
+    }
+   ]
+  },
+  {
+   "input": "undo that please",
+   "commands": [
+    {
+     "words": "undo that please",
+     "command": {
+      "id": "undo",
+      "parts": [
+       {
+        "literal": "undo that"
+       },
+       {
+        "optional": true,
+        "parts": [
+         {
+          "word": "please"
+         }
+        ]
+       }
+      ],
+      "values": {}
+     }
+    }
+   ]
+  },
+  {
+   "input": "type hello world",
+   "commands": [
+    {
+     "words": "type hello world",
+     "command": {
+      "id": "type",
+      "parts": [
+       {
+        "word": "type"
+       },
+       {
+        "capture": "text",
+        "ref": "text",
+        "words": "hello world"
+       }
+      ],
+      "values": {
+       "text": "hello world"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "volume one point five",
+   "commands": [
+    {
+     "words": "volume one point five",
+     "command": {
+      "id": "volume",
+      "parts": [
+       {
+        "word": "volume"
+       },
+       {
+        "capture": "quantity",
+        "ref": "quantity",
+        "words": "one point five"
+       }
+      ],
+      "values": {
+       "quantity": 1.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "scroll up then focus terminal",
+   "commands": [
+    {
+     "words": "scroll up",
+     "command": {
+      "id": "scroll",
+      "parts": [
+       {
+        "word": "scroll"
+       },
+       {
+        "capture": "direction",
+        "ref": "direction",
+        "words": "up"
+       },
+       {
+        "optional": false
+       }
+      ],
+      "values": {
+       "direction": {
+        "alt": 0,
+        "parts": [
+         {
+          "word": "up"
+         }
+        ],
+        "values": {}
+       }
+      }
+     }
+    },
+    {
+     "words": "focus terminal",
+     "command": {
+      "id": "focus",
+      "parts": [
+       {
+        "word": "focus"
+       },
+       {
+        "capture": "app",
+        "ref": "app",
+        "words": "terminal"
+       }
+      ],
+      "values": {
+       "app": "terminal"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "type hello over scroll down",
+   "commands": [
+    {
+     "words": "type hello",
+     "command": {
+      "id": "type",
+      "parts": [
+       {
+        "word": "type"
+       },
+       {
+        "capture": "text",
+        "ref": "text",
+        "words": "hello"
+       }
+      ],
+      "values": {
+       "text": "hello"
+      }
+     }
+    },
+    {
+     "words": "scroll down",
+     "command": {
+      "id": "scroll",
+      "parts": [
+       {
+        "word": "scroll"
+       },
+       {
+        "capture": "direction",
+        "ref": "direction",
+        "words": "down"
+       },
+       {
+        "optional": false
+       }
+      ],
+      "values": {
+       "direction": {
+        "alt": 1,
+        "parts": [
+         {
+          "word": "down"
+         }
+        ],
+        "values": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "hello there",
+   "commands": [
+    {
+     "words": "hello there",
+     "command": {
+      "id": "dictate",
+      "parts": [
+       {
+        "capture": "text",
+        "ref": "text",
+        "words": "hello there"
+       }
+      ],
+      "values": {
+       "text": "hello there"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "input": "focus browser cancel cancel",
+   "commands": [
+    {
+     "words": "focus browser cancel cancel",
+     "command": {
+      "id": "drop",
+      "parts": [
+       {
+        "word": "focus"
+       },
+       {
+        "word": "browser"
+       },
+       {
+        "word": "cancel"
+       },
+       {
+        "word": "cancel"
+       }
+      ],
+      "values": {}
+     }
+    }
+   ]
+  },
+  {
+   "input": "scroll sideways",
+   "commands": [
+    {
+     "words": "scroll sideways",
+     "command": {
+      "id": "dictate",
+      "parts": [
+       {
+        "capture": "text",
+        "ref": "text",
+        "words": "scroll sideways"
+       }
+      ],
+      "values": {
+       "text": "scroll sideways"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -189,27 +189,76 @@ func (f *File) Literals() []string {
 	return out
 }
 
-// Binding is what one slot, rule or free text matched. A rule's
-// bindings are in Sub, in spoken order.
+// Binding is one part of a parse, in spoken order: a capture of a
+// list, rule or free words, named Name, referring to Ref, Alt the
+// list's entry or the rule's alternative taken, with a rule's parts in
+// Sub; a {literal}, named Literal(Value); a word of the template (no
+// Name); or an [optional] (Opt), its parts in Sub when Said.
 type Binding struct {
 	Name  string
 	Value string
 	Sub   []Binding
+	Ref   string
+	Alt   int
+	Opt   bool
+	Said  bool
+	key   string // the key of the list or rule referred to
+}
+
+// captures is bs without words, a said optional's parts in its place
+// and nothing for an optional not said, at every depth.
+func captures(bs []Binding) []Binding {
+	var out []Binding
+	for _, b := range bs {
+		switch {
+		case b.Opt:
+			out = append(out, captures(b.Sub)...)
+		case b.Name == "":
+		case b.Sub != nil:
+			b.Sub, b.key = append([]Binding{}, captures(b.Sub)...), ""
+			out = append(out, b)
+		default:
+			b.key = ""
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// lastCapture is the last capture or literal of bs, as captures has
+// them, at its top level.
+func lastCapture(bs []Binding) (Binding, bool) {
+	for i := len(bs) - 1; i >= 0; i-- {
+		switch b := bs[i]; {
+		case b.Opt:
+			if c, ok := lastCapture(b.Sub); ok {
+				return c, true
+			}
+		case b.Name != "":
+			return b, true
+		}
+	}
+	return Binding{}, false
 }
 
 // Match is a phrase with what it bound, all of it in Bindings and each
-// command's own in Commands, with the id of its template in IDs and the
-// grammar that template is from in Grammars. Slots holds the first value
-// of each slot, at any depth. Spans are where the free words of each
-// command that has them start and end, as word indexes of Text.
+// command's own in Commands, as captures has them, with the id of its
+// template in IDs and the grammar that template is from in Grammars.
+// Parts are each command's whole parse, and Ranges the words of Text it
+// took, as word indexes. Slots holds the first value of each slot, at
+// any depth. Spans are where the free words of each command that has
+// them start and end.
 type Match struct {
 	Text     string
 	Bindings []Binding
 	Slots    map[string]string
 	Commands [][]Binding
+	Parts    [][]Binding
+	Ranges   [][2]int
 	IDs      []string
 	Grammars []string
 	Spans    [][2]int
+	of       []int
 }
 
 // FreeSlot matches one or more words of any kind.
@@ -220,15 +269,19 @@ const WordSlot = "word"
 
 type Matcher struct {
 	slots     map[string][][]string
+	values    map[string][]json.RawMessage // each list entry's value, nil for its words
+	alts      map[string][]string          // each rule alternative's id
+	base      Base
 	rules     map[string][]seq
 	templates []seq
 	ids       []string // each template's id
 	grammars  []string // the grammar each template is from
 	chain     *chain
 	drop      []string // the drop phrase's words
-	links     []bool // a template another command may follow
-	alone     []bool // a template that is the whole utterance
-	short     []bool // a template that can be one word, joined only through the separator
+	links     []bool   // a template another command may follow
+	alone     []bool   // a template that is the whole utterance
+	first     []bool   // a template only the first command may say
+	short     []bool   // a template that can be one word, joined only through the separator
 	numbers   map[string]bool
 }
 
@@ -258,7 +311,8 @@ func NewMatcher(b Base, g Grammar) (*Matcher, error) {
 // template is alone; then the drop phrase may follow each template that
 // does not end in free words.
 func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, error) {
-	m := &Matcher{slots: map[string][][]string{}, rules: map[string][]seq{}, numbers: map[string]bool{}, drop: strings.Fields(b.Drop)}
+	m := &Matcher{slots: map[string][][]string{}, values: map[string][]json.RawMessage{}, alts: map[string][]string{},
+		rules: map[string][]seq{}, numbers: map[string]bool{}, drop: strings.Fields(b.Drop), base: b}
 	base := Grammar{Lists: map[string][]Entry{WakeName: Words(b.Wake)}, Rules: b.Rules}
 	maps.Copy(base.Lists, b.Lists)
 	r := resolver{m: m, b: b, base: b.Names(), client: client, done: map[string]bool{}}
@@ -288,7 +342,8 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 			m.ids = append(m.ids, t.ID)
 			m.grammars = append(m.grammars, n)
 			m.alone = append(m.alone, t.Chain == ChainAlone)
-			m.links = append(m.links, t.Chain == "" && !s.endsFree())
+			m.first = append(m.first, t.Chain == ChainStart)
+			m.links = append(m.links, (t.Chain == "" || t.Chain == ChainStart) && !s.endsFree())
 		}
 	}
 	if slices.Contains(m.alone, false) {
@@ -296,7 +351,7 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 	} else {
 		for i, t := range m.templates {
 			if m.dropsAfter(t) {
-				m.templates[i] = append(t, node{isOpt: true, optional: seq{{literal: m.drop}}})
+				m.templates[i] = append(t, node{isOpt: true, hidden: true, optional: seq{{literal: m.drop}}})
 			}
 		}
 	}
@@ -396,8 +451,10 @@ func (r *resolver) define(n string, g Grammar) error {
 	for name, entries := range g.Lists {
 		k := key(n, name)
 		r.m.slots[k] = [][]string{}
+		r.m.values[k] = nil
 		for _, e := range entries {
 			r.m.slots[k] = append(r.m.slots[k], strings.Fields(strings.ToLower(e.Words)))
+			r.m.values[k] = append(r.m.values[k], e.Value)
 		}
 	}
 	for name, alts := range g.Rules {
@@ -410,6 +467,7 @@ func (r *resolver) define(n string, g Grammar) error {
 				return fmt.Errorf("%srule %s %q: %w", inGrammar(n), name, a.Text, err)
 			}
 			r.m.rules[key(n, name)] = append(r.m.rules[key(n, name)], s)
+			r.m.alts[key(n, name)] = append(r.m.alts[key(n, name)], a.ID)
 		}
 	}
 	return nil
@@ -552,8 +610,10 @@ func (m *Matcher) Match(text string) (Match, bool) {
 		return Match{}, false
 	}
 	var bs []Binding
-	for _, c := range p.parts {
-		bs = append(bs, c...)
+	commands := make([][]Binding, len(p.parts))
+	for i, c := range p.parts {
+		commands[i] = captures(c)
+		bs = append(bs, commands[i]...)
 	}
 	slots := map[string]string{}
 	var flatten func([]Binding)
@@ -567,7 +627,7 @@ func (m *Matcher) Match(text string) (Match, bool) {
 		}
 	}
 	flatten(bs)
-	match := Match{Text: text, Bindings: bs, Slots: slots, Commands: p.parts, Spans: p.spans}
+	match := Match{Text: text, Bindings: bs, Slots: slots, Commands: commands, Parts: p.parts, Ranges: p.ranges, Spans: p.spans, of: p.of}
 	for _, t := range p.of {
 		match.IDs = append(match.IDs, m.ids[t])
 		match.Grammars = append(match.Grammars, m.grammars[t])
@@ -718,7 +778,8 @@ func editDistance(a, b string) int {
 // when commands is 0.
 type parse struct {
 	parts    [][]Binding
-	of       []int // the template of each command
+	of       []int    // the template of each command
+	ranges   [][2]int // the words each command took
 	free     int
 	spans    [][2]int
 	commands int
@@ -730,8 +791,8 @@ func (p parse) better(q parse) bool {
 
 // freeWords is how many words of bs end it as free words.
 func freeWords(bs []Binding) int {
-	if n := len(bs); n > 0 && bs[n-1].Name == FreeSlot {
-		return len(strings.Fields(bs[n-1].Value))
+	if b, ok := lastCapture(bs); ok && b.Name == FreeSlot {
+		return len(strings.Fields(b.Value))
 	}
 	return 0
 }
@@ -755,7 +816,7 @@ func anyWords(bs []Binding) int {
 func (m *Matcher) utterance(words []string) parse {
 	var best parse
 	whole := func(t int, bs []Binding) {
-		p := parse{parts: [][]Binding{bs}, of: []int{t}, free: anyWords(bs), commands: 1}
+		p := parse{parts: [][]Binding{bs}, of: []int{t}, ranges: [][2]int{{0, len(words)}}, free: anyWords(bs), commands: 1}
 		if n := freeWords(bs); n > 0 {
 			p.spans = [][2]int{{len(words) - n, len(words)}}
 		}
@@ -811,7 +872,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 	}
 	var best parse
 	for t, tm := range m.templates {
-		if m.alone[t] || joined && m.short[t] {
+		if m.alone[t] || joined && m.short[t] || m.first[t] && i > 0 {
 			continue
 		}
 		m.seq(tm, words[i:], nil, func(rest []string, bs []Binding) {
@@ -821,7 +882,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 			}
 			try := func(after parse) {
 				p := parse{parts: append([][]Binding{bs}, after.parts...), of: append([]int{t}, after.of...), spans: after.spans,
-					free: after.free + anyWords(bs), commands: after.commands + 1}
+					ranges: append([][2]int{{i, j}}, after.ranges...), free: after.free + anyWords(bs), commands: after.commands + 1}
 				if n := freeWords(bs); n > 0 {
 					p.spans = append([][2]int{{j - n, j}}, p.spans...)
 				}
@@ -887,9 +948,14 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 		return
 	}
 	switch {
-	case n.isOpt:
+	case n.isOpt && n.hidden:
 		m.seq(n.optional, words, bs, next)
 		next(words, bs)
+	case n.isOpt:
+		m.seq(n.optional, words, nil, func(rest []string, sub []Binding) {
+			next(rest, bind(Binding{Opt: true, Said: true, Sub: append([]Binding{}, sub...)}))
+		})
+		next(words, bind(Binding{Opt: true}))
 	case n.literal != nil:
 		if len(words) >= len(n.literal) && slices.Equal(words[:len(n.literal)], n.literal) {
 			lit := strings.Join(n.literal, " ")
@@ -897,29 +963,29 @@ func (m *Matcher) seq(s seq, words []string, bs []Binding, k func([]string, []Bi
 		}
 	case n.slot == WordSlot:
 		if len(words) > 0 {
-			next(words[1:], bind(Binding{Name: WordSlot, Value: words[0]}))
+			next(words[1:], bind(Binding{Name: WordSlot, Ref: WordSlot, Value: words[0]}))
 		}
 	case n.slot == FreeSlot:
 		for i := len(words); i >= 1; i-- {
-			next(words[i:], bind(Binding{Name: FreeSlot, Value: strings.Join(words[:i], " ")}))
+			next(words[i:], bind(Binding{Name: FreeSlot, Ref: FreeSlot, Value: strings.Join(words[:i], " ")}))
 		}
 	case n.slot != "":
 		if alts, ok := m.rules[n.slot]; ok {
-			for _, a := range alts {
+			for i, a := range alts {
 				m.seq(a, words, nil, func(rest []string, sub []Binding) {
-					next(rest, bind(Binding{Name: n.capture, Sub: append([]Binding{}, sub...)}))
+					next(rest, bind(Binding{Name: n.capture, Ref: n.name, key: n.slot, Alt: i, Sub: append([]Binding{}, sub...)}))
 				})
 			}
 			return
 		}
-		for _, e := range m.slots[n.slot] {
+		for i, e := range m.slots[n.slot] {
 			if len(e) > 0 && len(words) >= len(e) && slices.Equal(words[:len(e)], e) {
-				next(words[len(e):], bind(Binding{Name: n.capture, Value: strings.Join(e, " ")}))
+				next(words[len(e):], bind(Binding{Name: n.capture, Ref: n.name, key: n.slot, Alt: i, Value: strings.Join(e, " ")}))
 			}
 		}
 	default:
 		if len(words) > 0 && words[0] == n.word {
-			next(words[1:], bs)
+			next(words[1:], bind(Binding{Value: n.word}))
 		}
 	}
 }
@@ -974,6 +1040,7 @@ type node struct {
 	literal  []string // a {renamable literal}'s words
 	optional seq
 	isOpt    bool
+	hidden   bool // an optional the matcher adds, bound as its parts
 	repeat   bool // said one or more times, written word+ or <slot>+
 }
 

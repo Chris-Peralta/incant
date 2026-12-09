@@ -2,7 +2,6 @@ package grammar
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,57 +57,6 @@ func chained(g Grammar, ends ...string) Grammar {
 		}
 	}
 	return g
-}
-
-func TestConformance(t *testing.T) {
-	f, err := Load(repoFile(t, "vocabulary.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(repoFile(t, "conformance.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var conf struct {
-		RuntimeSlots map[string][]string `json:"runtime_slots"`
-		Cases        []struct {
-			Vocabulary string              `json:"vocabulary"`
-			Slots      map[string][]string `json:"slots"` // runtime slots of this case alone
-			Input      string              `json:"input"`
-			Expect     *Command            `json:"expect"` // only its command or action; Elisp checks the rest
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(data, &conf); err != nil {
-		t.Fatal(err)
-	}
-	for name, words := range conf.RuntimeSlots {
-		f.Slots[name] = words
-	}
-	parsers := map[string]*Parser{}
-	for _, c := range conf.Cases {
-		p, ok := parsers[c.Vocabulary]
-		if !ok || c.Slots != nil {
-			g := *f
-			g.Slots = maps.Clone(f.Slots)
-			maps.Copy(g.Slots, c.Slots)
-			p, err = NewParser(&g, shipped(t), c.Vocabulary)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if c.Slots == nil {
-				parsers[c.Vocabulary] = p
-			}
-		}
-		got, ok := p.Parse(c.Input)
-		switch {
-		case c.Expect == nil && ok:
-			t.Errorf("%s %q: want rejection, got %+v", c.Vocabulary, c.Input, got)
-		case c.Expect != nil && !ok:
-			t.Errorf("%s %q: want %+v, got rejection", c.Vocabulary, c.Input, *c.Expect)
-		case c.Expect != nil && !reflect.DeepEqual(got, *c.Expect):
-			t.Errorf("%s %q: want %+v, got %+v", c.Vocabulary, c.Input, *c.Expect, got)
-		}
-	}
 }
 
 func TestVocabularyWordsAreDistinct(t *testing.T) {
@@ -200,8 +148,8 @@ func TestRulesBindInSpokenOrder(t *testing.T) {
 	}
 	got, ok := m.Match("swap red air with bomb")
 	want := []Binding{
-		{Name: "target", Sub: []Binding{{Name: "color", Value: "red"}, {Name: "letter", Value: "air"}}},
-		{Name: "target", Sub: []Binding{{Name: "letter", Value: "bomb"}}},
+		{Name: "target", Ref: "target", Sub: []Binding{{Name: "color", Ref: "color", Value: "red"}, {Name: "letter", Ref: "letter", Value: "air"}}},
+		{Name: "target", Ref: "target", Sub: []Binding{{Name: "letter", Ref: "letter", Value: "bomb", Alt: 1}}},
 	}
 	if !ok || !reflect.DeepEqual(got.Bindings, want) {
 		t.Fatalf("got %+v, %v", got.Bindings, ok)
@@ -367,23 +315,5 @@ func TestRedictatedReplacesEachDictationBetweenEnders(t *testing.T) {
 		if got, ok := m.Redictated(match, strings.Fields(c.heard)); ok {
 			t.Errorf("%q heard as %q: got %q, want rejection", c.graph, c.heard, got)
 		}
-	}
-}
-
-func TestChainNeedsEveryCommandToNameSomething(t *testing.T) {
-	f, err := Load(repoFile(t, "vocabulary.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Templates["awake"] = append(f.Templates["awake"], "hello there")
-	p, err := NewParser(f, shipped(t), "awake")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := p.Parse("chuck air then press bomb"); !ok {
-		t.Error("chain of named commands rejected")
-	}
-	if got, ok := p.Parse("chuck air then hello there"); ok {
-		t.Errorf("chain ending in an unnamed command: got %+v, want rejection", got)
 	}
 }

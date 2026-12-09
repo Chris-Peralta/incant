@@ -536,6 +536,8 @@
     {"vocabulary": "dictation", "input": "copy to vocabulary as cube control", "expect": {"command": "copy to vocabulary", "text": "cube control"}},
     {"vocabulary": "dictation", "input": "copy to replacements as cooper netties", "expect": {"command": "copy to replacements", "text": "cooper netties"}},
     {"vocabulary": "dictation", "input": "hello world cancel cancel", "expect": {"command": "cancel cancel"}},
+    {"vocabulary": "dictation", "input": "scratch that cancel cancel", "expect": {"command": "cancel cancel"}},
+    {"vocabulary": "awake", "input": "funk wrap format print line seek value error", "expect": {"action": "funk wrap", "modifiers": [{"type": "containing", "scope": "line"}], "search": "value error", "name": "format print"}},
     {"vocabulary": "dictation", "input": "", "expect": null},
     {"vocabulary": "mixed", "input": "chuck air", "expect": {"action": "chuck", "color": "default", "letter": "air"}},
     {"vocabulary": "mixed", "input": "cap", "expect": {"command": "key", "keys": [["cap"]]}},

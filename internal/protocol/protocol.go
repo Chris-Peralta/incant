@@ -10,7 +10,7 @@ import (
 	"voxmacs/helper/internal/grammar"
 )
 
-const Version = 1
+const Version = 2
 
 // Out is any message from the helper. Zero fields are omitted.
 type Out struct {
@@ -19,9 +19,11 @@ type Out struct {
 	Recognizer   string       `json:"recognizer,omitempty"`
 	Mode         string       `json:"mode,omitempty"`
 	Version      string       `json:"version,omitempty"`
-	Dictation    bool         `json:"dictation,omitempty"` // hello: a dictation model is loaded
+	Dictation    bool         `json:"dictation,omitempty"`  // hello: a dictation model is loaded
+	ParseOnly    bool         `json:"parse_only,omitempty"` // hello: no model or microphone, only parse
 	Text         string       `json:"text,omitempty"`
 	Seq          *int64       `json:"seq,omitempty"`
+	ID           *int64       `json:"id,omitempty"` // parsed: the parse request's
 	StartMs      *int64       `json:"start_ms,omitempty"`
 	EndMs        *int64       `json:"end_ms,omitempty"`
 	LatencyMs    *int64       `json:"latency_ms,omitempty"`
@@ -30,6 +32,8 @@ type Out struct {
 	Code         string       `json:"code,omitempty"`
 	Message      string       `json:"message,omitempty"`
 	Level        *LevelReport `json:"level,omitempty"` // audio_level
+	// Commands are a phrase's, or a parse's, each with the words it took.
+	Commands []grammar.Spoken `json:"commands,omitempty"`
 }
 
 // LevelReport is how loud the input was, in dB relative to full scale.
@@ -51,10 +55,14 @@ type Grammar = grammar.Grammar
 
 // In is any message from Emacs. set_base carries Base, the user's
 // change to the base vocabulary, which later grammars are heard with.
+// parse carries Text, parsed with the vocabulary last set as Name, or
+// the one listened with when Name is empty, and its answer the ID.
 type In struct {
 	Type    string              `json:"type"`
 	Seq     int64               `json:"seq"`
+	ID      int64               `json:"id"`
 	Name    string              `json:"name"`
+	Text    string              `json:"text"`
 	Grammar Grammar             `json:"grammar"`
 	Base    *grammar.BaseChange `json:"base,omitempty"`
 }

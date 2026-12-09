@@ -73,6 +73,16 @@ func TestAloneTemplatesAreNotChained(t *testing.T) {
 	rejects(t, m, "go home then stop now", "stop now then go home", "sleep then go home")
 }
 
+func TestStartTemplatesOnlyStartAChain(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+		{"id": "a", "text": "go home"}, {"id": "b", "text": "begin", "chain": "start"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "begin", "begin then go home")
+	rejects(t, m, "go home then begin", "begin then begin")
+}
+
 func TestRefusedGrammars(t *testing.T) {
 	for _, c := range []struct{ grammar, error string }{
 		{`{"schema": 2, "templates": []}`, "grammar schema 2: this engine reads schema 1"},
@@ -80,7 +90,7 @@ func TestRefusedGrammars(t *testing.T) {
 		{`{"schema": 1, "meanings": {}, "templates": []}`, "meanings without the meanings/1 extension"},
 		{`{"schema": 1, "templates": [{"id": "", "text": "go"}]}`, "has no id"},
 		{`{"schema": 1, "templates": [{"id": "x", "text": "go"}, {"id": "x", "text": "come"}]}`, "used twice"},
-		{`{"schema": 1, "templates": [{"id": "x", "text": "go", "chain": "first"}]}`, "unknown chain mark"},
+		{`{"schema": 1, "templates": [{"id": "x", "text": "go", "chain": "last"}]}`, "unknown chain mark"},
 		{`{"schema": 1, "templates": [], "lists": {"letter": ["a"]}}`, "<letter> is the base's"},
 		{`{"schema": 1, "templates": [], "rules": {"number": ["one"]}}`, "<number> is the base's"},
 		{`{"schema": 1, "templates": [], "lists": {"text": ["a"]}}`, "<text> is the base's or reserved"},
@@ -160,8 +170,7 @@ func TestCapturesAreNamed(t *testing.T) {
 }
 
 func TestDigitsAndQuantity(t *testing.T) {
-	b := base.Default()
-	m, err := grammar.NewMatcher(b, core(t, `{"schema": 1, "templates": [
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
 		{"id": "pin", "text": "pin <digits>"}, {"id": "volume", "text": "volume <quantity>"}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -170,15 +179,38 @@ func TestDigitsAndQuantity(t *testing.T) {
 		"fifteen hundred": 1500, "one thousand five hundred": 1500, "one point five": 1.5,
 		"two million three hundred thousand": 2300000, "twelve": 12,
 	} {
-		accepts(t, m, "volume "+words)
-		if got, ok := base.Quantity(b, words); !ok || got != want {
-			t.Errorf("Quantity(%q) = %v, %v, want %v", words, got, ok, want)
+		if got := value(t, m, "volume "+words, "quantity"); got != want {
+			t.Errorf("volume %s: %v, want %v", words, got, want)
 		}
 	}
-	accepts(t, m, "pin zero four five one")
-	if got, ok := base.Digits(b, "zero four five one"); !ok || got != "0451" {
-		t.Errorf("Digits = %q, %v", got, ok)
+	if got := value(t, m, "pin zero four five one", "digits"); got != "0451" {
+		t.Errorf("pin zero four five one: %v", got)
 	}
+}
+
+// value is the value of the capture name in the one command text says,
+// as a client reads it.
+func value(t *testing.T, m *grammar.Matcher, text, name string) any {
+	t.Helper()
+	got, ok := m.Parse(text)
+	if !ok || len(got) != 1 {
+		t.Fatalf("%q: %v, %v", text, got, ok)
+	}
+	return decoded(t, got[0].Command)["values"].(map[string]any)[name]
+}
+
+// decoded is c as a client decodes its JSON.
+func decoded(t *testing.T, c grammar.Command) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestQuantityAndDigitsEnterOnlyTheGraphsThatUseThem(t *testing.T) {
@@ -340,7 +372,7 @@ func TestSchemaFileDescribesTheGrammar(t *testing.T) {
 	}
 	var chain struct{ Enum []string }
 	json.Unmarshal(schema.Defs["template"].Properties["chain"], &chain)
-	if !slices.Equal(chain.Enum, []string{grammar.ChainAlone, grammar.ChainEnd}) {
+	if !slices.Equal(chain.Enum, []string{grammar.ChainAlone, grammar.ChainStart, grammar.ChainEnd}) {
 		t.Errorf("chain marks %v", chain.Enum)
 	}
 }
@@ -384,4 +416,44 @@ func TestVocabularySendsWhatACaptureRefersTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	accepts(t, m, "bring red to red")
+}
+
+// TestCoreConformance reads the core's conformance file: a grammar of
+// the core alone, and each input's commands as a client decodes them.
+func TestCoreConformance(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "schema", "core-conformance.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conf struct {
+		Grammar grammar.Grammar `json:"grammar"`
+		Cases   []struct {
+			Input    string `json:"input"`
+			Commands any    `json:"commands"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &conf); err != nil {
+		t.Fatal(err)
+	}
+	m, err := grammar.NewMatcher(base.Default(), conf.Grammar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range conf.Cases {
+		said, ok := m.Parse(c.Input)
+		if !ok {
+			said = nil
+		}
+		data, err := json.Marshal(said)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got any
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, c.Commands) {
+			t.Errorf("%q: got %s", c.Input, data)
+		}
+	}
 }
