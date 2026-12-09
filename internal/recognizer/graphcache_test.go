@@ -1,0 +1,53 @@
+package recognizer
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"voxmacs/helper/base"
+	"voxmacs/helper/internal/grammar"
+)
+
+func cachedVocabulary(names ...string) Vocabulary {
+	g := map[string]grammar.Grammar{
+		names[0]: {Schema: 1, Templates: []grammar.Template{{ID: "go", Text: "go <place>"}}, Uses: []string{names[1]}},
+		names[1]: {Schema: 1, Lists: map[string][]grammar.Entry{"place": grammar.Words("home", "work")}},
+	}
+	return Vocabulary{Client: g, Listen: names[:1], Base: base.Default()}
+}
+
+func TestACachedGraphIsFoundForTheSameGrammarsNamedOtherwise(t *testing.T) {
+	c := graphCache{dir: t.TempDir(), keep: 4}
+	cfg := Config{ModelDir: t.TempDir()}
+	if _, err := c.put(c.key(cfg, cachedVocabulary("awake~0", "places"), 1, 1), newFst()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.get(c.key(cfg, cachedVocabulary("awake", "spots"), 1, 1)); !ok {
+		t.Error("the same grammars under other names are built again")
+	}
+	other := cachedVocabulary("awake", "spots")
+	other.Client["spots"] = grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"place": grammar.Words("home")}}
+	if _, ok := c.get(c.key(cfg, other, 1, 1)); ok {
+		t.Error("other grammars found the cached graph")
+	}
+}
+
+func TestACachedGraphIsNotFoundWithOtherTokens(t *testing.T) {
+	c := graphCache{dir: t.TempDir(), keep: 4}
+	cfg := Config{ModelDir: t.TempDir()}
+	tokens := func(text string) {
+		if err := os.WriteFile(filepath.Join(cfg.ModelDir, "tokens.txt"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := cachedVocabulary("awake", "places")
+	tokens("a 0\nb 1\n")
+	if _, err := c.put(c.key(cfg, v, 1, 1), newFst()); err != nil {
+		t.Fatal(err)
+	}
+	tokens("a 0\nc 1\n")
+	if _, ok := c.get(c.key(cfg, v, 1, 1)); ok {
+		t.Error("a graph built for other tokens was found")
+	}
+}

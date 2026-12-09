@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
@@ -14,7 +15,8 @@ import (
 )
 
 // engineFactory builds a streaming recognizer specialised to a vocabulary.
-type engineFactory func(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (*sherpa.OnlineRecognizer, error)
+// cached is whether a graph built earlier was used.
+type engineFactory func(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (rec *sherpa.OnlineRecognizer, cached bool, err error)
 
 type asrEngine struct {
 	rec     *sherpa.OnlineRecognizer
@@ -24,6 +26,7 @@ type asrEngine struct {
 	// for the endpoint. Used for the wake-only vocabulary, so a command
 	// spoken right after the wake phrase is not glued onto it.
 	early bool
+	built Build
 }
 
 // asr runs the hotwords and ctc modes, which share streaming, endpointing
@@ -100,22 +103,31 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	return a, nil
 }
 
-func (a *asr) engine(v Vocabulary) (*asrEngine, error) {
+func (a *asr) engine(v Vocabulary) (*asrEngine, Build, error) {
 	k := v.key()
 	if e, ok := a.engines.get(k); ok {
-		return e, nil
+		return e, Build{Reused: true}, nil
 	}
 	a.warmMu.Lock()
 	e, ok := a.warmed.take(k)
 	a.warmMu.Unlock()
-	if !ok {
-		var err error
-		if e, err = a.build(v); err != nil {
-			return nil, err
-		}
+	if ok {
+		a.engines.put(k, e)
+		return e, Build{Reused: true}, nil
+	}
+	e, err := a.build(v)
+	if err != nil {
+		return nil, Build{}, err
 	}
 	a.engines.put(k, e)
-	return e, nil
+	return e, e.built, nil
+}
+
+// Prepare builds v's recognizer, unless it is built, without listening
+// with it.
+func (a *asr) Prepare(v Vocabulary) (Build, error) {
+	_, b, err := a.engine(v)
+	return b, err
 }
 
 func (a *asr) build(v Vocabulary) (*asrEngine, error) {
@@ -127,11 +139,13 @@ func (a *asr) build(v Vocabulary) (*asrEngine, error) {
 	if err != nil {
 		return nil, err
 	}
-	rec, err := a.factory(a.cfg, v, m, a.tv, dir)
+	start := time.Now()
+	rec, cached, err := a.factory(a.cfg, v, m, a.tv, dir)
 	if err != nil {
 		return nil, err
 	}
-	return &asrEngine{rec: rec, matcher: m, dir: dir, early: v.literalOnly()}, nil
+	return &asrEngine{rec: rec, matcher: m, dir: dir, early: v.literalOnly(),
+		built: Build{GraphCached: cached, Took: time.Since(start)}}, nil
 }
 
 // Warm queues building the recognizer for v in the background, unless it
@@ -175,7 +189,7 @@ func (a *asr) warmLoop() {
 // audio from the end of the last phrase, so speech that followed it is
 // decoded under the new vocabulary.
 func (a *asr) SetVocabulary(v Vocabulary) error {
-	e, err := a.engine(v)
+	e, _, err := a.engine(v)
 	if err != nil {
 		return err
 	}

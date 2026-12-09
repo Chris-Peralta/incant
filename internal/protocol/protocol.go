@@ -1,97 +1,373 @@
-// Package protocol defines the JSON-lines messages between voiced and Emacs.
+// Package protocol is the engine's protocol with its clients: JSON-RPC
+// 2.0 messages framed by Content-Length headers, as LSP's. Each
+// method's params and result are the types below; helper/schema's
+// protocol.md describes them.
 package protocol
 
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/textproto"
+	"strconv"
+	"strings"
 	"sync"
 
 	"voxmacs/helper/internal/grammar"
 )
 
-const Version = 2
+// Version is the protocol's, versioned apart from the grammar schema.
+const Version = 3
 
-// Out is any message from the helper. Zero fields are omitted.
-type Out struct {
-	Type         string       `json:"type"`
-	Protocol     int          `json:"protocol,omitempty"`
-	Recognizer   string       `json:"recognizer,omitempty"`
-	Mode         string       `json:"mode,omitempty"`
-	Version      string       `json:"version,omitempty"`
-	Dictation    bool         `json:"dictation,omitempty"`  // hello: a dictation model is loaded
-	ParseOnly    bool         `json:"parse_only,omitempty"` // hello: no model or microphone, only parse
-	Text         string       `json:"text,omitempty"`
-	Seq          *int64       `json:"seq,omitempty"`
-	ID           *int64       `json:"id,omitempty"` // parsed: the parse request's
-	StartMs      *int64       `json:"start_ms,omitempty"`
-	EndMs        *int64       `json:"end_ms,omitempty"`
-	LatencyMs    *int64       `json:"latency_ms,omitempty"`
-	Confidence   float32      `json:"confidence,omitempty"`
-	Alternatives []string     `json:"alternatives,omitempty"`
-	Code         string       `json:"code,omitempty"`
-	Message      string       `json:"message,omitempty"`
-	Level        *LevelReport `json:"level,omitempty"` // audio_level
-	// Commands are a phrase's, or a parse's, each with the words it took.
-	Commands []grammar.Spoken `json:"commands,omitempty"`
+// Message is any JSON-RPC message: a request (ID and Method), a
+// notification (Method alone) or a reply (ID, and Result or Error).
+type Message struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty"`
 }
 
-// LevelReport is how loud the input was, in dB relative to full scale.
-// Problems name what would hurt recognition: "quiet", "clipping",
-// "noisy", or "no_speech" when the stretch held no speech to judge the
-// level by.
+func (m Message) IsRequest() bool      { return m.Method != "" && m.ID != nil }
+func (m Message) IsNotification() bool { return m.Method != "" && m.ID == nil }
+
+// Error is a JSON-RPC error.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// JSON-RPC's error codes, and the engine's own.
+const (
+	ParseError     = -32700
+	InvalidRequest = -32600
+	MethodNotFound = -32601
+	InvalidParams  = -32602
+	InternalError  = -32603
+	// NotInitialized answers a request before initialize, as LSP's.
+	NotInitialized = -32002
+	// Unsupported refuses an initialize whose versions the engine does
+	// not speak.
+	Unsupported = -32001
+	// Failed is a request the engine understood and could not do: a
+	// grammar it refuses, a microphone it cannot open.
+	Failed = -32000
+)
+
+// Errorf is a Failed error.
+func Errorf(format string, args ...any) *Error {
+	return &Error{Code: Failed, Message: fmt.Sprintf(format, args...)}
+}
+
+// Conn reads and writes framed messages. Writes may come from any
+// goroutine.
+type Conn struct {
+	r  *bufio.Reader
+	mu sync.Mutex
+	w  io.Writer
+	id int64
+}
+
+func NewConn(r io.Reader, w io.Writer) *Conn {
+	return &Conn{r: bufio.NewReaderSize(r, 1<<16), w: w}
+}
+
+// Read is the next message. A message that is not JSON comes back as a
+// *Error with ParseError, and the connection can still be read; any
+// other error ends it.
+func (c *Conn) Read() (Message, error) {
+	headers, err := textproto.NewReader(c.r).ReadMIMEHeader()
+	if err != nil {
+		return Message{}, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(headers.Get("Content-Length")))
+	if err != nil || n < 0 {
+		return Message{}, fmt.Errorf("bad Content-Length %q", headers.Get("Content-Length"))
+	}
+	body := make([]byte, n)
+	if _, err := io.ReadFull(c.r, body); err != nil {
+		return Message{}, err
+	}
+	var m Message
+	if err := json.Unmarshal(body, &m); err != nil {
+		return Message{}, &Error{Code: ParseError, Message: err.Error()}
+	}
+	return m, nil
+}
+
+func (c *Conn) write(m Message) error {
+	m.JSONRPC = "2.0"
+	body, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := fmt.Fprintf(c.w, "Content-Length: %d\r\n\r\n", len(body)); err != nil {
+		return err
+	}
+	_, err = c.w.Write(body)
+	return err
+}
+
+func raw(v any) (json.RawMessage, error) {
+	if v == nil {
+		return json.RawMessage("null"), nil
+	}
+	return json.Marshal(v)
+}
+
+// Notify sends a notification.
+func (c *Conn) Notify(method string, params any) error {
+	p, err := raw(params)
+	if err != nil {
+		return err
+	}
+	return c.write(Message{Method: method, Params: p})
+}
+
+// Request sends a request and returns its ID, which the reply carries.
+func (c *Conn) Request(method string, params any) (int64, error) {
+	p, err := raw(params)
+	if err != nil {
+		return 0, err
+	}
+	c.mu.Lock()
+	c.id++
+	id := c.id
+	c.mu.Unlock()
+	return id, c.write(Message{ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: p})
+}
+
+// Reply answers the request id with result, or with err when it is not
+// nil.
+func (c *Conn) Reply(id json.RawMessage, result any, err *Error) error {
+	if err != nil {
+		return c.write(Message{ID: id, Error: err})
+	}
+	r, merr := raw(result)
+	if merr != nil {
+		return merr
+	}
+	return c.write(Message{ID: id, Result: r})
+}
+
+// Roles a client takes at initialize.
+const (
+	Owner    = "owner"
+	Observer = "observer"
+)
+
+// InitializeParams: the versions the client speaks, its name and role,
+// and whether it answers phrases (Answer) and wants rejected phrases
+// explained (Debug). Token is for an endpoint that needs one; unused
+// over stdio.
+type InitializeParams struct {
+	ProtocolVersion int    `json:"protocolVersion"`
+	SchemaVersion   int    `json:"schemaVersion"`
+	ClientName      string `json:"clientName"`
+	Role            string `json:"role,omitempty"`
+	Answer          bool   `json:"answer,omitempty"`
+	Debug           bool   `json:"debug,omitempty"`
+	Token           string `json:"token,omitempty"`
+}
+
+type InitializeResult struct {
+	EngineVersion   string       `json:"engineVersion"`
+	ProtocolVersion int          `json:"protocolVersion"`
+	SchemaVersion   int          `json:"schemaVersion"`
+	BaseVersion     int          `json:"baseVersion"`
+	Capabilities    Capabilities `json:"capabilities"`
+	State           State        `json:"state"`
+}
+
+// Capabilities: what the engine runs with. ParseOnly is an engine that
+// loads no model and opens no microphone, and only parses.
+type Capabilities struct {
+	Recognizer string `json:"recognizer,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	FrontEnd   string `json:"frontEnd,omitempty"`
+	Dictation  bool   `json:"dictation"`
+	ParseOnly  bool   `json:"parseOnly"`
+}
+
+type SetBaseParams struct {
+	Change grammar.BaseChange `json:"change"`
+}
+
+// SetGrammarParams: a grammar by Name. Hash is the client's name for
+// its content; Grammar may be left out when the engine has a grammar
+// with that hash.
+type SetGrammarParams struct {
+	Name    string           `json:"name"`
+	Hash    string           `json:"hash,omitempty"`
+	Grammar *grammar.Grammar `json:"grammar,omitempty"`
+}
+
+// SetGrammarResult: whether the grammar's graph was built (Compiled),
+// or reused from the cache; false too for a grammar not listened with,
+// which is built once it is.
+type SetGrammarResult struct {
+	Compiled bool `json:"compiled"`
+}
+
+// SetListParams: the new entries of one list of a grammar already sent,
+// and Hash, the client's name for the grammar they make.
+type SetListParams struct {
+	Grammar string          `json:"grammar"`
+	List    string          `json:"list"`
+	Entries []grammar.Entry `json:"entries"`
+	Hash    string          `json:"hash,omitempty"`
+}
+
+// SetContextParams: the grammars to listen with, in priority order.
+type SetContextParams struct {
+	Grammars []string `json:"grammars"`
+}
+
+// WarmContextParams: contexts, each a list of grammars already sent,
+// the client expects to listen with, built while the engine is idle.
+type WarmContextParams struct {
+	Contexts [][]string `json:"contexts"`
+}
+
+// ParseParams: words to parse as if heard, with Grammars, or the
+// context listened with when empty, or asleep with only the wake
+// phrase.
+type ParseParams struct {
+	Text     string   `json:"text"`
+	Grammars []string `json:"grammars,omitempty"`
+	Asleep   bool     `json:"asleep,omitempty"`
+}
+
+// ParseResult: the commands, none when the words say none; Sleep when
+// they end with the sleep words, Wake when they are the wake phrase.
+// Parsing changes no state.
+type ParseResult struct {
+	Commands []grammar.Spoken `json:"commands"`
+	Sleep    bool             `json:"sleep,omitempty"`
+	Wake     bool             `json:"wake,omitempty"`
+}
+
+// ListenParams: Hold to hear only from now until Release, which ends
+// the utterance at once; Open to hear always again, without holding.
+type ListenParams struct {
+	Action string `json:"action"`
+}
+
+const (
+	Hold    = "hold"
+	Release = "release"
+	Open    = "open"
+)
+
+type Microphone struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Default bool   `json:"default,omitempty"`
+}
+
+// Microphones: the capture devices, and the ID of the one chosen, empty
+// for the system's default.
+type Microphones struct {
+	Devices []Microphone `json:"devices"`
+	Chosen  string       `json:"chosen"`
+}
+
+// SetMicrophoneParams: a device's ID, or empty for the default.
+type SetMicrophoneParams struct {
+	ID string `json:"id"`
+}
+
+// RecordParams: a WAV file to record the input to from now, or empty to
+// stop recording.
+type RecordParams struct {
+	Path string `json:"path"`
+}
+
+// Phrase is a recognized utterance and the commands it parses into.
+// Times are milliseconds of audio since the engine started listening;
+// LatencyMs is how long after the end of speech it went out.
+type Phrase struct {
+	Text         string           `json:"text"`
+	Alternatives []string         `json:"alternatives,omitempty"`
+	Confidence   float32          `json:"confidence"`
+	StartMs      int64            `json:"startMs"`
+	EndMs        int64            `json:"endMs"`
+	LatencyMs    int64            `json:"latencyMs"`
+	Commands     []grammar.Spoken `json:"commands"`
+}
+
+// PhraseAnswer is an answering client's reply to a phrase: whether it
+// ran the commands. A command refused is the reply's error instead.
+type PhraseAnswer struct {
+	Handled bool `json:"handled"`
+}
+
+// Rejected is speech that is no phrase. With debug, Closest is the
+// template that took the most of its words.
+type Rejected struct {
+	Text    string   `json:"text"`
+	StartMs int64    `json:"startMs"`
+	EndMs   int64    `json:"endMs"`
+	Closest *Closest `json:"closest,omitempty"`
+}
+
+// Closest is the template (ID, Grammar) that took the first Matched of
+// a rejected phrase's words, and the first word it did not take, empty
+// when it took them all and wanted more.
+type Closest struct {
+	ID       string `json:"id"`
+	Grammar  string `json:"grammar,omitempty"`
+	Matched  int    `json:"matched"`
+	Unfitted string `json:"unfitted,omitempty"`
+}
+
+type Partial struct {
+	Text string `json:"text"`
+}
+
+// State is the engine's: Listening is "asleep" or "awake"; Muted, the
+// microphone is closed; PushToTalk, it hears only while Held. Changed
+// names what the notification reports: asleep, awake, muted, unmuted,
+// held, released, microphone, base, or "" at initialize.
+type State struct {
+	Listening  string `json:"listening"`
+	Muted      bool   `json:"muted"`
+	PushToTalk bool   `json:"pushToTalk"`
+	Held       bool   `json:"held"`
+	Microphone string `json:"microphone"`
+	Changed    string `json:"changed,omitempty"`
+}
+
+// AudioLevel is how loud the input was, in dB relative to full scale;
+// Requested when it answers checkAudio.
+type AudioLevel struct {
+	LevelReport
+	Requested bool `json:"requested"`
+}
+
+// LevelReport: Problems name what would hurt recognition: "quiet",
+// "clipping", "noisy", or "no_speech" when the stretch held no speech
+// to judge the level by.
 type LevelReport struct {
-	PeakDB   float64  `json:"peak_db"`
-	SpeechDB float64  `json:"speech_db"`
-	NoiseDB  float64  `json:"noise_db"`
+	PeakDB   float64  `json:"peakDb"`
+	SpeechDB float64  `json:"speechDb"`
+	NoiseDB  float64  `json:"noiseDb"`
 	Clipped  float64  `json:"clipped"` // fraction of samples at full scale
 	Problems []string `json:"problems,omitempty"`
 }
 
-func Int(v int64) *int64 { return &v }
-
-// Grammar is the vocabulary payload of set_vocabulary.
-type Grammar = grammar.Grammar
-
-// In is any message from Emacs. set_base carries Base, the user's
-// change to the base vocabulary, which later grammars are heard with.
-// parse carries Text, parsed with the vocabulary last set as Name, or
-// the one listened with when Name is empty, and its answer the ID.
-type In struct {
-	Type    string              `json:"type"`
-	Seq     int64               `json:"seq"`
-	ID      int64               `json:"id"`
-	Name    string              `json:"name"`
-	Text    string              `json:"text"`
-	Grammar Grammar             `json:"grammar"`
-	Base    *grammar.BaseChange `json:"base,omitempty"`
-}
-
-type Writer struct {
-	mu  sync.Mutex
-	enc *json.Encoder
-}
-
-func NewWriter(w io.Writer) *Writer { return &Writer{enc: json.NewEncoder(w)} }
-
-func (w *Writer) Send(m Out) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.enc.Encode(m)
-}
-
-// Read decodes lines from r until EOF. Lines that are not valid JSON are
-// passed on as messages of type "invalid"; unknown types and fields are
-// left for the caller to ignore.
-func Read(r io.Reader, out chan<- In) {
-	defer close(out)
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 1<<20), 16<<20)
-	for sc.Scan() {
-		var m In
-		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
-			m = In{Type: "invalid", Name: err.Error()}
-		}
-		out <- m
-	}
+// Log is a warning or error not tied to a request; Code names it for a
+// client that acts on it (mic_silent, model_unavailable...).
+type Log struct {
+	Level   string `json:"level"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
 }

@@ -164,8 +164,7 @@ func (v *vocabs) get(name string) recognizer.Vocabulary {
 	}
 	b := base.Default()
 	b.Wake = wake
-	return recognizer.Vocabulary{Seq: seq, Name: name, Grammar: grammar.Grammar{Schema: grammar.SchemaVersion,
-		Templates: v.g.Vocabulary("asleep", b).Templates}, Base: b}
+	return recognizer.Vocabulary{Seq: seq, Name: name, Asleep: true, Base: b}
 }
 
 type job struct {

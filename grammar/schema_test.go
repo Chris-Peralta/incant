@@ -214,6 +214,7 @@ func decoded(t *testing.T, c grammar.Command) map[string]any {
 }
 
 func TestQuantityAndDigitsEnterOnlyTheGraphsThatUseThem(t *testing.T) {
+	t.Parallel()
 	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -263,8 +264,8 @@ func TestShippedBaseIsTomesWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := base.Default()
-	if b.Wake != f.Wake.Phrase || b.Drop != f.Drop || b.Separator != f.Chain.Separator || b.Ender != f.Chain.Ender {
-		t.Errorf("wake, drop, separator or ender differ: %+v", b)
+	if b.Wake != f.Wake.Phrase || b.Sleep != f.Sleep || b.Drop != f.Drop || b.Separator != f.Chain.Separator || b.Ender != f.Chain.Ender {
+		t.Errorf("wake, sleep, drop, separator or ender differ: %+v", b)
 	}
 	value := func(e grammar.Entry) any {
 		var v any

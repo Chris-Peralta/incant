@@ -68,6 +68,7 @@ func TestConformance(t *testing.T) {
 			Input      string              `json:"input"`
 			Expect     expected            `json:"expect"`
 			Then       []expected          `json:"then"`
+			State      string              `json:"state"` // the state the words change the engine to
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &conf); err != nil {
@@ -81,6 +82,16 @@ func TestConformance(t *testing.T) {
 		g := *f
 		g.Slots = maps.Clone(f.Slots)
 		maps.Copy(g.Slots, c.Slots)
+		if c.Vocabulary == "asleep" {
+			m, err := grammar.NewAsleep(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := m.Parse(c.Input); ok != (c.State == "awake") || c.Expect != nil {
+				t.Errorf("asleep %q: woke %v, want state %q", c.Input, ok, c.State)
+			}
+			continue
+		}
 		vocab := g.Vocabulary(c.Vocabulary, b)
 		m, err := grammar.NewMatcher(b, vocab)
 		if err != nil {
@@ -91,9 +102,16 @@ func TestConformance(t *testing.T) {
 			t.Fatal(err)
 		}
 		said, ok := m.Parse(c.Input)
+		said, sleep := grammar.Sleeps(said)
+		if ok && sleep != (c.State == "asleep") {
+			t.Errorf("%s %q: sleeps %v, want state %q", c.Vocabulary, c.Input, sleep, c.State)
+		}
+		if len(said) == 0 && c.Expect == nil {
+			ok = false
+		}
 		var got []meanings.Meaning
 		for _, s := range said {
-			r, named := ms.Of(s, grammar.Normalize(b.Wake), b.Drop)
+			r, named := ms.Of(s, b.Drop)
 			if !named {
 				ok = false
 			}

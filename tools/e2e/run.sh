@@ -29,18 +29,33 @@ if [[ $inputs == *mic* ]]; then
   fi
 fi
 
-fail=0
-for s in "$sessions"/*.json; do
-  for input in $inputs; do
+# Each input runs its sessions in turn, and the inputs run side by side:
+# the machine is idle while sessions play, so two helpers at once keep
+# the timing of one.
+run_input() {
+  local input=$1 fail=0 log=/tmp/voxmacs-e2e-$$-$1.log
+  for s in "$sessions"/*.json; do
     out=$(VOXMACS_SESSION=$s VOXMACS_INPUT=$input VOXMACS_SINK=$sink VOXMACS_HELPER_ARGS="$helper_args" \
-          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el -l tools/e2e/e2e.el 2>/tmp/voxmacs-e2e-$$.log)
+          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el -l tools/e2e/e2e.el 2>"$log")
     status=$?
     echo "$out"
     if [ $status -ne 0 ]; then
       fail=1
-      echo "  FAILED $(basename "$s") $input; Emacs log:"; sed 's/^/    /' /tmp/voxmacs-e2e-$$.log | tail -40
+      echo "  FAILED $(basename "$s") $input; Emacs log:"; sed 's/^/    /' "$log" | tail -40
     fi
   done
+  rm -f "$log"
+  return $fail
+}
+
+fail=0
+pids=()
+for input in $inputs; do
+  run_input "$input" >"/tmp/voxmacs-e2e-$$-$input.out" & pids+=($!)
 done
-rm -f /tmp/voxmacs-e2e-$$.log
+for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
+for input in $inputs; do
+  cat "/tmp/voxmacs-e2e-$$-$input.out"
+  rm -f "/tmp/voxmacs-e2e-$$-$input.out"
+done
 exit $fail

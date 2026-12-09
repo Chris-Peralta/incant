@@ -1547,6 +1547,7 @@
     "ninety": 90
   },
   "drop": "cancel cancel",
+  "sleep": "sleep now",
   "chain": {
     "separator": "then",
     "ender": "over",
@@ -1557,7 +1558,6 @@
       "mixed-code"
     ],
     "ends": [
-      "{sleep now}",
       "{dictation mode}",
       "{mixed mode}",
       "{command mode}"
@@ -1894,7 +1894,6 @@
       "<reformat> <formatter> at <target>",
       "<reformat> <reformatter> at <target>",
       "{scratch that}",
-      "{sleep now}",
       "{redo that}",
       "{go ahead}",
       "{cancel}",
@@ -1958,15 +1957,11 @@
       "<formatter> <pasted>",
       "<formatter> <text>"
     ],
-    "asleep": [
-      "<wake>"
-    ],
     "dictation": [
       "{command mode}",
       "{dictation mode}",
       "{mixed mode}",
       "{scratch that}",
-      "{sleep now}",
       "<press> <keys>",
       "<press> <mods>",
       "{capital}",

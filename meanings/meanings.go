@@ -53,10 +53,10 @@ func Read(raw json.RawMessage) (*Meanings, error) {
 const Prose = "prose"
 
 // Of is what the command s means, or false when it names no action or
-// command: the drop phrase drop, only free words prose, and the wake
-// phrase, said alone and naming nothing else, wake. The first action
-// and the first command named win; a field filled twice takes the last.
-func (ms *Meanings) Of(s grammar.Spoken, wake, drop string) (Meaning, bool) {
+// command: the drop phrase drop, and only free words prose. The first
+// action and the first command named win; a field filled twice takes
+// the last.
+func (ms *Meanings) Of(s grammar.Spoken, drop string) (Meaning, bool) {
 	c := s.Command
 	if c.ID == grammar.DropID {
 		return Meaning{Command: drop}, true
@@ -104,8 +104,6 @@ func (ms *Meanings) Of(s grammar.Spoken, wake, drop string) (Meaning, bool) {
 		m.Command = ""
 	case m.Command != "":
 		m.Targets = nil
-	case s.Words == wake:
-		return Meaning{Command: "wake"}, true
 	default:
 		return Meaning{}, false
 	}
@@ -153,9 +151,9 @@ func contains(names []string, name string) bool {
 // Apply adds each command's meaning under the extension's name, for a
 // grammar that declares it; a command it reads no meaning from gets
 // none.
-func (ms *Meanings) Apply(said []grammar.Spoken, wake, drop string) {
+func (ms *Meanings) Apply(said []grammar.Spoken, drop string) {
 	for i := range said {
-		m, ok := ms.Of(said[i], wake, drop)
+		m, ok := ms.Of(said[i], drop)
 		if !ok {
 			continue
 		}

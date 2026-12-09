@@ -169,6 +169,7 @@ func TestRecursiveRuleIsAnError(t *testing.T) {
 // The word graph the recognizer decodes with must accept what the
 // parser accepts, and nothing else.
 func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
+	t.Parallel()
 	f, err := Load(repoFile(t, "vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)

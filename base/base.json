@@ -1,6 +1,7 @@
 {
   "version": 1,
   "wake": "wake up",
+  "sleep": "sleep now",
   "drop": "cancel cancel",
   "separator": "then",
   "ender": "over",

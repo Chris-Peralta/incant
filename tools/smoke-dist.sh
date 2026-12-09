@@ -14,20 +14,19 @@ if [ -d "$src/models" ] && [ ! -L "$src/models" ]; then models=$(cd "$src/models
 ln -s "$models" "$dir/models"
 emacs -Q --batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el \
   --eval '(progn (require (quote voxmacs))
-            (princ (json-serialize (list (cons (quote type) "set_vocabulary") (cons (quote seq) 1) (cons (quote name) "awake")
+            (princ (json-serialize (list (cons (quote name) "awake")
                                          (cons (quote grammar) (voxmacs-grammar-protocol-vocabulary (quote awake))))))
-            (terpri))' > "$dir/vocab.json"
+            (terpri))' > "$dir/grammar.json"
 # stdin stays open until the phrase arrives: the helper exits when it closes.
 mkfifo "$dir/stdin"
-"$dir/voiced" -input testdata/ci/clips/001-0-clean.wav -fast -dictation-model none \
-  <"$dir/stdin" >"$dir/stdout" 2>"$dir/stderr" &
+"$dir/voiced" -input testdata/ci/clips/001-0-clean.wav -fast -dictation-model none -graph-cache none \
+  -vocabulary "$dir/grammar.json" <"$dir/stdin" >"$dir/stdout" 2>"$dir/stderr" &
 pid=$!
 exec 3>"$dir/stdin"
-cat "$dir/vocab.json" >&3
-want='"type":"phrase","text":"front pink sun"'
+want='"method":"phrase","params":{"text":"front pink sun"'
 for _ in $(seq 120); do
   grep -q "$want" "$dir/stdout" && break
-  grep -q '"type":"error"' "$dir/stdout" && break
+  grep -q '"level":"error"' "$dir/stdout" && break
   kill -0 $pid 2>/dev/null || break
   sleep 1
 done

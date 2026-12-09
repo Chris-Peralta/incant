@@ -6,37 +6,99 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"voxmacs/helper/internal/grammar"
 )
 
 const Rate = 16000
 
-// Vocabulary is a grammar to listen with and the base it is heard with.
+// Vocabulary is what to listen with: a grammar, or the client's
+// grammars listed in Listen heard together, or, Asleep, only the wake
+// phrase; and the base it is heard with.
 type Vocabulary struct {
 	Seq  int64
 	Name string
 	grammar.Grammar
-	Base grammar.Base
+	Client map[string]grammar.Grammar
+	Listen []string
+	Asleep bool
+	Base   grammar.Base
 }
 
-// key identifies the content of a vocabulary, ignoring Seq and Name, so a
-// reused vocabulary reuses its compiled recognizer. JSON writes map keys
-// sorted.
+// key identifies the content of a vocabulary, ignoring Seq and every
+// name, so a reused vocabulary reuses its compiled recognizer however
+// its grammars are named: a grammar is known by its place among those
+// heard. JSON writes map keys sorted.
 func (v Vocabulary) key() string {
-	b, _ := json.Marshal([]any{v.Grammar, v.Base})
+	parts := []any{v.Grammar, v.Base}
+	if v.Asleep {
+		parts = []any{"asleep", v.Base}
+	} else if len(v.Listen) > 0 {
+		heard := v.heard()
+		place := func(n string) int { return slices.Index(heard, n) }
+		var grammars []any
+		for _, n := range heard {
+			g := v.Client[n]
+			uses := make([]int, len(g.Uses))
+			for i, u := range g.Uses {
+				uses[i] = place(u)
+			}
+			g.Uses = nil
+			grammars = append(grammars, []any{g, uses})
+		}
+		listen := make([]int, len(v.Listen))
+		for i, n := range v.Listen {
+			listen[i] = place(n)
+		}
+		parts = []any{listen, grammars, v.Base}
+	}
+	b, _ := json.Marshal(parts)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+// heard are the grammars listened with and those they use, in order.
+func (v Vocabulary) heard() []string {
+	var out []string
+	var add func(string)
+	add = func(n string) {
+		if slices.Contains(out, n) {
+			return
+		}
+		out = append(out, n)
+		for _, u := range v.Client[n].Uses {
+			add(u)
+		}
+	}
+	for _, n := range v.Listen {
+		add(n)
+	}
+	return out
+}
+
 func (v Vocabulary) matcher() (*grammar.Matcher, error) {
+	switch {
+	case v.Asleep:
+		return grammar.NewAsleep(v.Base)
+	case len(v.Listen) > 0:
+		return grammar.NewContext(v.Base, v.Client, v.Listen...)
+	}
 	return grammar.NewMatcher(v.Base, v.Grammar)
 }
 
 // literalOnly reports whether every template is fixed text, as in the
 // wake-only vocabulary, the base's wake phrase being fixed text.
 func (v Vocabulary) literalOnly() bool {
-	for _, t := range v.Templates {
+	if v.Asleep {
+		return true
+	}
+	templates := slices.Clone(v.Templates)
+	for _, n := range v.Listen {
+		templates = append(templates, v.Client[n].Templates...)
+	}
+	for _, t := range templates {
 		if strings.ContainsAny(strings.ReplaceAll(t.Text, "<"+grammar.WakeName+">", ""), "<[") {
 			return false
 		}
@@ -75,6 +137,21 @@ type Warmer interface {
 	Warm(v Vocabulary)
 }
 
+// Preparer is implemented by recognizers that build a vocabulary's
+// recognizer ahead of listening with it, and say how they got it.
+type Preparer interface {
+	Prepare(v Vocabulary) (Build, error)
+}
+
+// Build is how a vocabulary's recognizer was got: Reused when it was
+// built already; else built in Took, from a graph an earlier process
+// built when GraphCached.
+type Build struct {
+	Reused      bool
+	GraphCached bool
+	Took        time.Duration
+}
+
 // Idler is implemented by recognizers that can tell when more silence
 // cannot produce a result.
 type Idler interface {
@@ -111,6 +188,12 @@ type Config struct {
 	// FrontEnd processes input before anything hears it, for the ctc and
 	// hotwords modes: "highpass", "normalize", both joined by "+", or none.
 	FrontEnd string
+
+	// GraphCache is a directory keeping the ctc mode's built graphs
+	// across processes, the GraphCacheKeep (default 4) used last; none
+	// when empty.
+	GraphCache     string
+	GraphCacheKeep int
 }
 
 func New(cfg Config) (Recognizer, error) {

@@ -28,6 +28,8 @@ type File struct {
 	Numbers  map[string]int    `json:"numbers"`
 	// Drop ends a command to throw the utterance away.
 	Drop string `json:"drop"`
+	// Sleep are the base's sleep words.
+	Sleep string `json:"sleep"`
 	// Mixes name vocabularies made of others: their templates in order,
 	// and their rules, the first part's winning.
 	Mixes map[string][]string `json:"mixes"`
@@ -346,6 +348,16 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 			m.links = append(m.links, (t.Chain == "" || t.Chain == ChainStart) && !s.endsFree())
 		}
 	}
+	if b.Sleep != "" {
+		// The sleep words end a chain where there is one.
+		s := seq{{literal: strings.Fields(Normalize(b.Sleep))}}
+		m.templates = append(m.templates, s)
+		m.ids = append(m.ids, SleepID)
+		m.grammars = append(m.grammars, baseScope)
+		m.alone = append(m.alone, !slices.Contains(m.alone, false))
+		m.first = append(m.first, false)
+		m.links = append(m.links, false)
+	}
 	if slices.Contains(m.alone, false) {
 		m.chain = &chain{Separator: b.Separator, Ender: b.Ender, Drop: b.Drop}
 	} else {
@@ -370,6 +382,24 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 }
 
 const baseScope = "\x00base"
+
+// SleepID and WakeID are the IDs of the base's sleep words and wake
+// phrase, which the engine hears itself instead of sending commands.
+const (
+	SleepID = "sleep"
+	WakeID  = "wake"
+)
+
+// NewAsleep matches only the base's wake phrase, said alone.
+func NewAsleep(b Base) (*Matcher, error) {
+	b.Sleep = ""
+	return NewMatcher(b, Asleep())
+}
+
+// Asleep is the grammar heard asleep: the base's wake phrase alone.
+func Asleep() Grammar {
+	return Grammar{Schema: SchemaVersion, Templates: []Template{{ID: WakeID, Text: "<" + WakeName + ">", Chain: ChainAlone}}}
+}
 
 func grammarName(n string) string {
 	if n == "" {

@@ -12,6 +12,7 @@ grammar schema is versioned apart from the protocol; this is schema 1.
   reject, and templates the engine refuses.
 - `core-conformance.json`: a grammar and the commands its phrases parse
   into.
+- `protocol.md`: how a client sends grammars and hears commands.
 
 ## The core
 
@@ -83,12 +84,12 @@ said to the literal, names a command whose literal the user renamed.
 Its reading of a command is `{"action": ...}` or `{"command": ...}`,
 with `fields`, from each field to the capture that fills it, and
 `targets`, the captures that are targets. A command whose `<text>` took
-all its words is `prose`; the wake phrase is `wake`.
+all its words is `prose`.
 
 ## The base vocabulary
 
 The words every client shares are the base's, not any grammar's: the
-wake phrase, the drop phrase, the chain's separator and ender, and the
+wake phrase, the sleep words, the drop phrase, the chain's separator and ender, and the
 lists and rules `<letter>`, `<ordinal>`, `<number>` (with its parts
 `<small>`, `<zero>`, `<unit>`, `<teen>`, `<tens>`), `<digits>` (with
 `<digit>`) and `<quantity>`. A grammar refers to them and may not define

@@ -19,6 +19,8 @@ type Command struct {
 	Confidence *float64                   `json:"confidence,omitempty"`
 	Margin     *float64                   `json:"margin,omitempty"`
 	Extensions map[string]json.RawMessage `json:"-"`
+	// Base is set on the base's sleep words, which are no client's.
+	Base bool `json:"-"`
 }
 
 // MarshalJSON writes each extension's reading as a key of its own.
@@ -87,10 +89,22 @@ func (m *Matcher) Parse(text string) ([]Spoken, bool) {
 	for i, bs := range match.Parts {
 		parts, values := m.core(bs)
 		r := match.Ranges[i]
-		out[i] = Spoken{Words: strings.Join(words[r[0]:r[1]], " "),
-			Command: Command{ID: match.IDs[i], Grammar: match.Grammars[i], Parts: parts, Values: values}}
+		c := Command{ID: match.IDs[i], Grammar: match.Grammars[i], Parts: parts, Values: values}
+		if c.Grammar == baseScope {
+			c.Grammar, c.Base = "", true
+		}
+		out[i] = Spoken{Words: strings.Join(words[r[0]:r[1]], " "), Command: c}
 	}
 	return out, true
+}
+
+// Sleeps is said without the base's sleep words, which end it when
+// sleep is true.
+func Sleeps(said []Spoken) (rest []Spoken, sleep bool) {
+	if n := len(said); n > 0 && said[n-1].Command.Base && said[n-1].Command.ID == SleepID {
+		return said[:n-1], true
+	}
+	return said, false
 }
 
 func wordParts(words []string) []Part {

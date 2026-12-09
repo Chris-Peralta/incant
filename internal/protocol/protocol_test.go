@@ -1,47 +1,84 @@
 package protocol
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"voxmacs/helper/internal/grammar"
 )
 
-// A set_vocabulary line as Emacs writes it. Each phrase below depends on
-// one of its fields being read.
-const setVocabulary = `{"type":"set_vocabulary","seq":3,"name":"awake","grammar":{"schema":1,` +
-	`"lists":{"hat":["air",{"words":"bomb","value":"b"}]},"rules":{"target":["<hat>",{"text":"<letter> <letter>","id":"pair"}]},` +
-	`"templates":[{"id":"chuck <target>","text":"chuck <target>","chain":"end"},{"id":"drop <hat>","text":"drop <hat>"},` +
-	`{"id":"<hat>","text":"<hat>"},{"id":"say <text>","text":"say <text>"},{"id":"cancel cancel","text":"cancel cancel","chain":"alone"}]}}`
+func frame(body string) string {
+	return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
+}
 
-func TestSetVocabularyFromEmacs(t *testing.T) {
-	in := make(chan In, 1)
-	go Read(strings.NewReader(setVocabulary+"\n"), in)
-	m := <-in
-	if m.Type != "set_vocabulary" || m.Seq != 3 || m.Name != "awake" {
-		t.Fatalf("got %+v", m)
+// A setGrammar request as Emacs writes it, then a malformed message,
+// then a notification with another header before its length.
+func TestReadsFramedMessages(t *testing.T) {
+	setGrammar := `{"jsonrpc":"2.0","id":3,"method":"setGrammar","params":{"name":"awake","hash":"h",` +
+		`"grammar":{"schema":1,"lists":{"hat":["air",{"words":"bomb","value":"b"}]},` +
+		`"templates":[{"id":"chuck <hat>","text":"chuck <hat>","chain":"end"}]}}}`
+	in := frame(setGrammar) + frame("{not json") +
+		"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length: 35\r\n\r\n" +
+		`{"jsonrpc":"2.0","method":"unmute"}`
+	c := NewConn(strings.NewReader(in), nil)
+	m, err := c.Read()
+	if err != nil || !m.IsRequest() || m.Method != "setGrammar" || string(m.ID) != "3" {
+		t.Fatalf("setGrammar: %+v, %v", m, err)
 	}
-	matcher, err := grammar.NewMatcher(grammar.Base{Separator: "then", Ender: "over", Drop: "cancel cancel",
-		Lists: map[string][]grammar.Entry{"letter": grammar.Words("cap")}}, m.Grammar)
+	var p SetGrammarParams
+	if err := json.Unmarshal(m.Params, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "awake" || p.Hash != "h" || p.Grammar.Lists["hat"][1].Words != "bomb" || p.Grammar.Templates[0].Chain != grammar.ChainEnd {
+		t.Errorf("params: %+v", p)
+	}
+	var perr *Error
+	if _, err := c.Read(); !errors.As(err, &perr) || perr.Code != ParseError {
+		t.Errorf("malformed: %v", err)
+	}
+	if m, err := c.Read(); err != nil || !m.IsNotification() || m.Method != "unmute" {
+		t.Errorf("after it: %+v, %v", m, err)
+	}
+	if _, err := c.Read(); err == nil {
+		t.Error("read past the end")
+	}
+}
+
+func TestWritesWhatItReads(t *testing.T) {
+	var buf bytes.Buffer
+	c := NewConn(&buf, &buf)
+	id, err := c.Request("phrase", Phrase{Text: "chuck air", Commands: []grammar.Spoken{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for phrase, want := range map[string]bool{
-		"chuck air":                       true,
-		"chuck cap cap":                   true,
-		"drop air then chuck bomb":        true,
-		"drop air chuck bomb":             true,
-		"chuck bomb then drop air":        false,
-		"air then drop bomb":              true,
-		"air drop bomb":                   false,
-		"drop air then air cancel cancel": true,
-		"cancel cancel":                   true,
-	} {
-		if _, ok := matcher.Match(phrase); ok != want {
-			t.Errorf("Match(%q) = %v, want %v", phrase, ok, want)
+	c.Notify("state", State{Listening: "asleep", Changed: "asleep"})
+	c.Reply(json.RawMessage(`"x"`), nil, nil)
+	c.Reply(json.RawMessage(`7`), nil, Errorf("no hat %s", "air"))
+	var got []Message
+	for {
+		m, err := c.Read()
+		if err != nil {
+			break
 		}
+		got = append(got, m)
 	}
-	if got, _ := matcher.Match("say hello over drop air"); len(got.Commands) != 2 {
-		t.Errorf("the ender should end the dictation: got %d commands", len(got.Commands))
+	if len(got) != 4 {
+		t.Fatalf("read %d messages", len(got))
+	}
+	if string(got[0].ID) != fmt.Sprint(id) || got[0].Method != "phrase" || got[0].JSONRPC != "2.0" {
+		t.Errorf("request: %+v", got[0])
+	}
+	if !got[1].IsNotification() {
+		t.Errorf("notification: %+v", got[1])
+	}
+	if string(got[2].Result) != "null" || got[2].Error != nil {
+		t.Errorf("a reply with no result must say null: %+v", got[2])
+	}
+	if got[3].Error == nil || got[3].Error.Code != Failed || got[3].Error.Message != "no hat air" {
+		t.Errorf("error reply: %+v", got[3])
 	}
 }

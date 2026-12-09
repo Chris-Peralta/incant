@@ -13,17 +13,17 @@ import (
 
 // hotwordsEngine decodes open-vocabulary with every vocabulary word boosted.
 // The final text still has to match a template exactly.
-func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (*sherpa.OnlineRecognizer, error) {
+func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (*sherpa.OnlineRecognizer, bool, error) {
 	c, err := onlineConfig(cfg)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if c.ModelConfig.Transducer.Encoder == "" {
-		return nil, fmt.Errorf("hotwords need a transducer model, %s is not one", cfg.ModelDir)
+		return nil, false, fmt.Errorf("hotwords need a transducer model, %s is not one", cfg.ModelDir)
 	}
 	vocabFile := filepath.Join(dir, "bpe.vocab")
 	if err := tv.WriteSentencepieceVocab(vocabFile); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var lines []string
 	for _, w := range m.Words() {
@@ -40,7 +40,7 @@ func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Voc
 	}
 	rec := sherpa.NewOnlineRecognizer(&c)
 	if rec == nil {
-		return nil, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
+		return nil, false, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
 	}
-	return rec, nil
+	return rec, false, nil
 }

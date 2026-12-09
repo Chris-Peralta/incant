@@ -9,75 +9,77 @@ import (
 // parser parses phrases with one vocabulary into its commands, each
 // with the reading of the extensions its grammar declares.
 type parser struct {
-	matcher    *grammar.Matcher
-	meanings   *meanings.Meanings
-	wake, drop string
+	matcher  *grammar.Matcher
+	meanings map[string]*meanings.Meanings // by grammar
+	drop     string
+	asleep   bool // it hears only the wake phrase
 }
 
 func newParser(v recognizer.Vocabulary) (*parser, error) {
-	m, err := grammar.NewMatcher(v.Base, v.Grammar)
+	var m *grammar.Matcher
+	var err error
+	if v.Asleep {
+		m, err = grammar.NewAsleep(v.Base)
+		if err != nil {
+			return nil, err
+		}
+		return &parser{matcher: m, asleep: true}, nil
+	} else {
+		m, err = grammar.NewContext(v.Base, v.Client, v.Listen...)
+	}
 	if err != nil {
 		return nil, err
 	}
-	ms, err := meanings.For(v.Grammar)
-	if err != nil {
-		return nil, err
+	p := &parser{matcher: m, meanings: map[string]*meanings.Meanings{}, drop: v.Base.Drop}
+	for _, n := range v.Listen {
+		ms, err := meanings.For(v.Client[n])
+		if err != nil {
+			return nil, err
+		}
+		p.meanings[n] = ms
+		// The drop phrase is no grammar's: the first that reads
+		// meanings reads it.
+		if _, ok := p.meanings[""]; !ok && ms != nil {
+			p.meanings[""] = ms
+		}
 	}
-	return &parser{matcher: m, meanings: ms, wake: grammar.Normalize(v.Base.Wake), drop: v.Base.Drop}, nil
+	return p, nil
 }
 
-func (p *parser) parse(text string) ([]grammar.Spoken, bool) {
-	said, ok := p.matcher.Parse(text)
-	if ok && p.meanings != nil {
-		p.meanings.Apply(said, p.wake, p.drop)
+// parse is the commands text says, without the base's sleep words,
+// which end it when sleep is true.
+func (p *parser) parse(text string) (said []grammar.Spoken, sleep, ok bool) {
+	said, ok = p.matcher.Parse(text)
+	if !ok {
+		return nil, false, false
 	}
-	return said, ok
+	said, sleep = grammar.Sleeps(said)
+	for i := range said {
+		if ms := p.meanings[said[i].Command.Grammar]; ms != nil {
+			ms.Apply(said[i:i+1], p.drop)
+		}
+	}
+	return said, sleep, true
 }
 
-// parsers keep the parser of each vocabulary set: by its seq, for the
-// phrases heard with it, and by its name, for parse requests.
-type parsers struct {
-	bySeq  map[int64]*parser
-	byName map[string]*parser
-	seqs   []int64
-	last   *parser
+// heardParsers keep the parser of each vocabulary listened with by its
+// seq, for the phrases heard with it.
+type heardParsers struct {
+	bySeq map[int64]*parser
+	seqs  []int64
 }
 
 // keptSeqs is how many vocabularies back a phrase may have been heard.
 const keptSeqs = 8
 
-func newParsers() *parsers {
-	return &parsers{bySeq: map[int64]*parser{}, byName: map[string]*parser{}}
-}
-
-// set parses with v from now on, once listen, when given, has taken it.
-// A vocabulary either refuses is not kept, and its name then parses
-// with none.
-func (ps *parsers) set(v recognizer.Vocabulary, listen func(recognizer.Vocabulary) error) error {
-	p, err := newParser(v)
-	if err == nil && listen != nil {
-		err = listen(v)
+func (h *heardParsers) add(seq int64, p *parser) {
+	if h.bySeq == nil {
+		h.bySeq = map[int64]*parser{}
 	}
-	if err != nil {
-		delete(ps.byName, v.Name)
-		return err
+	h.bySeq[seq] = p
+	h.seqs = append(h.seqs, seq)
+	if len(h.seqs) > keptSeqs {
+		delete(h.bySeq, h.seqs[0])
+		h.seqs = h.seqs[1:]
 	}
-	ps.bySeq[v.Seq] = p
-	ps.byName[v.Name] = p
-	ps.last = p
-	ps.seqs = append(ps.seqs, v.Seq)
-	if len(ps.seqs) > keptSeqs {
-		delete(ps.bySeq, ps.seqs[0])
-		ps.seqs = ps.seqs[1:]
-	}
-	return nil
-}
-
-// named is the parser of the vocabulary last set as name, or the one
-// last set when name is empty.
-func (ps *parsers) named(name string) *parser {
-	if name == "" {
-		return ps.last
-	}
-	return ps.byName[name]
 }

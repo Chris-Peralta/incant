@@ -149,12 +149,15 @@ func Templates(chain string, texts ...string) []Template {
 }
 
 // Base is the vocabulary every grammar shares: the wake phrase, the
-// drop phrase, the chain's separator and ender, and lists and rules,
-// such as <letter> and <number>, that any grammar may refer to and
-// none may define. The words <wake> refers to are Wake.
+// sleep words, the drop phrase, the chain's separator and ender, and
+// lists and rules, such as <letter> and <number>, that any grammar may
+// refer to and none may define. The words <wake> refers to are Wake.
+// Every context hears Sleep after its own templates (NewContext), and
+// asleep only Wake is heard (NewAsleep).
 type Base struct {
 	Version   int                      `json:"version"`
 	Wake      string                   `json:"wake"`
+	Sleep     string                   `json:"sleep"`
 	Drop      string                   `json:"drop"`
 	Separator string                   `json:"separator"`
 	Ender     string                   `json:"ender"`
@@ -191,7 +194,7 @@ func (b Base) Changed(c BaseChange) Base {
 	if c.Wake != "" {
 		out.Wake = Normalize(c.Wake)
 	}
-	out.Drop, out.Separator, out.Ender = rename(b.Drop), rename(b.Separator), rename(b.Ender)
+	out.Sleep, out.Drop, out.Separator, out.Ender = rename(b.Sleep), rename(b.Drop), rename(b.Separator), rename(b.Ender)
 	out.Lists = map[string][]Entry{}
 	for name, entries := range b.Lists {
 		renamed := make([]Entry, len(entries))
