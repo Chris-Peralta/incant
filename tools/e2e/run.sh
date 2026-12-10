@@ -34,7 +34,9 @@ fi
 
 # Each input runs its sessions in turn, and the inputs run side by side:
 # the machine is idle while sessions play, so two helpers at once keep
-# the timing of one.
+# the timing of one. Not on a small machine with an empty graph cache,
+# such as CI's: VOXMACS_E2E_SERIAL=1 runs them one after the other, so
+# the first builds the graphs the next one loads.
 run_input() {
   local input=$1 fail=0 log=/tmp/voxmacs-e2e-$$-$1.log
   for s in "$sessions"/*.json; do
@@ -54,7 +56,11 @@ run_input() {
 fail=0
 pids=()
 for input in $inputs; do
-  run_input "$input" >"/tmp/voxmacs-e2e-$$-$input.out" & pids+=($!)
+  if [ -n "${VOXMACS_E2E_SERIAL:-}" ]; then
+    run_input "$input" >"/tmp/voxmacs-e2e-$$-$input.out" || fail=1
+  else
+    run_input "$input" >"/tmp/voxmacs-e2e-$$-$input.out" & pids+=($!)
+  fi
 done
 for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
 for input in $inputs; do
