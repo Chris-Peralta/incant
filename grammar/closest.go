@@ -22,6 +22,9 @@ func (m *Matcher) Closest(text string) (Near, bool) {
 	words := strings.Fields(Normalize(text))
 	best, found := Near{}, false
 	for i, t := range m.templates {
+		if m.isOff(i) {
+			continue
+		}
 		most := 0
 		m.reach(t, words, len(words), &most, func([]string) {})
 		if most > best.Matched || !found && most > 0 {

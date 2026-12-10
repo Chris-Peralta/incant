@@ -345,9 +345,11 @@ func TestAClientOfAnotherExecutableCannotTakeOver(t *testing.T) {
 	}
 	// The relay run straight from the test: its parent is the test binary.
 	other := h.connect(h.exe)
-	m := other.request("initialize", protocol.InitializeParams{ProtocolVersion: protocol.Version, SchemaVersion: grammar.SchemaVersion, ClientName: "editor"})
-	if m.Error == nil {
-		t.Error("an unapproved client of the same name took over")
+	if res := other.initialize(protocol.InitializeParams{ClientName: "editor"}); res.Approved {
+		t.Error("a client of another executable giving an approved client's name was approved")
+	}
+	if m := other.request("sleep", nil); m.Error == nil {
+		t.Error("an unapproved client of the same name could drive")
 	}
 	if m := owner.request("sleep", nil); m.Error != nil {
 		t.Errorf("the owner lost its place: %s", m.Error.Message)

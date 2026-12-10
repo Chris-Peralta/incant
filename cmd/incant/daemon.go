@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"os/signal"
@@ -359,18 +360,21 @@ func (q *queueWriter) close() {
 	}
 }
 
-// configChanged takes Incant's config as read again: approvals, debug
-// and the user's base.
+// configChanged takes Incant's config as read again: approvals, debug,
+// limits, the order of global grammars and the user's base.
 func (e *engine) configChanged(c config) {
 	old := e.config
-	e.config.Approved, e.config.Debug = c.Approved, c.Debug
+	e.config.Approved, e.config.Debug, e.config.Limits, e.config.GlobalOrder = c.Approved, c.Debug, c.Limits, c.GlobalOrder
 	e.logWords = c.Debug
 	if !slices.Equal(old.Approved, c.Approved) {
 		e.approvalsChanged()
 	}
+	if !slices.Equal(old.GlobalOrder, c.GlobalOrder) {
+		e.heardChanged()
+	}
 	if !sameChange(old.Base, c.Base) {
 		e.logger.Print("the user changed the base")
-		ch := e.setBase(e.clientBase, c.Base)
+		ch := e.setBase(nil, grammar.BaseChange{}, c.Base)
 		ch.reply = func(_ any, err *protocol.Error) {
 			if err != nil {
 				e.log("error", "bad_vocabulary", "the base in Incant's config: %s", err.Message)
@@ -409,9 +413,14 @@ func (e *engine) status() protocol.Status {
 			st.Clients = append(st.Clients, protocol.ClientStatus{Name: s.name, Identity: s.identityName(), Role: s.role, Approved: s.approved, Hung: s.hung})
 		}
 	}
-	heard := e.contextNames()
-	for _, n := range e.sent {
-		st.Grammars = append(st.Grammars, protocol.GrammarStatus{Name: n, Hash: e.hashes[n], Heard: slices.Contains(heard, n)})
+	heard := e.heardNames()
+	stores := slices.Collect(maps.Values(e.stores))
+	slices.SortFunc(stores, func(a, b *clientStore) int { return a.id - b.id })
+	for _, c := range stores {
+		for _, n := range c.sent {
+			st.Grammars = append(st.Grammars, protocol.GrammarStatus{Client: c.name, Name: n,
+				Global: c.global[n], Heard: slices.Contains(heard, qual(c, n))})
+		}
 	}
 	return st
 }

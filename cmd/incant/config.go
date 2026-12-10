@@ -24,6 +24,34 @@ type config struct {
 	Debug bool `json:"debug,omitempty"`
 	// Base is the user's change to the base vocabulary.
 	Base grammar.BaseChange `json:"base,omitzero"`
+	// GlobalOrder names clients: on a tie their global grammars win in
+	// this order, then by client name.
+	GlobalOrder []string `json:"globalOrder,omitempty"`
+	// Limits bound what one client may send.
+	Limits limits `json:"limits,omitzero"`
+}
+
+// limits bound a client's grammars, so none stalls the daemon for the
+// others; zero is the default, well above Tome's.
+type limits struct {
+	Grammars     int `json:"grammars,omitempty"`     // a client's
+	Templates    int `json:"templates,omitempty"`    // a grammar's
+	Entries      int `json:"entries,omitempty"`      // a grammar's lists', all told
+	ListEntries  int `json:"listEntries,omitempty"`  // one list's
+	Alternatives int `json:"alternatives,omitempty"` // a grammar's rules', all told
+	Overlaps     int `json:"overlaps,omitempty"`     // reported for two clients
+}
+
+func (l limits) withDefaults() limits {
+	def := limits{Grammars: 64, Templates: 5000, Entries: 100000, ListEntries: 50000, Alternatives: 20000, Overlaps: 20}
+	for _, f := range []struct{ v, d *int }{{&l.Grammars, &def.Grammars}, {&l.Templates, &def.Templates},
+		{&l.Entries, &def.Entries}, {&l.ListEntries, &def.ListEntries}, {&l.Alternatives, &def.Alternatives},
+		{&l.Overlaps, &def.Overlaps}} {
+		if *f.v <= 0 {
+			*f.v = *f.d
+		}
+	}
+	return l
 }
 
 func (c config) approved(identity string) bool {

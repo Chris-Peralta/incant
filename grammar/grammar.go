@@ -284,6 +284,7 @@ type Matcher struct {
 	alone     []bool   // a template that is the whole utterance
 	first     []bool   // a template only the first command may say
 	short     []bool   // a template that can be one word, joined only through the separator
+	off       []bool   // a template switched off: nothing parses as it
 	numbers   map[string]bool
 }
 
@@ -842,6 +843,25 @@ func anyWords(bs []Binding) int {
 	return n
 }
 
+// Switched is m with the templates off names switched off, which no
+// phrase then parses as: off holds the ids of each grammar's, by the
+// grammar's name. The graph is m's still.
+func (m *Matcher) Switched(off map[string][]string) *Matcher {
+	s := *m
+	s.off = make([]bool, len(m.templates))
+	any := false
+	for i := range m.templates {
+		s.off[i] = slices.Contains(off[m.grammars[i]], m.ids[i])
+		any = any || s.off[i]
+	}
+	if !any {
+		return m
+	}
+	return &s
+}
+
+func (m *Matcher) isOff(t int) bool { return m.off != nil && m.off[t] }
+
 // utterance parses all of words.
 func (m *Matcher) utterance(words []string) parse {
 	var best parse
@@ -856,6 +876,9 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	if m.chain == nil {
 		for i, t := range m.templates {
+			if m.isOff(i) {
+				continue
+			}
 			m.seq(t, words, nil, func(rest []string, bs []Binding) {
 				if len(rest) == 0 {
 					whole(i, bs)
@@ -869,7 +892,7 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	drop := m.drop
 	for i, t := range m.templates {
-		if m.alone[i] {
+		if m.alone[i] && !m.isOff(i) {
 			m.seq(t, words, nil, func(rest []string, bs []Binding) {
 				if len(rest) == 0 || m.dropsAfter(t) && slices.Equal(rest, drop) {
 					whole(i, bs)
@@ -902,7 +925,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 	}
 	var best parse
 	for t, tm := range m.templates {
-		if m.alone[t] || joined && m.short[t] || m.first[t] && i > 0 {
+		if m.alone[t] || joined && m.short[t] || m.first[t] && i > 0 || m.isOff(t) {
 			continue
 		}
 		m.seq(tm, words[i:], nil, func(rest []string, bs []Binding) {

@@ -42,15 +42,25 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 		path, cached = cache.get(key)
 	}
 	if !cached {
-		g, err := buildCtcGraph(m.Graph(), tv, garbage, cfg.FreeCost)
-		if err != nil {
-			return nil, false, err
-		}
-		if cfg.GraphCache != "" {
-			path, err = cache.put(key, g)
-		} else {
+		write := func() error {
+			g, err := buildCtcGraph(m.Graph(), tv, garbage, cfg.FreeCost)
+			if err != nil {
+				return err
+			}
+			if cfg.GraphCache != "" {
+				path, err = cache.put(key, g)
+				return err
+			}
 			path = filepath.Join(dir, "graph.fst")
-			err = g.writeFile(path)
+			return g.writeFile(path)
+		}
+		if cfg.ahead {
+			// Most of a build, the graph, yields to recognition; the
+			// recognizer it loads does not, as its threads would keep
+			// the priority they start with.
+			err = LowPriority(write)
+		} else {
+			err = write()
 		}
 		if err != nil {
 			return nil, false, err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -98,8 +99,27 @@ func (f *fakeRecognizer) SetVocabulary(v recognizer.Vocabulary) error {
 	if _, err := f.Build(v); err != nil {
 		return err
 	}
-	f.listening = append(f.listening, v)
+	f.listening = append(f.listening, ownNames(v))
 	return nil
+}
+
+// ownNames is v with its grammars named as their clients name them.
+func ownNames(v recognizer.Vocabulary) recognizer.Vocabulary {
+	plain := func(names []string) []string {
+		var out []string
+		for _, n := range names {
+			_, own, _ := strings.Cut(n, ":")
+			out = append(out, own)
+		}
+		return out
+	}
+	client := map[string]grammar.Grammar{}
+	for n, g := range v.Client {
+		g.Uses = plain(g.Uses)
+		client[plain([]string{n})[0]] = g
+	}
+	v.Client, v.Listen = client, plain(v.Listen)
+	return v
 }
 
 func (f *fakeRecognizer) Accept(s []float32) ([]recognizer.Result, error) {
@@ -145,7 +165,8 @@ type client struct {
 	log *bytes.Buffer
 	id  int
 	// backlog is what the engine sent beside the replies read.
-	backlog []protocol.Message
+	backlog    []protocol.Message
+	unanswered []json.RawMessage // phrases read by backlogged, to answer
 }
 
 func newClient(t *testing.T, rec recognizer.Recognizer) *client {
@@ -298,7 +319,7 @@ func TestInitializeRefusesOtherVersionsNamingBoth(t *testing.T) {
 	if r.Error == nil || r.Error.Code != protocol.Unsupported {
 		t.Fatalf("initialize: %+v", r)
 	}
-	for _, v := range []string{"protocol 2", "schema 7", "protocol 4", "schema 1"} {
+	for _, v := range []string{"protocol 2", "schema 7", fmt.Sprintf("protocol %d", protocol.Version), "schema 1"} {
 		if !strings.Contains(r.Error.Message, v) {
 			t.Errorf("%q does not name %s", r.Error.Message, v)
 		}
@@ -1450,5 +1471,34 @@ func TestAPhraseSaidAtAPasswordPromptIsNotLoggedWhenAnsweredAfterIt(t *testing.T
 	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: ph[0].ID, Result: json.RawMessage(`{"handled":true}`)})
 	if strings.Contains(c.log.String(), "hunter") {
 		t.Errorf("the log holds the words: %s", c.log)
+	}
+}
+
+func TestATemplateSwitchedOnIsHeardNextWithNoBuild(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	user := grammar.Grammar{Schema: 1, Templates: []grammar.Template{
+		{ID: "clear", Text: "shell clear"}, {ID: "home", Text: "shell home"}}}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "user", Grammar: &user}, nil)
+	c.ok("setTemplates", protocol.SetTemplatesParams{Grammar: "user", Off: []string{"clear"}}, nil)
+	builds := rec.builds
+	if ms := methods(c.heard(rec, "shell clear", false)); !slices.Contains(ms, "rejected") || slices.Contains(ms, "phrase") {
+		t.Errorf("a template switched off: %v", ms)
+	}
+	if ms := methods(c.heard(rec, "shell home", false)); !slices.Contains(ms, "phrase") {
+		t.Errorf("a template left on: %v", ms)
+	}
+	c.ok("setTemplates", protocol.SetTemplatesParams{Grammar: "user", Off: nil}, nil)
+	if ms := methods(c.heard(rec, "shell clear", false)); !slices.Contains(ms, "phrase") {
+		t.Errorf("a template switched on: %v", ms)
+	}
+	if rec.builds != builds {
+		t.Errorf("switching built %d vocabularies", rec.builds-builds)
+	}
+	var r protocol.ParseResult
+	c.ok("setTemplates", protocol.SetTemplatesParams{Grammar: "user", Off: []string{"home"}}, nil)
+	if c.ok("parse", protocol.ParseParams{Text: "shell home"}, &r); r.Commands != nil {
+		t.Errorf("parse took a template switched off: %+v", r.Commands)
 	}
 }

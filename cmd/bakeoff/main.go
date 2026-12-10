@@ -74,6 +74,30 @@ func main() {
 		}
 		return
 	}
+	if flag.Arg(0) == "meanings" {
+		if err := meaningScore(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if flag.Arg(0) == "switched" {
+		if err := switched(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if flag.Arg(0) == "builds" || flag.Arg(0) == "switches" {
+		cfg, err := loadConfig()
+		if err == nil && flag.Arg(0) == "builds" {
+			err = builds(cfg)
+		} else if err == nil {
+			err = switches(cfg)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if _, ok := wav.Mics[*mic]; *mic != "" && !ok {
 		log.Fatalf("-mic must be band, agc, clip, quiet or cheap, not %q", *mic)
 	}
@@ -175,33 +199,35 @@ type job struct {
 	gapMs   int
 }
 
-func run(cfg namedConfig) error {
+// loadGrammar is the vocabulary file, with the runtime slots and
+// templates the flags fill.
+func loadGrammar() (*grammar.File, error) {
 	vocabFile := *grammarFile
 	if vocabFile == "" {
 		vocabFile = filepath.Join(*root, "grammar", "vocabulary.json")
 	}
 	g, err := grammar.Load(vocabFile)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if *emacsCmds != "" {
 		names, err := testset.ReadLines(*emacsCmds)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		g.Slots["emacs"] = names
 	}
 	if *familyCmds != "" {
 		names, err := testset.ReadLines(*familyCmds)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		g.Slots["customcommand"] = names
 	}
 	if *slotsFile != "" {
 		fill, err := testset.ReadSlots(*slotsFile)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for slot, words := range fill {
 			g.Slots[slot] = append(g.Slots[slot], words...)
@@ -210,13 +236,21 @@ func run(cfg namedConfig) error {
 	if *templates != "" {
 		data, err := os.ReadFile(*templates)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var extra []string
 		if err := json.Unmarshal(data, &extra); err != nil {
-			return fmt.Errorf("%s: %w", *templates, err)
+			return nil, fmt.Errorf("%s: %w", *templates, err)
 		}
 		g.Templates["awake"] = append(slices.Clone(g.Templates["awake"]), extra...)
+	}
+	return g, nil
+}
+
+func run(cfg namedConfig) error {
+	g, err := loadGrammar()
+	if err != nil {
+		return err
 	}
 	jobs, err := buildJobs(g)
 	if err != nil {

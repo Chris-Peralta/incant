@@ -13,11 +13,12 @@ Content-Length: 53\r\n
 
 Any LSP-style library speaks it (`jsonrpc.el`, StreamJsonRpc, Swift's
 LSP libraries). Requests get replies; the engine's events are
-notifications. This is protocol 4, with grammar schema 1. Names are
+notifications. This is protocol 5, with grammar schema 1. Names are
 camelCase; times are milliseconds.
 
 The simplest client is `initialize`, `setGrammar`, then `phrase`
-notifications.
+notifications. `clients/incant_client.py` is one in about 60 lines of
+Python, and `clients/README.md` says how to write one.
 
 ## Reaching the engine
 
@@ -75,13 +76,13 @@ call nothing but `status`. `initialize`'s `approved` and every `state`'s
 say where the client stands; `state` with `changed` `approval` says the
 user approved or revoked it.
 
-One owner's grammars are heard at a time. A new owner of the same
-executable takes over (an editor restarted before its old connection
-closed): the old one gets `state` with `changed` `ownerLost` and may
-drive nothing more. An owner of another executable is refused while one
-is connected, unless the one connected is unapproved and the new one
-approved. A new owner of another executable starts with no grammars
-and the base without the last owner's `setBase`.
+Several owners are heard at once (see Several clients). A client is
+its executable and the `clientName` it gives: a new owner of the same
+executable and name takes over (an editor restarted before its old
+connection closed), finding the grammars it sent before; the old one
+gets `state` with `changed` `ownerLost` and may drive nothing more.
+Only approved owners' grammars are heard. Owners of other executables
+or names are heard beside it, each with its own grammars.
 
 A client acts only on what it sent: a `phrase` naming a grammar or a
 template id the client never sent is logged and refused, never
@@ -93,12 +94,14 @@ should do it.
 | Method | Params | Result |
 |---|---|---|
 | `initialize` | `protocolVersion`, `schemaVersion`, `clientName`; optional `role` (`owner`, the default, or `observer`), `answer`, `debug`, `token` | `engineVersion`, `protocolVersion`, `schemaVersion`, `baseVersion`, `capabilities`, `approved`, `state` |
-| `status` | none; also before `initialize` | `engineVersion`, `protocolVersion`, `schemaVersion`, `build`, `args`, `pid`, `uptime`, `listening`, `muted`, `microphoneOpen`, `clients` (each `name`, `identity`, `role`, `approved`, `hung`), `grammars` (each `name`, `hash`, `heard`) |
+| `status` | none; also before `initialize` | `engineVersion`, `protocolVersion`, `schemaVersion`, `build`, `args`, `pid`, `uptime`, `listening`, `muted`, `microphoneOpen`, `clients` (each `name`, `identity`, `role`, `approved`, `hung`), `grammars` (each `client`, `name`, `global`, `heard`) |
 | `exitIdle` | none; also before `initialize` | null, and the daemon exits; refused while another connection is open, initialized or not |
 | `setBase` | `change`: the user's change to the base vocabulary | null |
-| `setGrammar` | `name`, `grammar`, optional `hash` | `compiled` |
+| `setGrammar` | `name`, `grammar`, optional `hash`, `global` | `compiled` |
 | `setLists` | `grammar`, `lists` (entries by list name), optional `hash` | `compiled` |
+| `setTemplates` | `grammar`, `off`: ids of its templates switched off | null |
 | `setContext` | `grammars`: names, in priority order | null |
+| `setFocus` | `focused` | null |
 | `warmContext` | `contexts`: lists of names | null |
 | `parse` | `text`; `grammars` or `asleep` | `commands`, `sleep`, `wake` |
 | `sleep`, `wake` | none | null |
@@ -112,13 +115,14 @@ should do it.
 | `shutdown` | none | null; the engine then exits |
 
 Every request before `initialize` but `status` and `exitIdle` is
-refused, and `initialize` is answered once. `status` holds nothing heard;
+refused, and `initialize` is answered once. `status` holds nothing heard
+but which grammars are;
 a relay and `incant status` ask it, and a relay asks `exitIdle` to
 restart a daemon of another build. An observer may parse, list
 microphones, check the audio and listen to events, but may not drive
-the engine: the base, grammars, contexts, sleep, mute, push-to-talk,
-the microphone, recording, sensitive input and shutdown are the
-owner's.
+the engine: the base, grammars, contexts, focus, sleep, mute,
+push-to-talk, the microphone, recording, sensitive input and shutdown
+are the owners'.
 
 ### initialize
 
@@ -133,15 +137,18 @@ platforms whose endpoint needs one, and unused.
 
 ### Grammars and contexts
 
-`setGrammar` keeps a grammar under its name (see `README.md` for the
-schema). A grammar that cannot be heard with those it `uses` is
+`setGrammar` keeps a grammar under its name, the client's own (see
+`README.md` for the schema). Another client's grammars are never named
+to it: not by name, not by hash, not in a `phrase`, a `rejected`'s
+`closest` or an overlap warning. Only `status`, for the user's shell,
+lists every client's grammar names, without their hashes. A grammar that cannot be heard with those it `uses` is
 refused with the reason. A client with one grammar needs nothing more:
 the first grammar sent is heard until a `setContext`.
 
 With `hash`, a content hash the client computes, the engine remembers
 the grammar: a later `setGrammar` with the same name and hash compiles
 nothing, and one with a hash but no `grammar` sends that grammar again
-by its hash. The engine also keeps compiled graphs on disk, by what
+by its hash, found among the client's own grammars only. The engine also keeps compiled graphs on disk, by what
 they were built from, so a grammar heard in an earlier run loads
 instead of compiling.
 
@@ -152,9 +159,22 @@ sends only the lists, so a client sends every list that changed in one
 request. `hash` is the hash of the grammar with the new lists, so the
 client can later send it by hash.
 
+`setTemplates` switches templates of a grammar off, by id, and every
+other one of it on; an empty `off` switches them all on. It compiles
+nothing: the next phrase is parsed without the templates switched off,
+and one the recognizer hears as one of them is rejected. A client that
+turns commands on and off as the user works (by buffer, window or
+mode) sends them all in the grammar once and switches them this way.
+`off` is kept by the grammar's name, while the grammar changes and
+while the client reconnects, and ids the grammar has not are ignored,
+so it may name a grammar whose `setGrammar` is still compiling. It
+holds at most `limits.templates` ids.
+
 `setContext` listens with the union of grammars already sent, the
-first winning a tie. `warmContext` compiles contexts the client
-expects to use next, while it is idle, without switching to them.
+first winning a tie, while the client has focus. A grammar sent with
+`global` is heard whatever client has focus. `warmContext` compiles
+contexts the client expects to use next, while it is idle, without
+switching to them, each heard as it would be with the client focused.
 
 A compile runs beside listening, and the engine answers other requests
 meanwhile. A change to the words of the grammars heard is heard once
@@ -174,11 +194,68 @@ change changed must then be sent whole with `setGrammar` before
 `setLists` changes it again, since lists the client made from the
 refused grammar would apply to another. `sleep` takes effect at once.
 
+Limits in Incant's config bound what one client sends, so none stalls
+the daemon for the others: `limits` holds `grammars` (a client's, 64 by
+default), `templates` (a grammar's, 5,000), `entries` (a grammar's
+list entries, 100,000), `listEntries` (one list's, 50,000),
+`alternatives` (a grammar's rule alternatives, 20,000) and `overlaps`
+(reported for two clients, 20). A grammar over one is refused naming
+it, while other clients' phrases keep coming. A compile's states and
+time are bounded through these: the graph grows with what they count.
+
+### Several clients
+
+Each owner sends its own grammars, and Incant
+hears, at once, the context of the client that has focus and every
+client's global grammars. Incant does not watch windows: each client
+says with `setFocus` `focused` true when it gains focus and false when
+it loses it, as only a client for the whole computer sees every
+program. The approved client that last said it gained focus has it;
+with none, the owner connected first. A client that leaves loses
+focus, and gets it back by saying so again. Every client gets a
+`state` with `changed` `focus` whenever the client with focus changes,
+by `setFocus`, a client leaving or an approval.
+
+Each command goes to the client whose template it matched, as a
+`phrase` of its own. An utterance whose commands are several clients'
+("focus emacs then chuck air") is split into runs of consecutive
+commands for one client, each sent as a `phrase` carrying the
+utterance's `chain` id, its `place` in it from 0 and the number of
+`runs`. Incant waits for an answering client's answer before sending
+the next run, and a refused run, or one its client cannot be sent,
+drops the rest, so a client resolving
+targets keeps what it saw at its first run of a `chain` (an editor's
+hats) for its later ones. A client that does not answer is not waited
+for. A run waits for an earlier utterance's runs to the same client,
+unless that utterance waits on that client itself: a command waiting
+on the user, in a prompt, can be answered by voice.
+
+Ties between clients: the core's come first, fewest free words then
+fewest commands, so "close window" said as a command beats dictating
+"window" into another client's `close <text>`, whoever has focus. Only
+a parse still tied goes by client: the focused client's context, then
+global grammars in the order of `globalOrder` in Incant's config (a
+list of client names), then by client name. When Incant first hears a
+combination of clients' grammars, it looks for the phrases only that
+order decides, and sends both clients a `log` warning, code `overlap`,
+once, naming the phrase, the client's own template, the other client
+and which is heard. A phrase one
+client takes by fewer free words warns no one. Rename the phrase in
+either client, or reorder global grammars; Incant reads a changed
+`globalOrder`, like its `limits`, without a restart, and has no
+per-phrase override.
+
+Sleep and wake, the base vocabulary, the drop phrase and dictation
+are shared: the drop phrase goes to the focused client. The base is
+the shipped one with the user's change in Incant's config and then
+the change of the approved client that sent one last; a client's
+change is forgotten when it leaves.
+
 ### parse
 
-Parses text as if heard, changing nothing (Talon's `mimic`). With
-`grammars`, the text is parsed in those grammars, as `setContext` would
-hear it; with `asleep`, as the engine hears asleep. `commands` is null
+Parses text as if heard, changing nothing. With
+`grammars`, the text is parsed in those of the client's grammars, as
+`setContext` would hear it, and without them in its context; with `asleep`, as the engine hears asleep. `commands` is null
 when the text is no command; `sleep` is true when it ends with the
 sleep words, which are not among `commands`; `wake` is true when it is
 the wake phrase, asleep.
@@ -210,10 +287,11 @@ when the client that started it leaves or is taken over from.
 ### Sensitive input
 
 `setSensitive` `on` says secret input, such as a password prompt, has
-focus in the owner. While on, the owner still gets its phrases, but
-Incant's log says a phrase was heard without its words, observers get
-`phrase` with no `text` or `commands` and `sensitive` true, and no
-`partial`, and a recording gets silence in place of the audio, keeping
+focus in the owner. While on, only that owner gets phrases, `partial`
+and a `rejected`'s `text`: a chain's run for another owner is dropped
+with the rest of its chain, Incant's
+log says a phrase was heard without its words, observers get `phrase`
+with no `text` or `commands` and `sensitive` true, and a recording gets silence in place of the audio, keeping
 its timeline, for the client to mark the gap in its own events. Input
 the client cannot tell is secret is not covered: a password typed into
 a terminal inside an editor (Emacs's `term` or `vterm`) looks like any
@@ -225,10 +303,12 @@ A phrase may wait for its answer as long as its command waits on the
 user, in a prompt. While one waits, Incant sends the owner a `ping`
 request when it has sent nothing for 15 s; any reply will do. An owner
 that sends nothing for 30 s (`incant -hung-after`; 0 never) while a
-phrase waits is hung: it gets no phrases, and Incant sleeps, deaf even
-to the wake phrase, so a frozen editor runs no command late. Its next
-answer, to a phrase or a ping, brings it back, awake, as does its leaving, being taken
-over from or being revoked. A client that does not answer phrases is
+phrase waits is hung: it gets no phrases, and the rest of a chain
+waiting on it is dropped. While no owner that answers is connected,
+Incant sleeps, deaf even to the wake phrase until one connects, so a
+frozen editor runs no command late. Once no owner is hung, by its
+next answer, to a phrase or a ping, or its leaving, being taken over
+from or being revoked, Incant is awake again. A client that does not answer phrases is
 never hung. A client that does not read what Incant sends it within
 10 s is disconnected.
 
@@ -243,17 +323,20 @@ standard error, the client's to keep.
 
 | Method | Kind | Params |
 |---|---|---|
-| `phrase` | notification, or request to a client that asked to answer | `text`, `alternatives`, `confidence`, `startMs`, `endMs`, `latencyMs`, `commands`; `sensitive` to an observer while input is secret |
+| `phrase` | notification, or request to a client that asked to answer | `text`, `alternatives`, `confidence`, `startMs`, `endMs`, `latencyMs`, `commands`, `chain`, `place`, `runs`; `sensitive` to an observer while input is secret |
 | `rejected` | notification | `text`, `startMs`, `endMs`; with `debug`, `closest` |
 | `partial` | notification | `text` |
-| `state` | notification | `listening` (`awake` or `asleep`), `muted`, `pushToTalk`, `held`, `microphone`, `approved`, `owner`, `changed` |
+| `state` | notification | `listening` (`awake` or `asleep`), `muted`, `pushToTalk`, `held`, `microphone`, `approved`, `owner`, `focused`, `changed` |
 | `audioLevel` | notification | `peakDb`, `speechDb`, `noiseDb`, `clipped`, `problems`, `requested` |
 | `inputFinished` | notification | none: an input file has been read to its end |
 | `log` | notification | `level` (`info`, `warning` or `error`), `code`, `message` |
 | `ping` | request to an owner that answers phrases | none; any reply |
 
 `commands` are as `README.md` describes them, each with the readings
-of the extensions its grammar declares.
+of the extensions its grammar declares; a `phrase` to an owner holds
+only its own. An observer gets each utterance whole, once. With
+several runs, a run's `text` is its commands' words, without
+`alternatives`.
 
 A client that sets `answer` at `initialize` gets each `phrase` as a
 request, and replies once it has run or refused the commands:
@@ -267,8 +350,9 @@ wait ends. The speech is held, not dropped.
 `changed` names what a `state` notification reports: `asleep`, `awake`,
 `muted`, `unmuted`, `held`, `released`, `microphone` (another chosen),
 `microphoneOpened`, `microphoneReleased` (the last owner left),
-`base`, `approval` or `ownerLost`. Every client hears it; `approved` and
-`owner` are the receiving client's own.
+`base`, `approval`, `ownerLost` or `focus`. Every client hears it;
+`approved`, `owner` and `focused` (its context is heard) are the
+receiving client's own.
 
 With `debug`, `closest` names the template that matched most of the
 words of a rejected phrase: its `id` and `grammar`, how many words it
@@ -282,7 +366,7 @@ among `clipping`, `quiet`, `noisy` and `no_speech`.
 `log` codes include `mic_unavailable`, `mic_silent` (only digital
 silence for 3 s), `input_unavailable`, `model_unavailable`,
 `bad_vocabulary`, `recognizer_failed`, `record_failed`, `config`,
-`client_hung`, and `setup`, the `info` a daemon sends while it downloads
+`client_hung`, `overlap`, and `setup`, the `info` a daemon sends while it downloads
 models missing at its first start.
 
 ## Examples
@@ -303,16 +387,17 @@ The client asks to answer phrases and to have rejections explained:
 
 ```
 -> {"id": 1, "method": "initialize",
-    "params": {"protocolVersion": 4, "schemaVersion": 1, "clientName": "example",
+    "params": {"protocolVersion": 5, "schemaVersion": 1, "clientName": "example",
                "answer": true, "debug": true}}
-<- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 4, "schemaVersion": 1,
+<- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 5, "schemaVersion": 1,
                         "baseVersion": 1,
                         "capabilities": {"recognizer": "sherpa", "mode": "ctc",
                                          "frontEnd": "normalize", "dictation": false,
                                          "parseOnly": false},
                         "approved": true,
                         "state": {"listening": "awake", "muted": false, "pushToTalk": false,
-                                  "held": false, "microphone": "", "approved": true, "owner": true}}}
+                                  "held": false, "microphone": "", "approved": true, "owner": true,
+                                  "focused": true}}}
 ```
 
 A client of another version is refused:
@@ -321,7 +406,7 @@ A client of another version is refused:
 -> {"id": 2, "method": "initialize",
     "params": {"protocolVersion": 2, "schemaVersion": 1, "clientName": "old"}}
 <- {"id": 2, "error": {"code": -32001,
-                       "message": "the client speaks protocol 2 and grammar schema 1; this engine speaks protocol 4 and grammar schema 1"}}
+                       "message": "the client speaks protocol 2 and grammar schema 1; this engine speaks protocol 5 and grammar schema 1"}}
 ```
 
 ### A grammar, then a phrase
@@ -345,6 +430,7 @@ direction.
 <- {"id": 1, "method": "phrase",
     "params": {"text": "front pink sun", "confidence": 0,
                "startMs": 359, "endMs": 799, "latencyMs": 1541,
+               "chain": 1, "place": 0, "runs": 1,
                "commands": [{"words": "front pink sun",
                              "command": {"id": "front", "grammar": "computer",
                                          "parts": [{"word": "front"},
@@ -438,18 +524,49 @@ Every change reaches every client as `state`, before the reply:
 -> {"id": 11, "method": "setBase", "params": {"change": {"wake": "hey computer"}}}
 <- {"method": "state", "params": {"listening": "awake", "muted": false, "pushToTalk": false,
                                   "held": false, "microphone": "", "approved": true, "owner": true,
-                                  "changed": "base"}}
+                                  "focused": true, "changed": "base"}}
 <- {"id": 11, "result": null}
 -> {"id": 12, "method": "sleep"}
 <- {"method": "state", "params": {"listening": "asleep", "muted": false, "pushToTalk": false,
                                   "held": false, "microphone": "", "approved": true, "owner": true,
-                                  "changed": "asleep"}}
+                                  "focused": true, "changed": "asleep"}}
 <- {"id": 12, "result": null}
 -> {"id": 13, "method": "mute"}
 <- {"method": "state", "params": {"listening": "asleep", "muted": true, "pushToTalk": false,
                                   "held": false, "microphone": "", "approved": true, "owner": true,
-                                  "changed": "muted"}}
+                                  "focused": true, "changed": "muted"}}
 <- {"id": 13, "result": null}
+```
+
+### Two clients
+
+An editor has focus; a client for the whole computer sends a grammar
+heard whatever has focus:
+
+```
+-> {"id": 2, "method": "setGrammar",
+    "params": {"name": "everywhere", "global": true,
+               "grammar": {"schema": 1, "templates": [{"id": "focus", "text": "focus <app>"}],
+                           "lists": {"app": ["browser", "editor"]}}}}
+<- {"id": 2, "result": {"compiled": true}}
+```
+
+The user says "focus browser then chuck air". The computer client gets
+the first run, and the editor the second once the computer answered:
+
+```
+<- {"id": 4, "method": "phrase",
+    "params": {"text": "focus browser", "chain": 7, "place": 0, "runs": 2, "commands": [...], ...}}
+-> {"id": 4, "result": {"handled": true}}
+```
+
+The browser has focus now, so the computer client says so, and the
+editor's context is no longer heard:
+
+```
+-> {"id": 3, "method": "setFocus", "params": {"focused": true}}
+<- {"method": "state", "params": {"listening": "awake", ..., "focused": true, "changed": "focus"}}
+<- {"id": 3, "result": null}
 ```
 
 ### A rejection explained

@@ -18,7 +18,7 @@ import (
 )
 
 // Version is the protocol's, versioned apart from the grammar schema.
-const Version = 4
+const Version = 5
 
 // Message is any JSON-RPC message: a request (ID and Method), a
 // notification (Method alone) or a reply (ID, and Result or Error).
@@ -214,6 +214,9 @@ type SetGrammarParams struct {
 	Name    string           `json:"name"`
 	Hash    string           `json:"hash,omitempty"`
 	Grammar *grammar.Grammar `json:"grammar,omitempty"`
+	// Global: heard whatever client has focus, not only while this one
+	// has.
+	Global bool `json:"global,omitempty"`
 }
 
 // SetGrammarResult: whether the grammar's graph was built (Compiled),
@@ -231,9 +234,22 @@ type SetListsParams struct {
 	Hash    string                     `json:"hash,omitempty"`
 }
 
+// SetTemplatesParams: the templates of a grammar switched off, by id,
+// every other one being on.
+type SetTemplatesParams struct {
+	Grammar string   `json:"grammar"`
+	Off     []string `json:"off"`
+}
+
 // SetContextParams: the grammars to listen with, in priority order.
 type SetContextParams struct {
 	Grammars []string `json:"grammars"`
+}
+
+// SetFocusParams: Focused when the client has focus, and false when it
+// lost it.
+type SetFocusParams struct {
+	Focused bool `json:"focused"`
 }
 
 // WarmContextParams: contexts, each a list of grammars already sent,
@@ -313,6 +329,13 @@ type Phrase struct {
 	EndMs        int64            `json:"endMs"`
 	LatencyMs    int64            `json:"latencyMs"`
 	Commands     []grammar.Spoken `json:"commands"`
+	// Chain is the utterance's, Place this phrase's place in it and Runs
+	// how many phrases it makes: an utterance whose commands are several
+	// clients' comes to each as a phrase of its commands, in order, from
+	// place 0.
+	Chain int64 `json:"chain"`
+	Place int   `json:"place"`
+	Runs  int   `json:"runs"`
 	// Sensitive: heard while the owner's input was secret; an observer
 	// gets no words.
 	Sensitive bool `json:"sensitive,omitempty"`
@@ -350,10 +373,11 @@ type Partial struct {
 // State is the engine's: Listening is "asleep" or "awake"; Muted, the
 // microphone is closed; PushToTalk, it hears only while Held. Approved
 // and Owner are the client's own: whether the user approved it, and
-// whether its grammars are heard. Changed names what the notification
-// reports: asleep, awake, muted, unmuted, held, released, microphone,
-// microphoneOpened, microphoneReleased, base, approval, ownerLost, or
-// "" at initialize.
+// whether it is an owner, and Focused, whether its context is heard.
+// Changed names what the notification reports: asleep, awake, muted,
+// unmuted, held, released, microphone, microphoneOpened,
+// microphoneReleased, base, approval, ownerLost, focus, or "" at
+// initialize.
 type State struct {
 	Listening  string `json:"listening"`
 	Muted      bool   `json:"muted"`
@@ -362,6 +386,7 @@ type State struct {
 	Microphone string `json:"microphone"`
 	Approved   bool   `json:"approved"`
 	Owner      bool   `json:"owner"`
+	Focused    bool   `json:"focused"`
 	Changed    string `json:"changed,omitempty"`
 }
 
@@ -394,9 +419,10 @@ type ClientStatus struct {
 }
 
 type GrammarStatus struct {
-	Name  string `json:"name"`
-	Hash  string `json:"hash,omitempty"`
-	Heard bool   `json:"heard"`
+	Client string `json:"client"`
+	Name   string `json:"name"`
+	Global bool   `json:"global,omitempty"`
+	Heard  bool   `json:"heard"`
 }
 
 // AudioLevel is how loud the input was, in dB relative to full scale;

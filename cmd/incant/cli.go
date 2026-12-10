@@ -74,11 +74,14 @@ func runStatus(args []string) int {
 		fmt.Println("  none")
 	}
 	for _, g := range st.Grammars {
-		heard := ""
-		if g.Heard {
-			heard = ", heard"
+		note := ""
+		if g.Global {
+			note += ", global"
 		}
-		fmt.Printf("  %s%s\n", g.Name, heard)
+		if g.Heard {
+			note += ", heard"
+		}
+		fmt.Printf("  %s's %s%s\n", g.Client, g.Name, note)
 	}
 	return 0
 }

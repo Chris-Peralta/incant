@@ -197,6 +197,9 @@ type Config struct {
 	// when empty.
 	GraphCache     string
 	GraphCacheKeep int
+
+	// ahead: the build is of a vocabulary not listened with yet.
+	ahead bool
 }
 
 func New(cfg Config) (Recognizer, error) {

@@ -27,6 +27,7 @@ type session struct {
 	replaced    bool // a newer owner of its identity took over
 	hung        bool // its oldest phrase waited too long for an answer
 	gone        bool
+	store       *clientStore // an owner's grammars
 
 	// Phrases sent as requests, by ID, awaiting their answers.
 	pending map[int64]pendingPhrase
@@ -38,6 +39,7 @@ type session struct {
 type pendingPhrase struct {
 	words string // the phrase as the log may hold it
 	sent  time.Time
+	chain *chainSend
 }
 
 func newSession(conn *protocol.Conn, identity string, trusted bool) *session {
@@ -78,13 +80,13 @@ var beforeInitialize = []string{"initialize", "status", "exitIdle"}
 
 // driving are the methods an observer may not call: they change what
 // every client hears.
-var driving = []string{"setBase", "setGrammar", "setLists", "setContext", "warmContext", "sleep", "wake",
+var driving = []string{"setBase", "setGrammar", "setLists", "setTemplates", "setContext", "setFocus", "warmContext", "sleep", "wake",
 	"mute", "unmute", "listen", "setMicrophone", "record", "shutdown", "setSensitive"}
 
 // unapproved are what a client the user has not approved may still do:
 // send its base and grammars, compiled but not heard, and parse with
 // them, so it hears at once when approved.
-var unapproved = []string{"setBase", "setGrammar", "setLists", "setContext", "warmContext", "parse", "setSensitive"}
+var unapproved = []string{"setBase", "setGrammar", "setLists", "setTemplates", "setContext", "setFocus", "warmContext", "parse", "setSensitive"}
 
 // may refuses a method the client may not call.
 func (s *session) may(method string) *protocol.Error {
@@ -112,10 +114,20 @@ func (e *engine) hearing() []*session {
 	return out
 }
 
-// sensitive says secret input has focus in the owner.
+// readsSecret says s is the owner reading secret input, the only client
+// that may hear it.
+func (s *session) readsSecret() bool { return s.isOwner() && s.approved && s.sensitive }
+
+// sensitive says secret input has focus in an owner.
 func (e *engine) sensitive() bool {
-	o := e.owner()
-	return o != nil && o.sensitive
+	return slices.ContainsFunc(e.sessions, (*session).readsSecret)
+}
+
+// dropPending forgets the phrases s was sent, which it will not answer.
+func (e *engine) dropPending(s *session) {
+	s.pending = map[int64]pendingPhrase{}
+	s.hung = false
+	e.chainsLost(s)
 }
 
 // connect adds a client.
@@ -131,12 +143,13 @@ func (e *engine) lost(s *session, err error) {
 }
 
 // left forgets a client that is gone. The microphone closes with the
-// last owner; the grammars stay, for its identity's next connection.
+// last owner; the grammars stay, for its client's next connection.
 func (e *engine) left(s *session) {
 	if s.gone {
 		return
 	}
 	wasOwner := s.isOwner()
+	focused := e.focused()
 	s.gone = true
 	s.close()
 	e.stopRecordingOf(s)
@@ -145,14 +158,32 @@ func (e *engine) left(s *session) {
 		e.logger.Printf("client %q left", s.name)
 	}
 	if wasOwner {
-		e.wakeFromHung()
+		if s.store != nil && !e.connectedStore(s.store) {
+			// It gets focus back by saying so, not by connecting again.
+			s.store.left, s.store.focusAt = time.Now(), 0
+			e.forgetLeft()
+		}
+		e.chainsLost(s)
+		e.recheckHung()
+		e.heardChanged()
 		e.syncInput()
+		e.focusMoved(focused)
 	}
+}
+
+// heardChanged hears what the owners connected make heard now.
+func (e *engine) heardChanged() {
+	if err := e.relisten(); err != nil {
+		e.log("error", "bad_vocabulary", "%s", err.Message)
+	}
+	e.answerWaiting()
 }
 
 // approvalsChanged applies the approvals read again from Incant's
 // config: a client approved since hears, one revoked stops.
 func (e *engine) approvalsChanged() {
+	focused := e.focused()
+	defer e.focusMoved(focused)
 	for _, s := range slices.Clone(e.sessions) {
 		if s.trusted || !s.initialized || s.replaced {
 			continue
@@ -164,28 +195,45 @@ func (e *engine) approvalsChanged() {
 		s.approved = approved
 		e.logger.Printf("client %q (%s): approved %v", s.name, s.identityName(), approved)
 		if !approved {
-			s.pending = map[int64]pendingPhrase{}
-			s.hung = false
+			e.dropPending(s)
 			if s.isOwner() {
-				e.wakeFromHung()
+				e.recheckHung()
 			}
 		}
 		e.send(s, "state", e.state(s, "approval"))
 		if s.isOwner() {
+			e.heardChanged()
 			e.syncInput()
 		}
 	}
+	e.rebase()
 }
 
-// wakeFromHung wakes the engine a hung owner put to sleep, once that
-// owner answers, leaves or is replaced: the next finds the engine as the
-// user left it.
-func (e *engine) wakeFromHung() {
-	if !e.sleptHung {
+// focusMoved tells every client when focus left the client that had
+// it, focused, other than by setFocus.
+func (e *engine) focusMoved(focused *clientStore) {
+	if e.focused() != focused {
+		e.changed("focus")
+	}
+}
+
+// recheckHung sleeps while owners are hung and none answers, and wakes
+// once no owner is hung: as the user left it, when hanging put it to
+// sleep. While another answers, the wake phrase wakes it.
+func (e *engine) recheckHung() {
+	owners := e.hearingOwners()
+	hung := slices.ContainsFunc(owners, func(o *session) bool { return o.hung })
+	answering := slices.ContainsFunc(owners, func(o *session) bool { return !o.hung })
+	switch {
+	case e.sleptHung && !hung:
+		e.sleptHung = false
+		e.setAsleep(false)
+	case hung && !answering && !e.asleep:
+		e.sleptHung = true
+		e.setAsleep(true)
+	default:
 		return
 	}
-	e.sleptHung = false
-	e.setAsleep(false)
 	if err := e.relisten(); err != nil {
 		e.log("error", "bad_vocabulary", "%s", err.Message)
 	}

@@ -115,7 +115,7 @@ func (a *asr) engine(v Vocabulary) (*asrEngine, Build, error) {
 	if e, ok := a.built(k); ok {
 		return e, Build{Reused: true}, nil
 	}
-	e, err := a.build(v)
+	e, err := a.build(v, false)
 	if err != nil {
 		return nil, Build{}, err
 	}
@@ -180,7 +180,8 @@ func (a *asr) Ready(v Vocabulary) bool {
 	return ok
 }
 
-func (a *asr) build(v Vocabulary) (*asrEngine, error) {
+// build builds v's engine, at a lower priority when ahead of use.
+func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 	m, err := v.matcher()
 	if err != nil {
 		return nil, err
@@ -190,7 +191,9 @@ func (a *asr) build(v Vocabulary) (*asrEngine, error) {
 		return nil, err
 	}
 	start := time.Now()
-	rec, cached, err := a.factory(a.cfg, v, m, a.tv, dir)
+	cfg := a.cfg
+	cfg.ahead = ahead
+	rec, cached, err := a.factory(cfg, v, m, a.tv, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +220,7 @@ func (a *asr) warmLoop() {
 			continue
 		}
 		// A failed build is reported when the vocabulary is switched to.
-		e, err := a.build(v)
+		e, err := a.build(v, true)
 		if err != nil {
 			continue
 		}

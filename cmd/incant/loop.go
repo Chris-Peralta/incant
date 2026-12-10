@@ -176,6 +176,8 @@ func (l *loop) run(closed func(event) bool) int {
 			}
 		case r := <-e.builds:
 			e.finished(r)
+		case r := <-e.overlapsFound:
+			e.warnOverlaps(r)
 		case s, ok := <-e.reading():
 			if !ok {
 				e.samples = nil
@@ -198,5 +200,5 @@ func (l *loop) run(closed func(event) bool) int {
 
 // baseOf is the shipped base with the user's change, then the owner's.
 func (e *engine) baseOf(user grammar.BaseChange) grammar.Base {
-	return e.setBaseNext(e.clientBase, user)
+	return e.setBaseNext(e.clientBase(), user)
 }
