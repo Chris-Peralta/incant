@@ -184,6 +184,7 @@ func (l *loop) run(closed func(event) bool) int {
 			e.audio(s)
 		case <-tick.C:
 			e.checkHung()
+			e.drain() // after a wait for an answer that never came
 			if l.onTick != nil {
 				if why := l.onTick(); why != "" {
 					l.logger.Print(why)

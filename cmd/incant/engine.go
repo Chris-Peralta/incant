@@ -80,6 +80,12 @@ type engine struct {
 	mic        microphone // nil with file input
 	stopSource context.CancelFunc
 	samples    <-chan []float32
+	// answerBy ends the wait for phrases sent as requests: until the
+	// owner answers every one, or this passes, audio waits, so speech
+	// after a command that switches grammars is heard with what it
+	// switched to.
+	answerBy   time.Time
+	answerHold time.Duration
 	muted      bool
 	pushToTalk bool
 	held       bool
@@ -125,7 +131,7 @@ type buildResult struct {
 }
 
 func newEngine(logger *log.Logger) *engine {
-	return &engine{logger: logger, base: base.Default(), logWords: true, hungAfter: 30 * time.Second,
+	return &engine{logger: logger, base: base.Default(), logWords: true, hungAfter: 30 * time.Second, answerHold: 2 * time.Second,
 		grammars: map[string]grammar.Grammar{}, hashes: map[string]string{}, byHash: map[string]grammar.Grammar{}, stale: map[string]bool{},
 		parsers: map[string]*parser{}, builds: make(chan buildResult, 1)}
 }
@@ -1011,6 +1017,7 @@ func (e *engine) sendPhrase(ph protocol.Phrase) {
 			}
 			// As the log may hold it now: input may be no longer secret by its answer.
 			s.pending[id] = pendingPhrase{words: e.words(ph.Text), sent: time.Now()}
+			e.answerBy = time.Now().Add(e.answerHold)
 		}
 	}
 }
@@ -1040,6 +1047,7 @@ func (e *engine) answered(s *session, m protocol.Message) {
 		e.logger.Printf("%q answers again", s.name)
 		e.wakeFromHung()
 	}
+	e.drain()
 }
 
 // checkHung marks an owner hung that has sent nothing for hungAfter
@@ -1133,7 +1141,7 @@ func (e *engine) audio(s []float32) {
 // reading is the input to read now: none from a file while audio is
 // held, so the file waits rather than piling up.
 func (e *engine) reading() <-chan []float32 {
-	if e.holding && e.mic == nil {
+	if (e.holding || e.awaitingAnswer()) && e.mic == nil {
 		return nil
 	}
 	return e.samples
@@ -1155,10 +1163,16 @@ func (e *engine) hear(s []float32) {
 // dropped first.
 const maxHeld = 30
 
+// awaitingAnswer says audio waits for the owner's answer to a phrase.
+func (e *engine) awaitingAnswer() bool {
+	o := e.owner()
+	return o != nil && !o.hung && len(o.pending) > 0 && time.Now().Before(e.answerBy)
+}
+
 // drain gives the recognizer the audio held, unless it is still held,
 // and then says the file ended if it did.
 func (e *engine) drain() {
-	for len(e.heldAudio) > 0 && !e.holding && !e.done {
+	for len(e.heldAudio) > 0 && !e.holding && !e.awaitingAnswer() && !e.done {
 		next := e.heldAudio[0]
 		e.heldAudio = e.heldAudio[1:]
 		e.heldSamples -= len(next)

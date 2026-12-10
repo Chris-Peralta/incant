@@ -258,7 +258,11 @@ of the extensions its grammar declares.
 A client that sets `answer` at `initialize` gets each `phrase` as a
 request, and replies once it has run or refused the commands:
 `{"handled": true}`, or an error whose message the engine logs.
-Phrases do not wait for replies.
+Speech after a phrase waits until every phrase sent is answered, for at
+most 2 seconds after the last, so a command that switches grammars,
+with `setContext` before its reply, has the speech after it heard with
+what it switched to. A command waiting on the user hears them once the
+wait ends. The speech is held, not dropped.
 
 `changed` names what a `state` notification reports: `asleep`, `awake`,
 `muted`, `unmuted`, `held`, `released`, `microphone` (another chosen),

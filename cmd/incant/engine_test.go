@@ -545,6 +545,47 @@ func TestAnsweringClientsGetPhrasesAsRequests(t *testing.T) {
 	}
 }
 
+func TestSpeechAfterAPhraseIsHeardWithWhatItsAnswerSwitchedTo(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps"}}, nil)
+	first := c.heard(rec, "focus chrome", false)
+	// Decoded before the answer, it would be heard with apps.
+	rec.heard = []recognizer.Result{{Text: "close tab", Final: true, Seq: c.e.seq + 1}}
+	c.e.audio(make([]float32, 160))
+	if got := methods(c.received()); len(got) != 0 {
+		t.Fatalf("before the answer: %v", got)
+	}
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}}, nil)
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	got := c.received()
+	if len(got) != 1 || got[0].Method != "phrase" || params[protocol.Phrase](t, got[0]).Text != "close tab" {
+		t.Errorf("after the answer: %+v", got)
+	}
+}
+
+func TestALateAnswerToAnEarlierPhraseKeepsSpeechWaitingForTheLast(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{Answer: true})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.e.answerHold = time.Millisecond
+	first := c.heard(rec, "chuck air", false)
+	time.Sleep(5 * time.Millisecond) // the client is slow: the wait for it ends
+	c.e.answerHold = time.Hour
+	c.heard(rec, "chuck air", false)
+	rec.heard = []recognizer.Result{{Text: "chuck air", Final: true, Seq: c.e.seq}}
+	c.e.audio(make([]float32, 160))
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	if got := methods(c.received()); len(got) != 0 {
+		t.Errorf("speech after the second phrase, which is unanswered: %v", got)
+	}
+}
+
 func TestDebugNamesTheClosestTemplate(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
@@ -1155,7 +1196,7 @@ func TestAHungOwnerGetsNoPhraseAndIncantSleepsUntilItAnswers(t *testing.T) {
 func TestAnOwnerWaitingOnTheUserAnswersPingsAndIsNotHung(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
-	c.e.hungAfter = 100 * time.Millisecond
+	c.e.hungAfter, c.e.answerHold = 100*time.Millisecond, time.Millisecond
 	c.initialize(protocol.InitializeParams{Answer: true})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
 	c.heard(rec, "chuck air", false) // its command waits in a prompt, unanswered
@@ -1176,7 +1217,7 @@ func TestAnOwnerWaitingOnTheUserAnswersPingsAndIsNotHung(t *testing.T) {
 func TestHungAfterZeroNeverSleeps(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
-	c.e.hungAfter = 0
+	c.e.hungAfter, c.e.answerHold = 0, time.Millisecond
 	c.initialize(protocol.InitializeParams{Answer: true})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
 	c.e.checkHung()
