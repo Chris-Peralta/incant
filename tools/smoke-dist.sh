@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 src=${1:-dist}
 dir=$(mktemp -d)
 pid=
-trap '[ -n "$pid" ] && kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
+trap '[ -n "$pid" ] && { kill $pid 2>/dev/null || true; }; rm -rf "$dir"' EXIT
 export INCANT_CONFIG_DIR=$dir/config
 if [ -d "$src/Incant.app" ] && [ ! -e "$src/incant" ]; then
   # A macOS release: incant is inside the app, with its libraries.

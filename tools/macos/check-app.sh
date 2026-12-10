@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 dir=$(mktemp -d)
 # The daemon writes its pid, so it is stopped however the check ends.
-trap 'f=$dir/run/incant/incant.pid; [ -s "$f" ] && kill "$(cat "$f")" 2>/dev/null; rm -rf "$dir"' EXIT
+trap 'f=$dir/run/incant/incant.pid; [ -s "$f" ] && { kill "$(cat "$f")" 2>/dev/null || true; }; rm -rf "$dir"' EXIT
 cp -R dist/Incant.app "$dir/"
 ln -s "$PWD/testdata/external/models" "$dir/models"
 export TMPDIR=$dir/run INCANT_CONFIG_DIR=$dir/config INCANT_CACHE_DIR=$dir/cache INCANT_DATA_DIR=$dir/data
