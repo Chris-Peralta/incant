@@ -21,14 +21,14 @@ type Near struct {
 func (m *Matcher) Closest(text string) (Near, bool) {
 	words := strings.Fields(Normalize(text))
 	best, found := Near{}, false
-	for i, t := range m.templates {
-		if m.isOff(i) {
+	for _, t := range m.templates {
+		if t.off {
 			continue
 		}
 		most := 0
-		m.reach(t, words, len(words), &most, func([]string) {})
+		m.reach(t.seq, words, len(words), &most, func([]string) {})
 		if most > best.Matched || !found && most > 0 {
-			best, found = Near{ID: m.ids[i], Grammar: m.grammars[i], Matched: most}, true
+			best, found = Near{ID: t.id, Grammar: t.grammar, Matched: most}, true
 		}
 	}
 	if !found {

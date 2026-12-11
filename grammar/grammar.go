@@ -33,15 +33,7 @@ type File struct {
 	// Mixes name vocabularies made of others: their templates in order,
 	// and their rules, the first part's winning.
 	Mixes map[string][]string `json:"mixes"`
-	// Meanings say what a phrase's top-level bindings mean: Actions are
-	// the slots whose word is the action; Commands the slots and rules
-	// that name the command, the first one bound winning, as the word
-	// itself when empty. A template's {literal} names the command too.
-	Meanings struct {
-		Actions  []string          `json:"actions"`
-		Commands map[string]string `json:"commands"`
-	} `json:"meanings"`
-	Wake struct {
+	Wake  struct {
 		Phrase     string   `json:"phrase"`
 		Candidates []string `json:"candidates"`
 	} `json:"wake"`
@@ -108,7 +100,10 @@ func (f *File) Vocabulary(name string, b Base) Grammar {
 		}
 	}
 	chained := slices.Contains(f.Chain.Vocabularies, name)
-	g := Grammar{Schema: SchemaVersion, Extensions: []string{"meanings/1"}, Meanings: f.sent}
+	g := Grammar{Schema: SchemaVersion, Extensions: []string{"meanings/1"}}
+	if f.sent != nil {
+		g.Data = map[string]json.RawMessage{"meanings": f.sent}
+	}
 	for _, t := range texts {
 		tm := Template{ID: t, Text: t}
 		switch {
@@ -243,17 +238,13 @@ func lastCapture(bs []Binding) (Binding, bool) {
 	return Binding{}, false
 }
 
-// Match is a phrase with what it bound, all of it in Bindings and each
-// command's own in Commands, as captures has them, with the id of its
-// template in IDs and the grammar that template is from in Grammars.
-// Parts are each command's whole parse, and Ranges the words of Text it
-// took, as word indexes. Slots holds the first value of each slot, at
-// any depth. Spans are where the free words of each command that has
-// them start and end.
+// Match is a phrase with what each command bound in Commands, as
+// captures has them, with the id of its template in IDs and the grammar
+// that template is from in Grammars. Parts are each command's whole
+// parse, and Ranges the words of Text it took, as word indexes. Spans
+// are where the free words of each command that has them start and end.
 type Match struct {
 	Text     string
-	Bindings []Binding
-	Slots    map[string]string
 	Commands [][]Binding
 	Parts    [][]Binding
 	Ranges   [][2]int
@@ -275,17 +266,27 @@ type Matcher struct {
 	alts      map[string][]string          // each rule alternative's id
 	base      Base
 	rules     map[string][]seq
-	templates []seq
-	ids       []string // each template's id
-	grammars  []string // the grammar each template is from
+	templates []compiled
 	chain     *chain
 	drop      []string // the drop phrase's words
-	links     []bool   // a template another command may follow
-	alone     []bool   // a template that is the whole utterance
-	first     []bool   // a template only the first command may say
-	short     []bool   // a template that can be one word, joined only through the separator
-	off       []bool   // a template switched off: nothing parses as it
 	numbers   map[string]bool
+}
+
+// compiled is one template as the matcher hears it.
+type compiled struct {
+	seq     seq
+	id      string
+	grammar string // the grammar it is from
+	links   bool   // another command may follow it
+	alone   bool   // it is the whole utterance
+	first   bool   // only the first command may say it
+	short   bool   // it can be one word, joined only through the separator
+	off     bool   // switched off: nothing parses as it
+}
+
+// chains reports whether some template may be chained.
+func (m *Matcher) chains() bool {
+	return slices.ContainsFunc(m.templates, func(t compiled) bool { return !t.alone })
 }
 
 // chain makes an utterance one or more commands, Separator between them,
@@ -341,30 +342,21 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 			if err := r.resolve(n, s); err != nil {
 				return nil, fmt.Errorf("%stemplate %q: %w", inGrammar(n), t.Text, err)
 			}
-			m.templates = append(m.templates, s)
-			m.ids = append(m.ids, t.ID)
-			m.grammars = append(m.grammars, n)
-			m.alone = append(m.alone, t.Chain == ChainAlone)
-			m.first = append(m.first, t.Chain == ChainStart)
-			m.links = append(m.links, (t.Chain == "" || t.Chain == ChainStart) && !s.endsFree())
+			m.templates = append(m.templates, compiled{seq: s, id: t.ID, grammar: n, alone: t.Chain == ChainAlone,
+				first: t.Chain == ChainStart, links: (t.Chain == "" || t.Chain == ChainStart) && !s.endsFree()})
 		}
 	}
 	if b.Sleep != "" {
 		// The sleep words end a chain where there is one.
 		s := seq{{literal: strings.Fields(Normalize(b.Sleep))}}
-		m.templates = append(m.templates, s)
-		m.ids = append(m.ids, SleepID)
-		m.grammars = append(m.grammars, baseScope)
-		m.alone = append(m.alone, !slices.Contains(m.alone, false))
-		m.first = append(m.first, false)
-		m.links = append(m.links, false)
+		m.templates = append(m.templates, compiled{seq: s, id: SleepID, grammar: baseScope, alone: !m.chains()})
 	}
-	if slices.Contains(m.alone, false) {
+	if m.chains() {
 		m.chain = &chain{Separator: b.Separator, Ender: b.Ender, Drop: b.Drop}
 	} else {
 		for i, t := range m.templates {
-			if m.dropsAfter(t) {
-				m.templates[i] = append(t, node{isOpt: true, hidden: true, optional: seq{{literal: m.drop}}})
+			if m.dropsAfter(t.seq) {
+				m.templates[i].seq = append(t.seq, node{isOpt: true, hidden: true, optional: seq{{literal: m.drop}}})
 			}
 		}
 	}
@@ -374,9 +366,9 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 	if err := m.checkRules(); err != nil {
 		return nil, err
 	}
-	for _, t := range m.templates {
-		if m.chain != nil {
-			m.short = append(m.short, m.minWords(t, map[string]int{}) == 1)
+	if m.chain != nil {
+		for i, t := range m.templates {
+			m.templates[i].short = m.minWords(t.seq, map[string]int{}) == 1
 		}
 	}
 	return m, nil
@@ -623,7 +615,7 @@ func (m *Matcher) checkRules() error {
 		return nil
 	}
 	for _, t := range m.templates {
-		if err := visit(t, nil); err != nil {
+		if err := visit(t.seq, nil); err != nil {
 			return err
 		}
 	}
@@ -640,28 +632,14 @@ func (m *Matcher) Match(text string) (Match, bool) {
 	if p.commands == 0 {
 		return Match{}, false
 	}
-	var bs []Binding
 	commands := make([][]Binding, len(p.parts))
 	for i, c := range p.parts {
 		commands[i] = captures(c)
-		bs = append(bs, commands[i]...)
 	}
-	slots := map[string]string{}
-	var flatten func([]Binding)
-	flatten = func(bs []Binding) {
-		for _, b := range bs {
-			if b.Sub != nil {
-				flatten(b.Sub)
-			} else if _, ok := slots[b.Name]; !ok {
-				slots[b.Name] = b.Value
-			}
-		}
-	}
-	flatten(bs)
-	match := Match{Text: text, Bindings: bs, Slots: slots, Commands: commands, Parts: p.parts, Ranges: p.ranges, Spans: p.spans, of: p.of}
+	match := Match{Text: text, Commands: commands, Parts: p.parts, Ranges: p.ranges, Spans: p.spans, of: p.of}
 	for _, t := range p.of {
-		match.IDs = append(match.IDs, m.ids[t])
-		match.Grammars = append(match.Grammars, m.grammars[t])
+		match.IDs = append(match.IDs, m.templates[t].id)
+		match.Grammars = append(match.Grammars, m.templates[t].grammar)
 	}
 	return match, true
 }
@@ -848,19 +826,18 @@ func anyWords(bs []Binding) int {
 // grammar's name. The graph is m's still.
 func (m *Matcher) Switched(off map[string][]string) *Matcher {
 	s := *m
-	s.off = make([]bool, len(m.templates))
+	s.templates = slices.Clone(m.templates)
 	any := false
-	for i := range m.templates {
-		s.off[i] = slices.Contains(off[m.grammars[i]], m.ids[i])
-		any = any || s.off[i]
+	for i := range s.templates {
+		t := &s.templates[i]
+		t.off = slices.Contains(off[t.grammar], t.id)
+		any = any || t.off
 	}
 	if !any {
 		return m
 	}
 	return &s
 }
-
-func (m *Matcher) isOff(t int) bool { return m.off != nil && m.off[t] }
 
 // utterance parses all of words.
 func (m *Matcher) utterance(words []string) parse {
@@ -876,10 +853,10 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	if m.chain == nil {
 		for i, t := range m.templates {
-			if m.isOff(i) {
+			if t.off {
 				continue
 			}
-			m.seq(t, words, nil, func(rest []string, bs []Binding) {
+			m.seq(t.seq, words, nil, func(rest []string, bs []Binding) {
 				if len(rest) == 0 {
 					whole(i, bs)
 				}
@@ -892,9 +869,9 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	drop := m.drop
 	for i, t := range m.templates {
-		if m.alone[i] && !m.isOff(i) {
-			m.seq(t, words, nil, func(rest []string, bs []Binding) {
-				if len(rest) == 0 || m.dropsAfter(t) && slices.Equal(rest, drop) {
+		if t.alone && !t.off {
+			m.seq(t.seq, words, nil, func(rest []string, bs []Binding) {
+				if len(rest) == 0 || m.dropsAfter(t.seq) && slices.Equal(rest, drop) {
 					whole(i, bs)
 				}
 			})
@@ -924,17 +901,17 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 		return p
 	}
 	var best parse
-	for t, tm := range m.templates {
-		if m.alone[t] || joined && m.short[t] || m.first[t] && i > 0 || m.isOff(t) {
+	for k, t := range m.templates {
+		if t.alone || joined && t.short || t.first && i > 0 || t.off {
 			continue
 		}
-		m.seq(tm, words[i:], nil, func(rest []string, bs []Binding) {
+		m.seq(t.seq, words[i:], nil, func(rest []string, bs []Binding) {
 			j := len(words) - len(rest)
 			if j == i {
 				return
 			}
 			try := func(after parse) {
-				p := parse{parts: append([][]Binding{bs}, after.parts...), of: append([]int{t}, after.of...), spans: after.spans,
+				p := parse{parts: append([][]Binding{bs}, after.parts...), of: append([]int{k}, after.of...), spans: after.spans,
 					ranges: append([][2]int{{i, j}}, after.ranges...), free: after.free + anyWords(bs), commands: after.commands + 1}
 				if n := freeWords(bs); n > 0 {
 					p.spans = append([][2]int{{j - n, j}}, p.spans...)
@@ -947,7 +924,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 				try(parse{})
 				return
 			}
-			if tm.endsFree() {
+			if t.seq.endsFree() {
 				if words[j] == m.chain.Ender && j+1 < len(words) {
 					if after := m.chained(words, j+1, true, memo); after.commands > 0 {
 						try(after)
@@ -955,10 +932,10 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 				}
 				return
 			}
-			if !m.links[t] {
+			if !t.links {
 				return
 			}
-			if !m.short[t] {
+			if !t.short {
 				if after := m.chained(words, j, true, memo); after.commands > 0 {
 					try(after)
 				}

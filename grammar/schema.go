@@ -6,16 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 )
 
 // SchemaVersion is the grammar schema this package reads, versioned
 // apart from the protocol.
 const SchemaVersion = 1
-
-// Extensions are the extensions a grammar may declare, by name and
-// version.
-var Extensions = []string{"meanings/1"}
 
 // Grammar is one grammar a client sends: its templates, and the lists
 // and rules they refer to as <name>. Its names are its own: another
@@ -28,8 +23,8 @@ type Grammar struct {
 	Templates  []Template               `json:"templates"`
 	Lists      map[string][]Entry       `json:"lists,omitempty"`
 	Rules      map[string][]Alternative `json:"rules,omitempty"`
-	// Meanings is read under the meanings/1 extension.
-	Meanings json.RawMessage `json:"meanings,omitempty"`
+	// Data is each extension's data, by its key (DataKey).
+	Data map[string]json.RawMessage `json:"-"`
 }
 
 // Template is a command's words, as the template language writes them,
@@ -223,20 +218,12 @@ func (b Base) NumberWords() []string {
 }
 
 // Check refuses a grammar this package cannot read: another schema
-// version, an unknown extension, a template without an ID or with an
-// ID used twice, an unknown chain mark, or a name the base or the
-// template language reserves.
+// version, a template without an ID or with an ID used twice, an
+// unknown chain mark, a name the base or the template language
+// reserves, or what Readers refuses.
 func (g Grammar) Check(b Base) error {
 	if g.Schema != SchemaVersion {
 		return fmt.Errorf("grammar schema %d: this engine reads schema %d", g.Schema, SchemaVersion)
-	}
-	for _, x := range g.Extensions {
-		if !slices.Contains(Extensions, x) {
-			return fmt.Errorf("unknown extension %q (known: %s)", x, strings.Join(Extensions, ", "))
-		}
-	}
-	if g.Meanings != nil && !slices.Contains(g.Extensions, "meanings/1") {
-		return fmt.Errorf("meanings without the meanings/1 extension")
 	}
 	ids := map[string]bool{}
 	for _, t := range g.Templates {
@@ -261,5 +248,6 @@ func (g Grammar) Check(b Base) error {
 			}
 		}
 	}
-	return nil
+	_, err := g.Readers(b)
+	return err
 }

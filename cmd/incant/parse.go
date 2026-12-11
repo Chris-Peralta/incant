@@ -1,18 +1,19 @@
 package main
 
 import (
+	"encoding/json"
+
 	"voxmacs/helper/internal/grammar"
-	"voxmacs/helper/internal/meanings"
+	_ "voxmacs/helper/internal/meanings"
 	"voxmacs/helper/internal/recognizer"
 )
 
 // parser parses phrases with one vocabulary into its commands, each
 // with the reading of the extensions its grammar declares.
 type parser struct {
-	matcher  *grammar.Matcher
-	meanings map[string]*meanings.Meanings // by grammar
-	drop     string
-	asleep   bool // it hears only the wake phrase
+	matcher *grammar.Matcher
+	readers map[string]map[string]grammar.Reader // by grammar, then key
+	asleep  bool                                 // it hears only the wake phrase
 }
 
 func newParser(v recognizer.Vocabulary) (*parser, error) {
@@ -30,18 +31,13 @@ func newParser(v recognizer.Vocabulary) (*parser, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{matcher: m, meanings: map[string]*meanings.Meanings{}, drop: v.Base.Drop}
+	p := &parser{matcher: m, readers: map[string]map[string]grammar.Reader{}}
 	for _, n := range v.Listen {
-		ms, err := meanings.For(v.Client[n])
+		rs, err := v.Client[n].Readers(v.Base)
 		if err != nil {
 			return nil, err
 		}
-		p.meanings[n] = ms
-		// The drop phrase is no grammar's: the first that reads
-		// meanings reads it.
-		if _, ok := p.meanings[""]; !ok && ms != nil {
-			p.meanings[""] = ms
-		}
+		p.readers[n] = rs
 	}
 	return p, nil
 }
@@ -55,8 +51,14 @@ func (p *parser) parse(text string, off map[string][]string) (said []grammar.Spo
 	}
 	said, sleep = grammar.Sleeps(said)
 	for i := range said {
-		if ms := p.meanings[said[i].Command.Grammar]; ms != nil {
-			ms.Apply(said[i:i+1], p.drop)
+		c := &said[i].Command
+		for k, r := range p.readers[c.Grammar] {
+			if data := r.Read(said[i]); data != nil {
+				if c.Extensions == nil {
+					c.Extensions = map[string]json.RawMessage{}
+				}
+				c.Extensions[k] = data
+			}
 		}
 	}
 	return said, sleep, true

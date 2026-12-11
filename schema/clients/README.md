@@ -5,7 +5,7 @@
 A client sends Incant its grammars and runs the commands Incant hears
 in them. Incant hears and parses; what a command does is the client's.
 These files, the protocol (`../protocol.md`), the grammar schema
-(`../README.md`, `../grammar.schema.json`) and the template language
+(`../grammar.md`, `../grammar.schema.json`) and the template language
 are Apache-2.0, so a client may copy them under any license.
 
 Two reference clients are starting points:
@@ -42,7 +42,7 @@ virtual environment links to the system's interpreter).
 
 ## Grammars
 
-A grammar is templates, lists and rules (`../README.md`). Send each
+A grammar is templates, lists and rules (`../grammar.md`). Send each
 feature set as a grammar of its own, and listen with the ones that
 apply with `setContext`: a browser client might send `browser`,
 `tabs` and `bookmarks`, and listen with `["browser", "tabs"]`. A

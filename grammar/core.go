@@ -195,7 +195,7 @@ func said(b Binding) string {
 func (m *Matcher) value(b Binding) any {
 	key := b.Ref
 	if b.Sub == nil {
-		if vs := m.values[m.keyOf(b)]; b.Alt < len(vs) && vs[b.Alt] != nil {
+		if vs := m.values[b.key]; b.Alt < len(vs) && vs[b.Alt] != nil {
 			return vs[b.Alt]
 		}
 		return b.Value
@@ -207,15 +207,12 @@ func (m *Matcher) value(b Binding) any {
 		return said(b)
 	}
 	r := Rule{Alt: b.Alt}
-	if ids := m.alts[m.keyOf(b)]; b.Alt < len(ids) {
+	if ids := m.alts[b.key]; b.Alt < len(ids) {
 		r.ID = ids[b.Alt]
 	}
 	r.Parts, r.Values = m.core(b.Sub)
 	return r
 }
-
-// keyOf is the key of the list or rule b refers to.
-func (m *Matcher) keyOf(b Binding) string { return b.key }
 
 func (m *Matcher) isBase(name string) bool {
 	return name == WakeName || m.base.Lists[name] != nil || m.base.Rules[name] != nil

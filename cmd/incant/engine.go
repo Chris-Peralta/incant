@@ -553,8 +553,10 @@ func (e *engine) initialize(s *session, p protocol.InitializeParams) (any, *prot
 		e.answerWaiting()
 		e.syncInput()
 	}
+	caps := e.caps
+	caps.Extensions = grammar.Registered()
 	return protocol.InitializeResult{EngineVersion: version, ProtocolVersion: protocol.Version,
-		SchemaVersion: grammar.SchemaVersion, Capabilities: e.caps, State: e.state(s)}, nil
+		SchemaVersion: grammar.SchemaVersion, Capabilities: caps, State: e.state(s)}, nil
 }
 
 // takeOver replaces an owner of the same client as s: an editor

@@ -146,13 +146,15 @@ func TestRulesBindInSpokenOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := m.Match("swap red air with bomb")
-	want := []Binding{
-		{Name: "target", Ref: "target", Sub: []Binding{{Name: "color", Ref: "color", Value: "red"}, {Name: "letter", Ref: "letter", Value: "air"}}},
-		{Name: "target", Ref: "target", Sub: []Binding{{Name: "letter", Ref: "letter", Value: "bomb", Alt: 1}}},
+	said, ok := m.Parse("swap red air with bomb")
+	if !ok {
+		t.Fatal("swap red air with bomb rejected")
 	}
-	if !ok || !reflect.DeepEqual(got.Bindings, want) {
-		t.Fatalf("got %+v, %v", got.Bindings, ok)
+	values := said[0].Command.Values
+	rule := func(capture string) map[string]any { r, _ := values[capture].(Rule); return r.Values }
+	if got := []map[string]any{rule("target_1"), rule("target_2")}; !reflect.DeepEqual(got,
+		[]map[string]any{{"color": "red", "letter": "air"}, {"letter": "bomb"}}) {
+		t.Fatalf("got %+v", values)
 	}
 	if _, ok := m.Match("swap red air with"); ok {
 		t.Error("accepted a missing second target")

@@ -182,8 +182,9 @@ type Config struct {
 	// dictated words are transcribed by it instead of the command graph.
 	DictationModel string
 
-	// Seconds after a phrase's last token where audio replay starts when
-	// the vocabulary switches.
+	// When the vocabulary switches, audio replays from the end of the
+	// last phrase: where its silence began, and at least SwitchMargin
+	// seconds after its last token.
 	SwitchMargin float32
 
 	// FrontEnd processes input before anything hears it, for the ctc and

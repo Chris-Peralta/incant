@@ -68,7 +68,8 @@ func TestConformance(t *testing.T) {
 			Input      string              `json:"input"`
 			Expect     expected            `json:"expect"`
 			Then       []expected          `json:"then"`
-			State      string              `json:"state"` // the state the words change the engine to
+			State      string              `json:"state"`   // the state the words change the engine to
+			Dropped    bool                `json:"dropped"` // the drop phrase threw the utterance away
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &conf); err != nil {
@@ -97,11 +98,18 @@ func TestConformance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ms, err := meanings.Read(vocab.Meanings)
+		ms, err := meanings.Read(vocab.Data[grammar.DataKey(meanings.Name)])
 		if err != nil {
 			t.Fatal(err)
 		}
 		said, ok := m.Parse(c.Input)
+		dropped := ok && len(said) == 1 && said[0].Command.ID == grammar.DropID && said[0].Command.Grammar == ""
+		if dropped != c.Dropped {
+			t.Errorf("%s %q: dropped %v, want %v", c.Vocabulary, c.Input, dropped, c.Dropped)
+		}
+		if dropped {
+			continue
+		}
 		said, sleep := grammar.Sleeps(said)
 		if ok && sleep != (c.State == "asleep") {
 			t.Errorf("%s %q: sleeps %v, want state %q", c.Vocabulary, c.Input, sleep, c.State)
@@ -111,7 +119,7 @@ func TestConformance(t *testing.T) {
 		}
 		var got []meanings.Meaning
 		for _, s := range said {
-			r, named := ms.Of(s, b.Drop)
+			r, named := ms.Of(s)
 			if !named {
 				ok = false
 			}

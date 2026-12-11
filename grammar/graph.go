@@ -158,10 +158,10 @@ func (m *Matcher) Graph() *Graph {
 	cache := map[string]*Graph{}
 	if m.chain == nil {
 		for _, t := range m.templates {
-			if t.endsFree() {
-				n.free[n.build(m, t[:len(t)-1], start, cache)] = true
+			if s := t.seq; s.endsFree() {
+				n.free[n.build(m, s[:len(s)-1], start, cache)] = true
 			} else {
-				n.final[n.build(m, t, start, cache)] = true
+				n.final[n.build(m, s, start, cache)] = true
 			}
 		}
 		return n.determinize(start).prune().minimize()
@@ -185,30 +185,31 @@ func (m *Matcher) Graph() *Graph {
 			n.next[l][w] = append(n.next[l][w], sep)
 		}
 	}
-	for i, t := range m.templates {
+	for _, t := range m.templates {
+		s := t.seq
 		from, linked := long, link
-		if m.short[i] {
+		if t.short {
 			from, linked = command, shortLink
 		}
-		if m.alone[i] {
+		if t.alone {
 			from = start
 		}
 		switch {
-		case t.endsFree():
-			last := n.build(m, t[:len(t)-1], from, cache)
+		case s.endsFree():
+			last := n.build(m, s[:len(s)-1], from, cache)
 			n.free[last] = true
-			n.endable[last] = n.endable[last] || !m.alone[i] && ender >= 0
-		case m.alone[i]:
-			last := n.build(m, t, from, cache)
+			n.endable[last] = n.endable[last] || !t.alone && ender >= 0
+		case t.alone:
+			last := n.build(m, s, from, cache)
 			n.final[last] = true
-			if m.dropsAfter(t) {
+			if m.dropsAfter(s) {
 				n.eps[last] = append(n.eps[last], end)
 			}
-		case m.links[i]:
-			last := n.build(m, t, from, cache)
+		case t.links:
+			last := n.build(m, s, from, cache)
 			n.eps[last] = append(n.eps[last], linked)
 		default:
-			last := n.build(m, t, from, cache)
+			last := n.build(m, s, from, cache)
 			n.eps[last] = append(n.eps[last], end)
 		}
 	}

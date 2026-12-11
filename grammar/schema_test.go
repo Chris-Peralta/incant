@@ -12,6 +12,7 @@ import (
 
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
+	_ "voxmacs/helper/internal/meanings" // registers meanings/1
 )
 
 // core is a grammar of the core schema alone, from JSON as a client in
@@ -87,7 +88,8 @@ func TestRefusedGrammars(t *testing.T) {
 	for _, c := range []struct{ grammar, error string }{
 		{`{"schema": 2, "templates": []}`, "grammar schema 2: this engine reads schema 1"},
 		{`{"schema": 1, "extensions": ["targets/1"], "templates": []}`, `unknown extension "targets/1"`},
-		{`{"schema": 1, "meanings": {}, "templates": []}`, "meanings without the meanings/1 extension"},
+		{`{"schema": 1, "meanings": {}, "templates": []}`, `undeclared extension: "meanings" is read under meanings/1`},
+		{`{"schema": 1, "templates": [], "list": {"place": ["home"]}}`, `unknown key "list"`},
 		{`{"schema": 1, "templates": [{"id": "", "text": "go"}]}`, "has no id"},
 		{`{"schema": 1, "templates": [{"id": "x", "text": "go"}, {"id": "x", "text": "come"}]}`, "used twice"},
 		{`{"schema": 1, "templates": [{"id": "x", "text": "go", "chain": "last"}]}`, "unknown chain mark"},
@@ -159,10 +161,12 @@ func TestCapturesAreNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := m.Match("bring air to bomb")
+	said, _ := m.Parse("bring air to bomb")
 	var names []string
-	for _, b := range got.Bindings {
-		names = append(names, b.Name)
+	for _, p := range said[0].Command.Parts {
+		if p.Capture != "" {
+			names = append(names, p.Capture)
+		}
 	}
 	if !reflect.DeepEqual(names, []string{"target", "destination"}) {
 		t.Errorf("bindings %v", names)
@@ -344,7 +348,11 @@ func TestSchemaFileDescribesTheGrammar(t *testing.T) {
 		return slices.Sorted(maps.Keys(m))
 	}
 	full := grammar.Grammar{Extensions: []string{"x"}, Uses: []string{"x"}, Templates: []grammar.Template{{}},
-		Lists: map[string][]grammar.Entry{"x": nil}, Rules: map[string][]grammar.Alternative{"x": nil}, Meanings: json.RawMessage(`{}`)}
+		Lists: map[string][]grammar.Entry{"x": nil}, Rules: map[string][]grammar.Alternative{"x": nil},
+		Data: map[string]json.RawMessage{}}
+	for _, name := range grammar.Registered() {
+		full.Data[grammar.DataKey(name)] = json.RawMessage(`{}`)
+	}
 	for _, c := range []struct {
 		name   string
 		schema []string
@@ -367,9 +375,9 @@ func TestSchemaFileDescribesTheGrammar(t *testing.T) {
 	}
 	raw, _ := json.Marshal(schema.Properties)
 	json.Unmarshal(raw, &props)
-	if props.Schema.Const != grammar.SchemaVersion || !slices.Equal(props.Extensions.Items.Enum, grammar.Extensions) {
+	if props.Schema.Const != grammar.SchemaVersion || !slices.Equal(props.Extensions.Items.Enum, grammar.Registered()) {
 		t.Errorf("schema version %d and extensions %v, Go has %d and %v",
-			props.Schema.Const, props.Extensions.Items.Enum, grammar.SchemaVersion, grammar.Extensions)
+			props.Schema.Const, props.Extensions.Items.Enum, grammar.SchemaVersion, grammar.Registered())
 	}
 	var chain struct{ Enum []string }
 	json.Unmarshal(schema.Defs["template"].Properties["chain"], &chain)
@@ -409,8 +417,8 @@ func TestVocabularySendsWhatACaptureRefersTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := f.Vocabulary("awake", base.Default())
-	if g.Meanings != nil {
-		t.Errorf("a file without meanings gave meanings %s", g.Meanings)
+	if g.Data != nil {
+		t.Errorf("a file without meanings gave extension data %s", g.Data)
 	}
 	m, err := grammar.NewMatcher(base.Default(), g)
 	if err != nil {

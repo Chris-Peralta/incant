@@ -45,7 +45,7 @@
       }
     },
     "meanings": {
-      "description": "Read under the meanings/1 extension: which list or rule names the action, the command and the fields, which are targets, and the literals the user renamed.",
+      "description": "The meanings/1 extension's data (grammar.md): actions, a list of list names; commands, fields and targets, maps from a list or rule name to a command name, a field, or the list or rule a target searches for; literals, from a renamed literal as said to the literal.",
       "type": "object"
     }
   },

@@ -127,13 +127,15 @@ answered once.
 The engine refuses a protocol or schema version it does not speak,
 naming both its own and the client's. `capabilities` says what it runs:
 `recognizer`, `mode`, `frontEnd`, `dictation` (a dictation model is
-loaded) and `parseOnly` (started with `-parse-only`: it only parses).
+loaded), `parseOnly` (started with `-parse-only`: it only parses) and
+`extensions`, the grammar extensions it reads (`meanings/1`), so a
+client learns before `setGrammar` whether its grammar's are known.
 `state` is as the `state` notification carries it.
 
 ### Grammars and contexts
 
 `setGrammar` keeps a grammar under a name of the client's own (see
-`README.md` for the schema). A grammar that cannot be heard with those
+`grammar.md` for the schema). A grammar that cannot be heard with those
 it `uses` is refused with the reason. A client with one grammar needs
 nothing more: the first grammar sent is heard until a `setContext`.
 
@@ -387,7 +389,7 @@ error, the client's to keep.
 
 ### phrase
 
-`commands` are as `README.md` describes them, each with the readings
+`commands` are as `grammar.md` describes them, each with the readings
 of the extensions its grammar declares. A `phrase` to an owner holds
 only its own commands; an observer gets each utterance whole, once.
 With several runs, a run's `text` is its commands' words.
@@ -454,7 +456,7 @@ client, `<-` from the engine. The grammar, `computer`, is
 <- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 5, "schemaVersion": 1,
                         "capabilities": {"recognizer": "sherpa", "mode": "ctc",
                                          "frontEnd": "normalize", "dictation": false,
-                                         "parseOnly": false},
+                                         "parseOnly": false, "extensions": ["meanings/1"]},
                         "state": {"asleep": false, "muted": false, "pushToTalk": false,
                                   "held": false, "microphone": "", "microphoneOpen": true,
                                   "approved": true, "owner": true, "sensitive": false, "focused": true}}}

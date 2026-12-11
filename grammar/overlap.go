@@ -61,8 +61,8 @@ func tiedOverlap(a, b *Matcher, phrase string) (Overlap, bool) {
 		return Overlap{}, false
 	}
 	ta, tb := pa.of[0], pb.of[0]
-	return Overlap{Phrase: phrase, WinnerID: a.ids[ta], WinnerGrammar: a.grammars[ta],
-		LoserID: b.ids[tb], LoserGrammar: b.grammars[tb]}, true
+	return Overlap{Phrase: phrase, WinnerID: a.templates[ta].id, WinnerGrammar: a.templates[ta].grammar,
+		LoserID: b.templates[tb].id, LoserGrammar: b.templates[tb].grammar}, true
 }
 
 // inFree is the state of a graph reading the free words that end a

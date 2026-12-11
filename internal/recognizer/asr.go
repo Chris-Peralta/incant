@@ -311,7 +311,9 @@ func (a *asr) feed(samples []float32) ([]Result, error) {
 				r.Text, r.Rejected = a.redictate(res, m)
 			}
 			if !r.Rejected {
-				a.phraseEnd = a.lastToken(res) + int64(a.cfg.SwitchMargin*Rate)
+				// A token fires near the start of its sound, so the
+				// phrase's sound ends where the silence began.
+				a.phraseEnd = max(a.lastToken(res)+int64(a.cfg.SwitchMargin*Rate), a.streamStart+a.fed-silent)
 			}
 		} else {
 			r.Rejected = true

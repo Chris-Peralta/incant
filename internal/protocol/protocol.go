@@ -189,13 +189,15 @@ type InitializeResult struct {
 }
 
 // Capabilities: what the engine runs with. ParseOnly is an engine that
-// loads no model and opens no microphone, and only parses.
+// loads no model and opens no microphone, and only parses. Extensions
+// are the grammar extensions it reads, each name/version.
 type Capabilities struct {
-	Recognizer string `json:"recognizer,omitempty"`
-	Mode       string `json:"mode,omitempty"`
-	FrontEnd   string `json:"frontEnd,omitempty"`
-	Dictation  bool   `json:"dictation"`
-	ParseOnly  bool   `json:"parseOnly"`
+	Recognizer string   `json:"recognizer,omitempty"`
+	Mode       string   `json:"mode,omitempty"`
+	FrontEnd   string   `json:"frontEnd,omitempty"`
+	Dictation  bool     `json:"dictation"`
+	ParseOnly  bool     `json:"parseOnly"`
+	Extensions []string `json:"extensions"`
 }
 
 type SetBaseParams struct {

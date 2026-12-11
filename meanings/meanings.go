@@ -14,6 +14,31 @@ import (
 // Name is the extension's name and version, as a grammar declares it.
 const Name = "meanings/1"
 
+func init() { grammar.Register(extension{}) }
+
+type extension struct{}
+
+func (extension) Name() string { return Name }
+
+func (extension) Read(g grammar.Grammar, b grammar.Base, data json.RawMessage) (grammar.Reader, error) {
+	ms, err := Read(data)
+	if err != nil {
+		return nil, err
+	}
+	return reader{ms}, nil
+}
+
+type reader struct{ ms *Meanings }
+
+func (r reader) Read(s grammar.Spoken) json.RawMessage {
+	m, ok := r.ms.Of(s)
+	if !ok {
+		return nil
+	}
+	data, _ := json.Marshal(m)
+	return data
+}
+
 // Meanings is what a grammar's meanings key declares, by the name of a
 // list or rule: Actions name the action with their value; Commands name
 // the command, with their value when empty; Fields fill a field;
@@ -53,14 +78,12 @@ func Read(raw json.RawMessage) (*Meanings, error) {
 const Prose = "prose"
 
 // Of is what the command s means, or false when it names no action or
-// command: the drop phrase drop, and only free words prose. The first
-// action and the first command named win; a field filled twice takes
-// the last.
-func (ms *Meanings) Of(s grammar.Spoken, drop string) (Meaning, bool) {
+// command; a command of only free words is prose. The first action and
+// the first command named win; a field filled twice takes the last. It
+// reads the command's own captures and its said optionals', never those
+// inside a rule.
+func (ms *Meanings) Of(s grammar.Spoken) (Meaning, bool) {
 	c := s.Command
-	if c.ID == grammar.DropID {
-		return Meaning{Command: drop}, true
-	}
 	if text, ok := c.Values[grammar.FreeSlot].(string); ok && text == s.Words {
 		return Meaning{Command: Prose, Fields: map[string]string{"text": grammar.FreeSlot}}, true
 	}
@@ -146,29 +169,4 @@ func contains(names []string, name string) bool {
 		}
 	}
 	return false
-}
-
-// Apply adds each command's meaning under the extension's name, for a
-// grammar that declares it; a command it reads no meaning from gets
-// none.
-func (ms *Meanings) Apply(said []grammar.Spoken, drop string) {
-	for i := range said {
-		m, ok := ms.Of(said[i], drop)
-		if !ok {
-			continue
-		}
-		data, _ := json.Marshal(m)
-		if said[i].Command.Extensions == nil {
-			said[i].Command.Extensions = map[string]json.RawMessage{}
-		}
-		said[i].Command.Extensions["meanings"] = data
-	}
-}
-
-// For is the meanings of a grammar that declares the extension, or nil.
-func For(g grammar.Grammar) (*Meanings, error) {
-	if !contains(g.Extensions, Name) {
-		return nil, nil
-	}
-	return Read(g.Meanings)
 }

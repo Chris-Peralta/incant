@@ -53,7 +53,7 @@ func (o *options) flags(fs *flag.FlagSet) {
 	fs.Float64Var(&o.silence, "trailing-silence", 0.9, "seconds of silence that end an utterance (hotwords, ctc); must exceed the model lookahead")
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
-	fs.Float64Var(&o.margin, "switch-margin", 0.05, "seconds after a phrase where replay starts on a vocabulary switch")
+	fs.Float64Var(&o.margin, "switch-margin", 0.05, "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest")
 	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words (default: "+defaultDictation+" in the models directory, if present; none: use the command graph)")
 	fs.StringVar(&o.graphCache, "graph-cache", "", "directory keeping built graphs across runs (default: incant/graphs in the user's cache directory; none: keep none)")
 	fs.BoolVar(&o.parseOnly, "parse-only", false, "load no model and open no microphone: only take grammars and answer parse requests")

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -96,13 +97,13 @@ func TestWildcardSlots(t *testing.T) {
 		"banana twice":               "word",
 		"word banana then word pear": "word",
 	} {
-		got, ok := m.Match(phrase)
+		said, ok := m.Parse(phrase)
 		if !ok {
-			t.Errorf("Match(%q) failed", phrase)
+			t.Errorf("Parse(%q) failed", phrase)
 			continue
 		}
-		if _, bound := got.Slots[want]; !bound {
-			t.Errorf("Match(%q) bound %v, want %s", phrase, got.Slots, want)
+		if values := said[0].Command.Values; values[want] == nil {
+			t.Errorf("Parse(%q) captured %v, want %s", phrase, values, want)
 		}
 	}
 	for _, phrase := range []string{"word", "word banana apple", "seek backward", "twice"} {
@@ -148,8 +149,8 @@ func TestFreeWordsAnywhere(t *testing.T) {
 			t.Errorf("graph accepts %q = %v, want %v", phrase, got, want)
 		}
 	}
-	got, _ := m.Match("spell air bomb done")
-	if len(got.Bindings) != 2 || got.Bindings[1].Value != "bomb" {
-		t.Errorf("spell air bomb done bound %v, want each letter", got.Bindings)
+	said, _ := m.Parse("spell air bomb done")
+	if got := said[0].Command.Values; !reflect.DeepEqual(got, map[string]any{"letter_1": "air", "letter_2": "bomb"}) {
+		t.Errorf("spell air bomb done captured %v, want each letter", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -379,6 +380,123 @@ func TestParseAnswersWithCommands(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// shoutExtension is an extension only a test registers: its reading
+// of a command is the template's ID, shouted.
+type shoutExtension struct{}
+
+func (shoutExtension) Name() string { return "shout/1" }
+
+func (shoutExtension) Read(grammar.Grammar, grammar.Base, json.RawMessage) (grammar.Reader, error) {
+	return shouted{}, nil
+}
+
+type shouted struct{}
+
+func (shouted) Read(s grammar.Spoken) json.RawMessage {
+	data, _ := json.Marshal(strings.ToUpper(s.Command.ID))
+	return data
+}
+
+func TestARegisteredExtensionReadsEachCommand(t *testing.T) {
+	grammar.Register(shoutExtension{})
+	t.Cleanup(func() { grammar.Unregister("shout/1") })
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	var g grammar.Grammar
+	if err := json.Unmarshal([]byte(`{"schema": 1, "extensions": ["shout/1"],
+		"templates": [{"id": "greet", "text": "hello there"}], "shout": {}}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "g", Grammar: &g}, nil)
+	var raw struct {
+		Commands []struct {
+			Command struct {
+				Shout string `json:"shout"`
+			} `json:"command"`
+		} `json:"commands"`
+	}
+	c.ok("parse", protocol.ParseParams{Text: "hello there"}, &raw)
+	if len(raw.Commands) != 1 || raw.Commands[0].Command.Shout != "GREET" {
+		t.Errorf("hello there: %+v", raw)
+	}
+}
+
+func TestTwoExtensionsOfOneGrammarEachReadUnderTheirOwnKey(t *testing.T) {
+	grammar.Register(shoutExtension{})
+	t.Cleanup(func() { grammar.Unregister("shout/1") })
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	var g grammar.Grammar
+	if err := json.Unmarshal([]byte(`{"schema": 1, "extensions": ["meanings/1", "shout/1"],
+		"templates": [{"id": "greet", "text": "<greeting>"}], "lists": {"greeting": ["hello there"]},
+		"meanings": {"commands": {"greeting": ""}}, "shout": {}}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "g", Grammar: &g}, nil)
+	var raw struct {
+		Commands []struct {
+			Command struct {
+				Shout    string `json:"shout"`
+				Meanings struct {
+					Command string `json:"command"`
+				} `json:"meanings"`
+			} `json:"command"`
+		} `json:"commands"`
+	}
+	c.ok("parse", protocol.ParseParams{Text: "hello there"}, &raw)
+	if len(raw.Commands) != 1 || raw.Commands[0].Command.Shout != "GREET" || raw.Commands[0].Command.Meanings.Command != "hello there" {
+		t.Errorf("hello there: %+v", raw)
+	}
+}
+
+func TestInitializeNamesTheExtensionsTheEngineReads(t *testing.T) {
+	extensions := func() []string {
+		var res protocol.InitializeResult
+		newClient(t, nil).ok("initialize", protocol.InitializeParams{ProtocolVersion: protocol.Version,
+			SchemaVersion: grammar.SchemaVersion}, &res)
+		return res.Capabilities.Extensions
+	}
+	if got := extensions(); !slices.Equal(got, []string{"meanings/1"}) {
+		t.Errorf("extensions: %v", got)
+	}
+	grammar.Register(shoutExtension{})
+	t.Cleanup(func() { grammar.Unregister("shout/1") })
+	if got := extensions(); !slices.Equal(got, []string{"meanings/1", "shout/1"}) {
+		t.Errorf("extensions with shout/1 registered: %v", got)
+	}
+}
+
+func TestADroppedUtteranceIsNoGrammarsAndNoExtensionReadsIt(t *testing.T) {
+	grammar.Register(shoutExtension{})
+	t.Cleanup(func() { grammar.Unregister("shout/1") })
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	for name, text := range map[string]string{
+		"a": `{"schema": 1, "extensions": ["shout/1"], "templates": [{"id": "close", "text": "close tab"}], "shout": {}}`,
+		"b": `{"schema": 1, "extensions": ["meanings/1"], "templates": [{"id": "open", "text": "open tab"}], "meanings": {}}`,
+	} {
+		var g grammar.Grammar
+		if err := json.Unmarshal([]byte(text), &g); err != nil {
+			t.Fatal(err)
+		}
+		c.ok("setGrammar", protocol.SetGrammarParams{Name: name, Grammar: &g}, nil)
+	}
+	for _, order := range [][]string{{"a", "b"}, {"b", "a"}} {
+		var got struct{ Commands []map[string]json.RawMessage }
+		c.ok("parse", protocol.ParseParams{Text: "close tab cancel cancel", Grammars: order}, &got)
+		if len(got.Commands) != 1 {
+			t.Fatalf("%v: %+v", order, got)
+		}
+		var command map[string]json.RawMessage
+		if err := json.Unmarshal(got.Commands[0]["command"], &command); err != nil {
+			t.Fatal(err)
+		}
+		if keys := slices.Sorted(maps.Keys(command)); string(command["id"]) != `"drop"` || !slices.Equal(keys, []string{"id", "parts", "values"}) {
+			t.Errorf("%v: close tab cancel cancel is %s", order, got.Commands[0]["command"])
+		}
+	}
+}
 
 func TestSleepWordsAndWakePhraseAreTheEngines(t *testing.T) {
 	c := newClient(t, nil)
