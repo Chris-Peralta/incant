@@ -68,8 +68,6 @@ with the words it took:
   number.
 - An utterance ending with the drop phrase is one command, `drop`, whose
   parts are its words.
-- `confidence` and `margin` are for a recognizer that scores what it
-  heard; the current one does not, and leaves them out.
 
 Each extension a grammar declares adds its reading of the command under
 its own name, as `"meanings": {...}`.

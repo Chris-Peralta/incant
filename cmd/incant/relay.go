@@ -110,7 +110,7 @@ func ensureDaemon(daemonArgs []string, detach string) (net.Conn, *bufio.Reader, 
 			return c, br, nil
 		}
 		if len(st.Clients) == 0 {
-			if err := exitIdle(c, br); err == nil {
+			if err := shutdownIdle(c, br); err == nil {
 				waitGone(ep, 10*time.Second)
 				continue
 			}
@@ -142,9 +142,9 @@ func clientNames(st protocol.Status) string {
 
 // request sends one request on a connection not yet initialized and
 // reads its reply.
-func request(c net.Conn, br *bufio.Reader, method string, result any) error {
+func request(c net.Conn, br *bufio.Reader, method string, params, result any) error {
 	conn := protocol.NewConn(br, c)
-	if _, err := conn.Request(method, nil); err != nil {
+	if _, err := conn.Request(method, params); err != nil {
 		return err
 	}
 	c.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -169,13 +169,13 @@ func request(c net.Conn, br *bufio.Reader, method string, result any) error {
 
 func askStatus(c net.Conn, br *bufio.Reader) (protocol.Status, error) {
 	var st protocol.Status
-	err := request(c, br, "status", &st)
+	err := request(c, br, "status", nil, &st)
 	return st, err
 }
 
-func exitIdle(c net.Conn, br *bufio.Reader) error {
+func shutdownIdle(c net.Conn, br *bufio.Reader) error {
 	defer c.Close()
-	return request(c, br, "exitIdle", nil)
+	return request(c, br, "shutdown", protocol.ShutdownParams{IfIdle: true}, nil)
 }
 
 // waitGone waits for a daemon asked to exit to let go of its lock.

@@ -63,10 +63,10 @@ func referenceClients(t *testing.T) (emacs, computer *client, rec *fakeRecognize
 	rec = &fakeRecognizer{built: map[string]bool{}}
 	emacs = newClient(t, rec)
 	emacs.e.config.Approved = []string{"/usr/bin/computer"}
-	emacs.initialize(protocol.InitializeParams{ClientName: "emacs", Answer: true})
+	emacs.initialize(protocol.InitializeParams{ClientName: "emacs"})
 	emacs.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
 	computer = emacs.another("/usr/bin/computer")
-	computer.initialize(protocol.InitializeParams{ClientName: "computer", Answer: true})
+	computer.initialize(protocol.InitializeParams{ClientName: "computer"})
 	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "computer", Grammar: coreGrammar(t, computerGrammar)}, nil)
 	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "everywhere", Grammar: coreGrammar(t, everywhereGrammar), Global: true}, nil)
 	emacs.received()
@@ -128,7 +128,7 @@ func TestEachCommandGoesToTheClientWhoseGrammarItMatched(t *testing.T) {
 		}
 	}
 
-	computer.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
+	computer.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
 	if s := lastState(t, emacs); s.Changed != "focus" || s.Focused {
 		t.Errorf("emacs, the computer focused: %+v", s)
 	}
@@ -146,7 +146,7 @@ func TestEachCommandGoesToTheClientWhoseGrammarItMatched(t *testing.T) {
 			t.Errorf("the computer focused, %q: emacs got %v, the computer %v", tc.said, got[0], got[1])
 		}
 	}
-	emacs.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
+	emacs.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
 	if got := hears(t, rec, "chuck air", emacs, computer); len(got[0]) != 1 {
 		t.Errorf("emacs focused again: %v", got)
 	}
@@ -176,7 +176,7 @@ func lastState(t *testing.T, c *client) protocol.State {
 
 func TestACommandsValuesAreItsClients(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
-	computer.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
+	computer.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
 	emacs.say(rec, "focus terminal")
 	got := phrases(t, computer.backlogged())
 	if len(got) != 1 {
@@ -187,7 +187,7 @@ func TestACommandsValuesAreItsClients(t *testing.T) {
 	if c.Grammar != "everywhere" || c.ID != "focus" || c.Values["app"] != "org.gnome.Terminal" {
 		t.Errorf("focus terminal: %+v", c)
 	}
-	computer.ok("setLists", protocol.SetListsParams{Grammar: "computer",
+	computer.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "computer",
 		Lists: map[string][]grammar.Entry{"app": {{Words: "mail", Value: json.RawMessage(`"org.gnome.Evolution"`)}}}}, nil)
 	if got := hears(t, rec, "focus mail", emacs, computer); !slices.Equal(got[1], []string{"everywhere:focus"}) {
 		t.Errorf("focus mail, a list entry added: %v", got)
@@ -241,7 +241,7 @@ func TestARefusedRunStopsTheRestOfItsChain(t *testing.T) {
 
 func TestSleepIsEveryClients(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
-	computer.ok("sleep", nil, nil)
+	computer.ok("set", protocol.SetParams{Listening: ptr("asleep")}, nil)
 	if s := lastState(t, emacs); s.Listening != "asleep" {
 		t.Errorf("emacs was not told: %+v", s)
 	}
@@ -313,13 +313,12 @@ func TestAGrammarOverALimitIsRefusedNamingIt(t *testing.T) {
 }
 
 func TestAClientCannotNameAnothersGrammar(t *testing.T) {
-	emacs, computer, _ := referenceClients(t)
-	emacs.ok("setGrammar", protocol.SetGrammarParams{Name: "secret", Hash: "h1", Grammar: coreGrammar(t, computerGrammar)}, nil)
-	if r := computer.request("setGrammar", protocol.SetGrammarParams{Name: "mine", Hash: "h1"}); r.Error == nil {
-		t.Error("the computer sent emacs's grammar by its hash")
-	}
+	_, computer, _ := referenceClients(t)
 	if r := computer.request("setContext", protocol.SetContextParams{Grammars: []string{"awake"}}); r.Error == nil {
 		t.Error("the computer listened with emacs's grammar")
+	}
+	if r := computer.request("updateGrammar", protocol.UpdateGrammarParams{Name: "awake", Off: []string{}}); r.Error == nil {
+		t.Error("the computer switched templates of emacs's grammar")
 	}
 }
 
@@ -387,7 +386,7 @@ func TestThePythonReferenceClientSpeaksTheProtocol(t *testing.T) {
 
 func TestOnlyTheClientReadingASecretHearsItRejected(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
-	emacs.ok("setSensitive", protocol.SetSensitiveParams{On: true}, nil)
+	emacs.ok("set", protocol.SetParams{Sensitive: ptr(true)}, nil)
 	emacs.received()
 	computer.received()
 	emacs.say(rec, "hunter two zebra")
@@ -412,8 +411,8 @@ func TestAnUnapprovedClientCannotTakeFocus(t *testing.T) {
 	stranger := emacs.another("/usr/bin/stranger")
 	stranger.initialize(protocol.InitializeParams{ClientName: "stranger"})
 	stranger.ok("setGrammar", protocol.SetGrammarParams{Name: "mine", Grammar: coreGrammar(t, computerGrammar)}, nil)
-	computer.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
-	stranger.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
+	computer.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
+	stranger.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
 	if got := hears(t, rec, "volume five", emacs, computer); len(got[1]) != 1 {
 		t.Errorf("the computer lost focus to an unapproved client: %v", got)
 	}
@@ -465,7 +464,7 @@ func TestAClientConnectingAfterAnotherHungCanWakeIncant(t *testing.T) {
 	emacs := newClient(t, rec)
 	emacs.e.hungAfter = time.Millisecond
 	emacs.e.config.Approved = []string{"/usr/bin/computer"}
-	emacs.initialize(protocol.InitializeParams{ClientName: "emacs", Answer: true})
+	emacs.initialize(protocol.InitializeParams{ClientName: "emacs"})
 	emacs.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
 	emacs.heard(rec, "chuck air", false)
 	time.Sleep(5 * time.Millisecond)
@@ -474,7 +473,7 @@ func TestAClientConnectingAfterAnotherHungCanWakeIncant(t *testing.T) {
 		t.Fatal("a hung owner left Incant awake")
 	}
 	computer := emacs.another("/usr/bin/computer")
-	computer.initialize(protocol.InitializeParams{ClientName: "computer", Answer: true})
+	computer.initialize(protocol.InitializeParams{ClientName: "computer"})
 	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "computer", Grammar: coreGrammar(t, computerGrammar)}, nil)
 	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "everywhere", Grammar: coreGrammar(t, everywhereGrammar), Global: true}, nil)
 	hears(t, rec, "wake up", computer)
@@ -500,7 +499,7 @@ func TestGlobalOrderIsReadAgainWithAnApproval(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
 	emacs.e.config.Approved = append(emacs.e.config.Approved, "/usr/bin/other")
 	other := emacs.another("/usr/bin/other")
-	other.initialize(protocol.InitializeParams{ClientName: "other", Answer: true})
+	other.initialize(protocol.InitializeParams{ClientName: "other"})
 	other.ok("setGrammar", protocol.SetGrammarParams{Name: "weather", Global: true,
 		Grammar: coreGrammar(t, `{"schema": 1, "templates": [{"id": "forecast", "text": "find weather"}]}`)}, nil)
 	if got := hears(t, rec, "find weather", computer, other); len(got[0]) != 1 {
@@ -519,7 +518,7 @@ func TestGlobalOrderIsReadAgainWithAnApproval(t *testing.T) {
 func TestOneOverlapSearchRunsAtATime(t *testing.T) {
 	emacs, computer, _ := referenceClients(t)
 	start := time.Now()
-	computer.ok("setLists", protocol.SetListsParams{Grammar: "computer",
+	computer.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "computer",
 		Lists: map[string][]grammar.Entry{"app": grammar.Words("browser", "terminal", "mail")}}, nil)
 	first := <-emacs.e.overlapsFound
 	took := time.Since(start)
@@ -547,7 +546,7 @@ func TestAClientIsToldWhenFocusComesToItByAnotherLeaving(t *testing.T) {
 
 func TestAClientIsToldWhenFocusComesToItByAnothersRevoking(t *testing.T) {
 	emacs, computer, _ := referenceClients(t)
-	computer.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
+	computer.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
 	emacs.received()
 	c := emacs.e.config
 	c.Approved = nil
@@ -570,7 +569,7 @@ func TestACommandOfAForgottenClientGoesToNoOther(t *testing.T) {
 
 func TestOnlyTheClientReadingASecretHearsItsPartials(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
-	emacs.ok("setSensitive", protocol.SetSensitiveParams{On: true}, nil)
+	emacs.ok("set", protocol.SetParams{Sensitive: ptr(true)}, nil)
 	emacs.received()
 	computer.received()
 	rec.heard = []recognizer.Result{{Text: "hunter two", Seq: emacs.e.seq}}
@@ -594,7 +593,7 @@ func TestOnlyTheClientReadingASecretHearsItsPartials(t *testing.T) {
 func TestAnEmptyBaseChangeKeepsAnotherClients(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
 	computer.ok("setBase", protocol.SetBaseParams{Change: grammar.BaseChange{Rename: map[string]string{"five": "fiver"}}}, nil)
-	computer.ok("setFocus", protocol.SetFocusParams{Focused: true}, nil)
+	computer.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
 	emacs.ok("setBase", protocol.SetBaseParams{}, nil)
 	computer.settle()
 	if got := hears(t, rec, "volume fiver", emacs, computer); !slices.Equal(got[1], []string{"computer:volume"}) {
@@ -617,7 +616,7 @@ func TestAnotherClientLeavingKeepsIncantAsleepForAHungOne(t *testing.T) {
 	emacs.settle()
 	hangEmacs(t, emacs, rec)
 	other := emacs.another("/usr/bin/computer")
-	other.initialize(protocol.InitializeParams{ClientName: "computer", Answer: true})
+	other.initialize(protocol.InitializeParams{ClientName: "computer"})
 	emacs.e.left(other.s)
 	if !emacs.e.asleep {
 		t.Error("a client leaving woke Incant while emacs is still hung")
@@ -638,11 +637,11 @@ func TestTheLastAnsweringClientLeavingPutsIncantToSleepForAHungOne(t *testing.T)
 
 func TestWhileOneClientReadsASecretNoOtherGetsACommand(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
-	emacs.ok("setSensitive", protocol.SetSensitiveParams{On: true}, nil)
+	emacs.ok("set", protocol.SetParams{Sensitive: ptr(true)}, nil)
 	if got := hears(t, rec, "focus browser", emacs, computer); len(got[1]) != 0 {
 		t.Errorf("the computer got a command said during emacs's password: %v", got)
 	}
-	emacs.ok("setSensitive", protocol.SetSensitiveParams{On: false}, nil)
+	emacs.ok("set", protocol.SetParams{Sensitive: ptr(false)}, nil)
 	if got := hears(t, rec, "focus browser", emacs, computer); len(got[1]) != 1 {
 		t.Errorf("the password over, the computer got %v", got)
 	}

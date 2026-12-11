@@ -33,7 +33,7 @@ func TestReadsFramedMessages(t *testing.T) {
 	if err := json.Unmarshal(m.Params, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "awake" || p.Hash != "h" || p.Grammar.Lists["hat"][1].Words != "bomb" || p.Grammar.Templates[0].Chain != grammar.ChainEnd {
+	if p.Name != "awake" || p.Grammar.Lists["hat"][1].Words != "bomb" || p.Grammar.Templates[0].Chain != grammar.ChainEnd {
 		t.Errorf("params: %+v", p)
 	}
 	var perr *Error

@@ -21,15 +21,13 @@ type session struct {
 	preset      bool // initialized by -vocabulary; its own initialize still counts
 	name        string
 	role        string
-	answer      bool // phrases go as requests the client answers
-	debug       bool // rejected phrases name the closest template
 	sensitive   bool // secret input has focus in the client
 	replaced    bool // a newer owner of its identity took over
 	hung        bool // its oldest phrase waited too long for an answer
 	gone        bool
 	store       *clientStore // an owner's grammars
 
-	// Phrases sent as requests, by ID, awaiting their answers.
+	// Phrases sent, by ID, awaiting their answers.
 	pending map[int64]pendingPhrase
 	heard   time.Time // its last message
 	ping    int64     // the ping awaiting its reply, or 0
@@ -74,30 +72,36 @@ func (s *session) unanswered() time.Duration {
 	return oldest
 }
 
-// beforeInitialize are the methods any connection may call first: what
-// a relay or the shell asks, which needs no approval.
-var beforeInitialize = []string{"initialize", "status", "exitIdle"}
+// answeredFirst says any connection may send m first, before
+// initialize and without approval: what a relay or the shell asks.
+func answeredFirst(m protocol.Message) bool {
+	switch m.Method {
+	case "initialize", "status":
+		return true
+	case "shutdown":
+		p, err := decode[protocol.ShutdownParams](m.Params)
+		return err == nil && p.IfIdle
+	}
+	return false
+}
 
-// driving are the methods an observer may not call: they change what
-// every client hears.
-var driving = []string{"setBase", "setGrammar", "setLists", "setTemplates", "setContext", "setFocus", "warmContext", "sleep", "wake",
-	"mute", "unmute", "listen", "setMicrophone", "record", "shutdown", "setSensitive"}
+// observing are the methods an observer may call: it drives nothing.
+var observing = []string{"status", "listMicrophones"}
 
-// unapproved are what a client the user has not approved may still do:
+// unapproved are what an owner the user has not approved may still do:
 // send its base and grammars, compiled but not heard, and parse with
 // them, so it hears at once when approved.
-var unapproved = []string{"setBase", "setGrammar", "setLists", "setTemplates", "setContext", "setFocus", "warmContext", "parse", "setSensitive"}
+var unapproved = []string{"setBase", "setGrammar", "updateGrammar", "setContext", "set", "warmContext", "parse"}
 
-// may refuses a method the client may not call.
+// may refuses a method the client may not call. Which fields of set
+// an unapproved owner may change, set itself says.
 func (s *session) may(method string) *protocol.Error {
 	switch {
-	case slices.Contains(beforeInitialize, method):
-		return nil
 	case s.replaced:
 		return protocol.Errorf("another connection of this client took over")
 	case !s.approved && (s.role != protocol.Owner || !slices.Contains(unapproved, method)):
 		return protocol.Errorf("this client is not approved: run `incant allow` in a shell to approve %s", s.identityName())
-	case s.role == protocol.Observer && slices.Contains(driving, method):
+	case s.role == protocol.Observer && !slices.Contains(observing, method):
 		return protocol.Errorf("an observer cannot %s", method)
 	}
 	return nil
@@ -210,7 +214,7 @@ func (e *engine) approvalsChanged() {
 }
 
 // focusMoved tells every client when focus left the client that had
-// it, focused, other than by setFocus.
+// it, focused, other than by set.
 func (e *engine) focusMoved(focused *clientStore) {
 	if e.focused() != focused {
 		e.changed("focus")

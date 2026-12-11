@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"slices"
 	"syscall"
 	"time"
 
@@ -127,7 +126,7 @@ func (l *loop) ready(ld loaded) bool {
 // waitsForModels says a message waits until the models are loaded:
 // all but what is answered without them.
 func (l *loop) waitsForModels(m protocol.Message) bool {
-	return l.load != nil && (m.IsRequest() || m.IsNotification()) && !slices.Contains(beforeInitialize, m.Method)
+	return l.load != nil && (m.IsRequest() || m.IsNotification()) && !answeredFirst(m)
 }
 
 func (l *loop) stop() {

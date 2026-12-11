@@ -9,15 +9,12 @@ import (
 // Command is the core's report of one command: the ID of the template
 // it matched, the grammar that template is from, the template's parse
 // in order (Parts) and its captures by name (Values). Extensions add
-// their reading under their own name. Confidence and Margin are for a
-// command heard, when the recognizer scores it.
+// their reading under their own name.
 type Command struct {
 	ID         string                     `json:"id"`
 	Grammar    string                     `json:"grammar,omitempty"`
 	Parts      []Part                     `json:"parts"`
 	Values     map[string]any             `json:"values"`
-	Confidence *float64                   `json:"confidence,omitempty"`
-	Margin     *float64                   `json:"margin,omitempty"`
 	Extensions map[string]json.RawMessage `json:"-"`
 	// Base is set on the base's sleep words, which are no client's.
 	Base bool `json:"-"`

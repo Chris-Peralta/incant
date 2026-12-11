@@ -167,30 +167,20 @@ const (
 	Observer = "observer"
 )
 
-// InitializeParams: the versions the client speaks, its name and role,
-// and whether it answers phrases (Answer) and wants rejected phrases
-// explained (Debug). Token is for an endpoint that needs one; unused
-// over stdio.
+// InitializeParams: the versions the client speaks, its name and role.
 type InitializeParams struct {
 	ProtocolVersion int    `json:"protocolVersion"`
 	SchemaVersion   int    `json:"schemaVersion"`
 	ClientName      string `json:"clientName"`
 	Role            string `json:"role,omitempty"`
-	Answer          bool   `json:"answer,omitempty"`
-	Debug           bool   `json:"debug,omitempty"`
-	Token           string `json:"token,omitempty"`
 }
 
 type InitializeResult struct {
 	EngineVersion   string       `json:"engineVersion"`
 	ProtocolVersion int          `json:"protocolVersion"`
 	SchemaVersion   int          `json:"schemaVersion"`
-	BaseVersion     int          `json:"baseVersion"`
 	Capabilities    Capabilities `json:"capabilities"`
-	// Approved: the user lets this client hear and drive Incant. An
-	// unapproved client gets state and replies, and nothing else.
-	Approved bool  `json:"approved"`
-	State    State `json:"state"`
+	State           State        `json:"state"`
 }
 
 // Capabilities: what the engine runs with. ParseOnly is an engine that
@@ -207,13 +197,10 @@ type SetBaseParams struct {
 	Change grammar.BaseChange `json:"change"`
 }
 
-// SetGrammarParams: a grammar by Name. Hash is the client's name for
-// its content; Grammar may be left out when the engine has a grammar
-// with that hash.
+// SetGrammarParams: a grammar by Name.
 type SetGrammarParams struct {
 	Name    string           `json:"name"`
-	Hash    string           `json:"hash,omitempty"`
-	Grammar *grammar.Grammar `json:"grammar,omitempty"`
+	Grammar *grammar.Grammar `json:"grammar"`
 	// Global: heard whatever client has focus, not only while this one
 	// has.
 	Global bool `json:"global,omitempty"`
@@ -226,19 +213,14 @@ type SetGrammarResult struct {
 	Compiled bool `json:"compiled"`
 }
 
-// SetListsParams: the new entries of lists of a grammar already sent,
-// by list name, and Hash, the client's name for the grammar they make.
-type SetListsParams struct {
-	Grammar string                     `json:"grammar"`
-	Lists   map[string][]grammar.Entry `json:"lists"`
-	Hash    string                     `json:"hash,omitempty"`
-}
-
-// SetTemplatesParams: the templates of a grammar switched off, by id,
-// every other one being on.
-type SetTemplatesParams struct {
-	Grammar string   `json:"grammar"`
-	Off     []string `json:"off"`
+// UpdateGrammarParams changes a grammar already sent, Name: Lists, the
+// new entries of some of its lists, by list name, compiled; Off, when
+// given (non-nil), the ids of its templates switched off, every other
+// one on, which compiles nothing.
+type UpdateGrammarParams struct {
+	Name  string                     `json:"name"`
+	Lists map[string][]grammar.Entry `json:"lists,omitempty"`
+	Off   []string                   `json:"off"`
 }
 
 // SetContextParams: the grammars to listen with, in priority order.
@@ -246,10 +228,17 @@ type SetContextParams struct {
 	Grammars []string `json:"grammars"`
 }
 
-// SetFocusParams: Focused when the client has focus, and false when it
-// lost it.
-type SetFocusParams struct {
-	Focused bool `json:"focused"`
+// SetParams changes the switches state reports, each when given:
+// Listening "awake" or "asleep", Muted, PushToTalk, Held (push-to-talk
+// hears only while held), Sensitive (secret input, such as a password
+// prompt, has focus in the client) and Focused (the client has focus).
+type SetParams struct {
+	Listening  *string `json:"listening,omitempty"`
+	Muted      *bool   `json:"muted,omitempty"`
+	PushToTalk *bool   `json:"pushToTalk,omitempty"`
+	Held       *bool   `json:"held,omitempty"`
+	Sensitive  *bool   `json:"sensitive,omitempty"`
+	Focused    *bool   `json:"focused,omitempty"`
 }
 
 // WarmContextParams: contexts, each a list of grammars already sent,
@@ -269,24 +258,14 @@ type ParseParams struct {
 
 // ParseResult: the commands, none when the words say none; Sleep when
 // they end with the sleep words, Wake when they are the wake phrase.
-// Parsing changes no state.
+// Closest is the template that took the most of words that are no
+// command. Parsing changes no state.
 type ParseResult struct {
 	Commands []grammar.Spoken `json:"commands"`
 	Sleep    bool             `json:"sleep,omitempty"`
 	Wake     bool             `json:"wake,omitempty"`
+	Closest  *Closest         `json:"closest,omitempty"`
 }
-
-// ListenParams: Hold to hear only from now until Release, which ends
-// the utterance at once; Open to hear always again, without holding.
-type ListenParams struct {
-	Action string `json:"action"`
-}
-
-const (
-	Hold    = "hold"
-	Release = "release"
-	Open    = "open"
-)
 
 type Microphone struct {
 	ID      string `json:"id"`
@@ -312,23 +291,21 @@ type RecordParams struct {
 	Path string `json:"path"`
 }
 
-// SetSensitiveParams: On while secret input, such as a password prompt,
-// has focus in the client.
-type SetSensitiveParams struct {
-	On bool `json:"on"`
+// ShutdownParams: IfIdle exits only when no other connection is open,
+// and may be asked before initialize.
+type ShutdownParams struct {
+	IfIdle bool `json:"ifIdle,omitempty"`
 }
 
 // Phrase is a recognized utterance and the commands it parses into.
 // Times are milliseconds of audio since the engine started listening;
 // LatencyMs is how long after the end of speech it went out.
 type Phrase struct {
-	Text         string           `json:"text"`
-	Alternatives []string         `json:"alternatives,omitempty"`
-	Confidence   float32          `json:"confidence"`
-	StartMs      int64            `json:"startMs"`
-	EndMs        int64            `json:"endMs"`
-	LatencyMs    int64            `json:"latencyMs"`
-	Commands     []grammar.Spoken `json:"commands"`
+	Text      string           `json:"text"`
+	StartMs   int64            `json:"startMs"`
+	EndMs     int64            `json:"endMs"`
+	LatencyMs int64            `json:"latencyMs"`
+	Commands  []grammar.Spoken `json:"commands"`
 	// Chain is the utterance's, Place this phrase's place in it and Runs
 	// how many phrases it makes: an utterance whose commands are several
 	// clients' comes to each as a phrase of its commands, in order, from
@@ -341,23 +318,21 @@ type Phrase struct {
 	Sensitive bool `json:"sensitive,omitempty"`
 }
 
-// PhraseAnswer is an answering client's reply to a phrase: whether it
-// ran the commands. A command refused is the reply's error instead.
+// PhraseAnswer is a client's reply to a phrase: whether it ran the
+// commands. A command refused is the reply's error instead.
 type PhraseAnswer struct {
 	Handled bool `json:"handled"`
 }
 
-// Rejected is speech that is no phrase. With debug, Closest is the
-// template that took the most of its words.
+// Rejected is speech that is no phrase.
 type Rejected struct {
-	Text    string   `json:"text"`
-	StartMs int64    `json:"startMs"`
-	EndMs   int64    `json:"endMs"`
-	Closest *Closest `json:"closest,omitempty"`
+	Text    string `json:"text"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
 }
 
 // Closest is the template (ID, Grammar) that took the first Matched of
-// a rejected phrase's words, and the first word it did not take, empty
+// words that are no command, and the first word it did not take, empty
 // when it took them all and wanted more.
 type Closest struct {
 	ID       string `json:"id"`
@@ -371,13 +346,13 @@ type Partial struct {
 }
 
 // State is the engine's: Listening is "asleep" or "awake"; Muted, the
-// microphone is closed; PushToTalk, it hears only while Held. Approved
-// and Owner are the client's own: whether the user approved it, and
-// whether it is an owner, and Focused, whether its context is heard.
-// Changed names what the notification reports: asleep, awake, muted,
-// unmuted, held, released, microphone, microphoneOpened,
-// microphoneReleased, base, approval, ownerLost, focus, or "" at
-// initialize.
+// microphone is closed; PushToTalk, it hears only while Held. Approved,
+// Owner, Sensitive and Focused are the client's own: whether the user
+// approved it, whether it is an owner, whether it said secret input has
+// focus in it, and whether its context is heard. Changed names what
+// the notification reports: asleep, awake, muted, unmuted, pushToTalk,
+// held, released, microphone, microphoneOpened, microphoneReleased,
+// base, approval, ownerLost, focus, sensitive, or "" at initialize.
 type State struct {
 	Listening  string `json:"listening"`
 	Muted      bool   `json:"muted"`
@@ -386,6 +361,7 @@ type State struct {
 	Microphone string `json:"microphone"`
 	Approved   bool   `json:"approved"`
 	Owner      bool   `json:"owner"`
+	Sensitive  bool   `json:"sensitive"`
 	Focused    bool   `json:"focused"`
 	Changed    string `json:"changed,omitempty"`
 }

@@ -288,13 +288,20 @@ func TestWithoutARuntimeDirectoryIncantRefusesToStart(t *testing.T) {
 func TestAnUnapprovedClientHearsAndDrivesNothingUntilAllowed(t *testing.T) {
 	h := newHome(t)
 	c := h.connect(h.exe, h.parent...)
-	if res := c.initialize(protocol.InitializeParams{ClientName: "editor", Answer: true}); res.Approved || res.State.Approved {
+	if res := c.initialize(protocol.InitializeParams{ClientName: "editor"}); res.State.Approved {
 		t.Fatalf("approved without asking: %+v", res)
 	}
-	for _, method := range []string{"sleep", "mute", "record", "shutdown", "listen"} {
-		if m := c.request(method, nil); m.Error == nil {
-			t.Errorf("an unapproved client could %s", method)
+	for method, p := range map[string]any{
+		"set":      protocol.SetParams{Listening: ptr("asleep"), Focused: ptr(true)},
+		"record":   protocol.RecordParams{Path: filepath.Join(t.TempDir(), "x.wav")},
+		"shutdown": nil,
+	} {
+		if m := c.request(method, p); m.Error == nil || !strings.Contains(m.Error.Message, "approve") {
+			t.Errorf("an unapproved client could %s: %+v", method, m.Error)
 		}
+	}
+	if m := c.request("set", protocol.SetParams{Focused: ptr(true), Sensitive: ptr(true)}); m.Error != nil {
+		t.Errorf("its focus was refused: %s", m.Error.Message)
 	}
 	if m := c.request("setBase", protocol.SetBaseParams{}); m.Error != nil {
 		t.Errorf("its base was refused: %s", m.Error.Message)
@@ -319,7 +326,7 @@ func TestAnUnapprovedClientHearsAndDrivesNothingUntilAllowed(t *testing.T) {
 	if s := c.state("approval"); !s.Approved || !s.Owner {
 		t.Errorf("allowed: %+v", s)
 	}
-	if m := c.request("sleep", nil); m.Error != nil {
+	if m := c.request("set", protocol.SetParams{Listening: ptr("asleep")}); m.Error != nil {
 		t.Errorf("an approved client could not sleep: %s", m.Error.Message)
 	}
 	if out, err := h.incant("revoke", timeout); err != nil {
@@ -328,7 +335,7 @@ func TestAnUnapprovedClientHearsAndDrivesNothingUntilAllowed(t *testing.T) {
 	if s := c.state("approval"); s.Approved {
 		t.Errorf("revoked: %+v", s)
 	}
-	if m := c.request("wake", nil); m.Error == nil {
+	if m := c.request("set", protocol.SetParams{Listening: ptr("awake")}); m.Error == nil {
 		t.Error("a revoked client could wake")
 	}
 }
@@ -340,18 +347,18 @@ func TestAClientOfAnotherExecutableCannotTakeOver(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	owner := h.connect(h.exe, h.parent...)
-	if res := owner.initialize(protocol.InitializeParams{ClientName: "editor"}); !res.Approved {
+	if res := owner.initialize(protocol.InitializeParams{ClientName: "editor"}); !res.State.Approved {
 		t.Fatal("not approved")
 	}
 	// The relay run straight from the test: its parent is the test binary.
 	other := h.connect(h.exe)
-	if res := other.initialize(protocol.InitializeParams{ClientName: "editor"}); res.Approved {
+	if res := other.initialize(protocol.InitializeParams{ClientName: "editor"}); res.State.Approved {
 		t.Error("a client of another executable giving an approved client's name was approved")
 	}
-	if m := other.request("sleep", nil); m.Error == nil {
+	if m := other.request("set", protocol.SetParams{Listening: ptr("asleep")}); m.Error == nil {
 		t.Error("an unapproved client of the same name could drive")
 	}
-	if m := owner.request("sleep", nil); m.Error != nil {
+	if m := owner.request("set", protocol.SetParams{Listening: ptr("asleep")}); m.Error != nil {
 		t.Errorf("the owner lost its place: %s", m.Error.Message)
 	}
 
@@ -360,10 +367,10 @@ func TestAClientOfAnotherExecutableCannotTakeOver(t *testing.T) {
 	if s := owner.state("ownerLost"); s.Owner {
 		t.Errorf("taken over: %+v", s)
 	}
-	if m := owner.request("wake", nil); m.Error == nil {
+	if m := owner.request("set", protocol.SetParams{Listening: ptr("awake")}); m.Error == nil {
 		t.Error("the old owner could still drive")
 	}
-	if m := again.request("wake", nil); m.Error != nil {
+	if m := again.request("set", protocol.SetParams{Listening: ptr("awake")}); m.Error != nil {
 		t.Errorf("the new owner could not drive: %s", m.Error.Message)
 	}
 }
@@ -453,7 +460,7 @@ func TestTheSocketIsDocumentedForADirectClient(t *testing.T) {
 	}
 	var res protocol.InitializeResult
 	json.Unmarshal(m.Result, &res)
-	if res.ProtocolVersion != protocol.Version || res.Approved {
+	if res.ProtocolVersion != protocol.Version || res.State.Approved {
 		t.Errorf("a direct client: %+v", res)
 	}
 }
@@ -504,7 +511,7 @@ func TestAClientWhoseExecutableWasReplacedIsStillApproved(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	os.Remove(editor)
 	copyFile(t, h.parent[0], editor)
-	if res := c.initialize(protocol.InitializeParams{ClientName: "editor"}); !res.Approved {
+	if res := c.initialize(protocol.InitializeParams{ClientName: "editor"}); !res.State.Approved {
 		t.Errorf("not approved once replaced; clients:\n%s", must(h.incant("clients")))
 	}
 }
@@ -529,7 +536,7 @@ func TestAnIncantOfAnotherPathActsForItsParent(t *testing.T) {
 	owner.initialize(protocol.InitializeParams{ClientName: "editor"})
 	other := bundled(t, h.exe, false)
 	c := h.connect(other, h.parent...)
-	if res := c.initialize(protocol.InitializeParams{ClientName: "menu", Role: protocol.Observer}); !res.Approved {
+	if res := c.initialize(protocol.InitializeParams{ClientName: "menu", Role: protocol.Observer}); !res.State.Approved {
 		t.Errorf("identified as itself; clients:\n%s", must(h.incant("clients")))
 	}
 	if out, err := h.incant("allow", other); err == nil {

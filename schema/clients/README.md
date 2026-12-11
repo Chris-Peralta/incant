@@ -48,9 +48,10 @@ apply with `setContext`: a browser client might send `browser`,
 `tabs` and `bookmarks`, and listen with `["browser", "tabs"]`. A
 grammar that `uses` another may refer to its lists and rules, so
 shared lists live in one grammar. A list that changes (open tabs,
-running apps) is sent alone with `setLists`. Commands that come and
-go as the user works stay in their grammar, and `setTemplates`
-switches them off and on, which compiles nothing.
+running apps) is sent alone with `updateGrammar` `lists`. Commands that
+come and go as the user works stay in their grammar, and
+`updateGrammar` `off` switches them off and on, which compiles
+nothing.
 
 Free words, `<text>`, are transcribed well only at a template's end:
 "send <text> to <contact>" works, but its text is spelled as the
@@ -61,7 +62,7 @@ steps ("message bob", then "say <text>"), or a chain.
 
 Incant hears the context of the client that has focus and every
 client's global grammars (`setGrammar` with `global`). Say
-`setFocus` `focused` true when your program gains focus and false when
+`set` `focused` true when your program gains focus and false when
 it loses it; a client for the whole computer says it for every program
 it controls, through the context it listens with. Each command comes
 to the client whose grammar it is from, so your client only ever gets
@@ -79,10 +80,10 @@ with an error if one was refused, which drops the rest.
 
 ## Answering
 
-Ask to answer phrases (`initialize` `answer` true): each `phrase` is
-then a request, and Incant holds the speech after it until you answer,
-so a command that switches grammars has what follows heard with them.
-Answer `ping` requests too; a client that answers nothing for 30 s
+Each `phrase` is a request, and Incant holds the speech after it until
+you answer, so a command that switches grammars has what follows heard
+with them: answer `{"handled": true}` once its commands have run, at
+once if you run nothing. Answer `ping` requests too; a client that answers nothing for 30 s
 while a phrase waits gets no more phrases until it does.
 
 Run only what you sent: refuse a `phrase` naming a grammar or template

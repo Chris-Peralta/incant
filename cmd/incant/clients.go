@@ -28,13 +28,12 @@ type clientStore struct {
 	trusted  bool
 
 	grammars map[string]grammar.Grammar
-	hashes   map[string]string          // each grammar's hash, as the client named it
-	byHash   map[string]grammar.Grammar // so a grammar is not sent twice
-	context  []string                   // the grammars listened with while focused; nil: the first one set
-	sent     []string                   // the names in the order first set
-	stale    map[string]bool            // grammars a refused change changed: sent whole before their lists
-	global   map[string]bool            // grammars heard whatever client has focus
-	off      map[string][]string        // each grammar's templates switched off
+	hashes   map[string]string   // each grammar's grammarHash, so one sent again unchanged compiles nothing
+	context  []string            // the grammars listened with while focused; nil: the first one set
+	sent     []string            // the names in the order first set
+	stale    map[string]bool     // grammars a refused change changed: sent whole before their lists
+	global   map[string]bool     // grammars heard whatever client has focus
+	off      map[string][]string // each grammar's templates switched off
 
 	focusAt int64 // when it last said it has focus; 0 when it has not, or took it back
 
@@ -57,7 +56,7 @@ func (e *engine) attach(s *session) {
 	if st == nil {
 		e.storeSeq++
 		st = &clientStore{id: e.storeSeq, key: key, identity: s.identity, trusted: s.trusted,
-			grammars: map[string]grammar.Grammar{}, hashes: map[string]string{}, byHash: map[string]grammar.Grammar{},
+			grammars: map[string]grammar.Grammar{}, hashes: map[string]string{},
 			stale: map[string]bool{}, global: map[string]bool{}, off: map[string][]string{}}
 		e.stores[key] = st
 	}
@@ -149,6 +148,16 @@ func (e *engine) globalOrder() []*clientStore {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.name, b.name), cmp.Compare(a.key, b.key))
 	})
 	return out
+}
+
+// switchOff switches off the templates off of grammar name, every
+// other one on.
+func (st *clientStore) switchOff(name string, off []string) {
+	if len(off) == 0 {
+		delete(st.off, name)
+	} else {
+		st.off[name] = slices.Clone(off)
+	}
 }
 
 func (st *clientStore) contextNames() []string {
@@ -416,7 +425,7 @@ func (e *engine) sendRun(c *chainSend) {
 		for _, sp := range r.commands {
 			words = append(words, sp.Words)
 		}
-		ph.Text, ph.Alternatives = strings.Join(words, " "), nil
+		ph.Text = strings.Join(words, " ")
 	}
 	c.next++
 	s := e.ownerOf(r.store)
@@ -429,7 +438,9 @@ func (e *engine) sendRun(c *chainSend) {
 	case e.sensitive() && !s.readsSecret():
 		// What is said while secret input has focus is for it alone.
 		e.dropChain(c, fmt.Sprintf("secret input has focus outside %q", s.name))
-	case !s.answer:
+	case s.preset:
+		// A vocabulary given at start: its client may send nothing, its
+		// standard input carrying audio.
 		e.send(s, "phrase", ph)
 	default:
 		id, err := s.conn.Request("phrase", ph)

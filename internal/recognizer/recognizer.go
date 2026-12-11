@@ -107,14 +107,12 @@ func (v Vocabulary) literalOnly() bool {
 }
 
 type Result struct {
-	Text         string
-	Final        bool
-	Rejected     bool
-	Seq          int64 // vocabulary the utterance started under
-	StartMs      int64
-	EndMs        int64
-	Confidence   float32
-	Alternatives []string
+	Text     string
+	Final    bool
+	Rejected bool
+	Seq      int64 // vocabulary the utterance started under
+	StartMs  int64
+	EndMs    int64
 }
 
 type Recognizer interface {
