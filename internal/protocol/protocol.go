@@ -39,6 +39,10 @@ type Error struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Data    any    `json:"data,omitempty"`
+	// Grammars, when set, are the grammars Message came from, named as
+	// the engine names every client's at once: each client must read it
+	// in its own names.
+	Grammars []string `json:"-"`
 }
 
 func (e *Error) Error() string { return e.Message }

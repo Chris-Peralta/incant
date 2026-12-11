@@ -138,8 +138,9 @@ type change struct {
 }
 
 type buildResult struct {
-	key   string // the engine's vocabularyKey of what was built
-	upTo  int64  // the last change it holds
+	key   string   // the engine's vocabularyKey of what was built
+	names []string // the grammars it was built from
+	upTo  int64    // the last change it holds
 	build recognizer.Build
 	err   error
 }
@@ -169,6 +170,22 @@ func (e *engine) log(level, code, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	e.logger.Print(msg)
 	e.notify("log", protocol.Log{Level: level, Code: code, Message: msg})
+}
+
+// badVocabulary logs that what the clients' grammars make heard cannot
+// be heard, telling each client in its own names.
+func (e *engine) badVocabulary(err *protocol.Error) {
+	e.logger.Print(err.Message)
+	for _, s := range e.sessions {
+		if s.hears() {
+			e.send(s, "log", protocol.Log{Level: "error", Code: "bad_vocabulary", Message: toClient(s, err).Message})
+		}
+	}
+}
+
+// vocabularyError is err from a vocabulary of the grammars names.
+func vocabularyError(err error, names []string) *protocol.Error {
+	return &protocol.Error{Code: protocol.Failed, Message: err.Error(), Grammars: append([]string{}, names...)}
 }
 
 // words is text heard, as the log may hold it.
@@ -222,6 +239,12 @@ func (e *engine) handle(s *session, m protocol.Message) {
 	}
 	reply := func(result any, err *protocol.Error) {
 		if m.IsRequest() {
+			if shown := toClient(s, err); shown != err {
+				if shown.Message != err.Message {
+					e.logger.Printf("%s: %s", m.Method, err.Message)
+				}
+				err = shown
+			}
 			if werr := s.conn.Reply(m.ID, result, err); werr != nil {
 				e.lost(s, werr)
 			}
@@ -354,7 +377,7 @@ func (e *engine) takeBack(upTo int64, err *protocol.Error) {
 	for i := len(waiting) - 1; i >= 0; i-- {
 		waiting[i].undo()
 	}
-	later := &protocol.Error{Code: protocol.TakenBack, Message: "taken back with an earlier change that could not be built: " + err.Message}
+	later := &protocol.Error{Code: protocol.TakenBack, Message: "taken back with an earlier change that could not be built: " + err.Message, Grammars: err.Grammars}
 	for _, c := range waiting {
 		if c.store != nil {
 			c.store.stale[c.name] = true
@@ -525,13 +548,13 @@ func (e *engine) initialize(s *session, p protocol.InitializeParams) (any, *prot
 	if s.role == protocol.Owner {
 		e.attach(s)
 		if err := e.relisten(); err != nil {
-			e.log("error", "bad_vocabulary", "%s", err.Message)
+			e.badVocabulary(err)
 		}
 		e.answerWaiting()
 		e.syncInput()
 	}
 	return protocol.InitializeResult{EngineVersion: version, ProtocolVersion: protocol.Version,
-		SchemaVersion: grammar.SchemaVersion, Capabilities: e.caps, State: e.state(s, "")}, nil
+		SchemaVersion: grammar.SchemaVersion, Capabilities: e.caps, State: e.state(s)}, nil
 }
 
 // takeOver replaces an owner of the same client as s: an editor
@@ -752,7 +775,7 @@ func (e *engine) relisten() *protocol.Error {
 	awake := e.vocabulary(names)
 	if b, ok := e.rec.(recognizer.Builder); ok && !b.Ready(awake) {
 		if _, err := newParser(awake); err != nil {
-			return protocol.Errorf("%v", err)
+			return vocabularyError(err, names)
 		}
 		if e.asleep {
 			if _, err := e.switchTo(); err != nil {
@@ -783,7 +806,7 @@ func (e *engine) startBuild(b recognizer.Builder, v recognizer.Vocabulary, key s
 	upTo := e.changes
 	go func() {
 		built, err := b.Build(v)
-		e.builds <- buildResult{key: key, upTo: upTo, build: built, err: err}
+		e.builds <- buildResult{key: key, names: v.Listen, upTo: upTo, build: built, err: err}
 	}()
 }
 
@@ -804,15 +827,15 @@ func (e *engine) finished(r buildResult) {
 			c.build = r.build
 		}
 	case len(held) == 0:
-		e.log("error", "bad_vocabulary", "%v", r.err)
+		e.badVocabulary(vocabularyError(r.err, r.names))
 	default:
-		e.takeBack(r.upTo, protocol.Errorf("%v", r.err))
+		e.takeBack(r.upTo, vocabularyError(r.err, r.names))
 	}
 	if r.err != nil && r.key == e.vocabularyKey(e.vocabulary(e.heardNames())) {
 		// Building it again would fail again: keep hearing what was heard.
 		e.unheard, e.holding = false, false
 	} else if err := e.relisten(); err != nil {
-		e.log("error", "bad_vocabulary", "%s", err.Message)
+		e.badVocabulary(err)
 		e.unheard, e.holding = false, false
 	}
 	e.answerWaiting()
@@ -828,18 +851,18 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 	}
 	p, err := newParser(v)
 	if err != nil {
-		return recognizer.Build{}, protocol.Errorf("%v", err)
+		return recognizer.Build{}, vocabularyError(err, v.Listen)
 	}
 	var b recognizer.Build
 	if e.rec != nil {
 		if br, ok := e.rec.(recognizer.Builder); ok {
 			if b, err = br.Build(v); err != nil {
-				return b, protocol.Errorf("%v", err)
+				return b, vocabularyError(err, v.Listen)
 			}
 		}
 		v.Seq = e.seq + 1
 		if err := e.rec.SetVocabulary(v); err != nil {
-			return b, protocol.Errorf("%v", err)
+			return b, vocabularyError(err, v.Listen)
 		}
 	}
 	e.seq++
@@ -911,7 +934,7 @@ func (e *engine) parse(s *session, p protocol.ParseParams) (any, *protocol.Error
 	if !ok {
 		var err error
 		if ps, err = newParser(v); err != nil {
-			return nil, protocol.Errorf("%v", err)
+			return nil, vocabularyError(err, names)
 		}
 		e.parsers[key] = ps
 	}
@@ -993,7 +1016,7 @@ func (e *engine) result(r recognizer.Result) {
 		}
 		e.setAsleep(false)
 		if err := e.relisten(); err != nil {
-			e.log("error", "bad_vocabulary", "%s", err.Message)
+			e.badVocabulary(err)
 		}
 		e.answerWaiting()
 		return
@@ -1005,7 +1028,7 @@ func (e *engine) result(r recognizer.Result) {
 	if sleep {
 		e.setAsleep(true)
 		if err := e.relisten(); err != nil {
-			e.log("error", "bad_vocabulary", "%s", err.Message)
+			e.badVocabulary(err)
 		}
 		e.answerWaiting()
 	}
@@ -1429,16 +1452,16 @@ func (e *engine) record(path string) *protocol.Error {
 	if e.rec == nil {
 		return protocol.Errorf("no microphone: the engine only parses")
 	}
+	var r *wav.Recorder
+	if path != "" {
+		var err error
+		if r, err = wav.NewRecorder(path); err != nil {
+			return protocol.Errorf("%v", err)
+		}
+	}
 	if e.recording != nil {
 		e.recording.Close()
-		e.recording, e.recordedBy = nil, nil
-	}
-	if path == "" {
-		return nil
-	}
-	r, err := wav.NewRecorder(path)
-	if err != nil {
-		return protocol.Errorf("%v", err)
+		e.recordedBy = nil
 	}
 	e.recording = r
 	return nil

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -182,6 +183,38 @@ func quals(st *clientStore, names []string) []string {
 	return out
 }
 
+// qualified matches a grammar named in a message as qual names it.
+var qualified = regexp.MustCompile(`grammar "(\d+):((?:[^"\\]|\\.)*)"`)
+
+// toClient is err as s may read it: an error from grammars as the
+// engine names them names s's own as s does, and nothing of another
+// client's. One naming no grammar may quote any of them, so only a
+// client whose grammars alone were heard reads it.
+func toClient(s *session, err *protocol.Error) *protocol.Error {
+	if err == nil || err.Grammars == nil {
+		return err
+	}
+	own, other := false, false
+	msg := qualified.ReplaceAllStringFunc(err.Message, func(m string) string {
+		g := qualified.FindStringSubmatch(m)
+		if s.store == nil || g[1] != strconv.Itoa(s.store.id) {
+			other = true
+		} else {
+			own = true
+		}
+		return `grammar "` + g[2] + `"`
+	})
+	switch {
+	case other:
+		msg = "another client's grammar cannot be heard"
+	case !own && slices.ContainsFunc(err.Grammars, func(q string) bool {
+		return s.store == nil || !strings.HasPrefix(q, qual(s.store, ""))
+	}):
+		msg = "the grammars heard cannot be built: Incant's log says why"
+	}
+	return &protocol.Error{Code: err.Code, Message: msg, Data: err.Data}
+}
+
 // unqual is the client and its own name of a grammar the engine names.
 func (e *engine) unqual(q string) (*clientStore, string) {
 	id, name, ok := strings.Cut(q, ":")
@@ -283,7 +316,7 @@ func (e *engine) rebase() {
 	e.base = next
 	clear(e.parsers)
 	if err := e.relisten(); err != nil {
-		e.log("error", "bad_vocabulary", "%s", err.Message)
+		e.badVocabulary(err)
 	}
 	e.changed("base")
 }

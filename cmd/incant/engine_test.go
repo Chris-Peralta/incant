@@ -34,22 +34,28 @@ type fakeRecognizer struct {
 	fed       int    // samples accepted
 	refuse    bool   // fails every build
 	poison    string // fails a build of any list holding this word
+	quiet     bool   // the poisoned build's error names no grammar
 }
 
-func (f *fakeRecognizer) refuses(v recognizer.Vocabulary) bool {
+// refuses is the error a build of v fails with, naming the grammar as
+// the recognizer was given it.
+func (f *fakeRecognizer) refuses(v recognizer.Vocabulary) error {
 	if f.refuse {
-		return true
+		return io.ErrShortWrite
 	}
 	for _, n := range v.Listen {
 		for _, entries := range v.Client[n].Lists {
 			for _, en := range entries {
+				if f.poison != "" && en.Words == f.poison && f.quiet {
+					return fmt.Errorf("%q cannot be built", en.Words)
+				}
 				if f.poison != "" && en.Words == f.poison {
-					return true
+					return fmt.Errorf("grammar %q: %q cannot be built", n, en.Words)
 				}
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 // key is what the vocabulary is built from: the grammars heard, not
@@ -81,8 +87,8 @@ func (f *fakeRecognizer) Build(v recognizer.Vocabulary) (recognizer.Build, error
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.refuses(v) {
-		return recognizer.Build{}, io.ErrShortWrite
+	if err := f.refuses(v); err != nil {
+		return recognizer.Build{}, err
 	}
 	f.built[f.key(v)] = true
 	f.builds++
@@ -330,7 +336,7 @@ func TestInitializeRefusesOtherVersionsNamingBoth(t *testing.T) {
 	// A field this protocol has not, as an older client's token, is ignored.
 	c.ok("initialize", map[string]any{"protocolVersion": protocol.Version, "schemaVersion": grammar.SchemaVersion,
 		"token": "secret"}, &res)
-	if !res.Capabilities.ParseOnly || res.State.Asleep || !res.State.Approved {
+	if !res.Capabilities.ParseOnly || res.State.Asleep || !res.State.Approved || res.State.Changed != nil {
 		t.Errorf("initialize: %+v", res)
 	}
 	if r := c.request("initialize", protocol.InitializeParams{ProtocolVersion: protocol.Version, SchemaVersion: grammar.SchemaVersion}); r.Error == nil {
@@ -1633,6 +1639,27 @@ func TestARecordingEndsWhenTheOwnerThatStartedItLeaves(t *testing.T) {
 	c.e.audio(make([]float32, 1600))
 	if after, _ := os.Stat(wav); after.Size() != before.Size() {
 		t.Errorf("the next owner's speech was recorded: %d bytes, then %d", before.Size(), after.Size())
+	}
+}
+
+func TestARefusedRecordKeepsTheRecording(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	dir := t.TempDir()
+	wav := filepath.Join(dir, "session.wav")
+	taken := filepath.Join(dir, "taken.wav")
+	if err := os.WriteFile(taken, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("record", protocol.RecordParams{Path: wav}, nil)
+	if r := c.request("record", protocol.RecordParams{Path: taken}); r.Error == nil {
+		t.Fatal("recorded over a file that exists")
+	}
+	before, _ := os.Stat(wav)
+	c.e.audio(make([]float32, 1600))
+	if after, _ := os.Stat(wav); after.Size() == before.Size() {
+		t.Error("the refused record stopped the recording")
 	}
 }
 

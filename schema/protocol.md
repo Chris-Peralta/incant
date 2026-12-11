@@ -138,8 +138,10 @@ it `uses` is refused with the reason. A client with one grammar needs
 nothing more: the first grammar sent is heard until a `setContext`.
 
 Another client's grammars are never named to a client: not by name,
-not in a `phrase`, a `parse`'s `closest` or an overlap warning. Only
-`status`, for the user's shell, lists every client's grammar names.
+not in a `phrase`, a `parse`'s `closest`, an overlap warning or an
+error: one about another client's grammar says only that it cannot be
+heard. Only `status`, for the user's shell, lists every client's
+grammar names.
 
 `setGrammar` always carries the whole grammar. A grammar equal to the
 one held under that name, and heard already, is neither checked nor

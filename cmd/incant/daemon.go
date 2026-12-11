@@ -356,7 +356,7 @@ func (e *engine) configChanged(c config) {
 		ch := e.setBase(nil, grammar.BaseChange{}, c.Base)
 		ch.reply = func(_ any, err *protocol.Error) {
 			if err != nil {
-				e.log("error", "bad_vocabulary", "the base in Incant's config: %s", err.Message)
+				e.badVocabulary(&protocol.Error{Message: "the base in Incant's config: " + err.Message, Grammars: err.Grammars})
 			}
 		}
 		e.submit(ch)

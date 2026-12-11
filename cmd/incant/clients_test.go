@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -645,5 +646,83 @@ func TestWhileOneClientReadsASecretNoOtherGetsACommand(t *testing.T) {
 	emacs.ok("set", protocol.SetParams{Sensitive: ptr(false)}, nil)
 	if got := hears(t, rec, "focus browser", emacs, computer); len(got[1]) != 1 {
 		t.Errorf("the password over, the computer got %v", got)
+	}
+}
+
+// failedBuild makes the computer's grammar "bad", with the word
+// "poison", fail to build once the editor leaves, and returns the logs
+// the computer and an observer got.
+func failedBuild(t *testing.T, quiet bool) (computerLogs, observerLogs []string) {
+	emacs, computer, rec := referenceClients(t)
+	rec.poison, rec.quiet = "poison", quiet
+	observer := emacs.another("")
+	observer.initialize(protocol.InitializeParams{ClientName: "watch", Role: protocol.Observer})
+	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "bad", Grammar: appGrammar("poison")}, nil)
+	computer.ok("setContext", protocol.SetContextParams{Grammars: []string{"bad"}}, nil)
+	emacs.e.left(emacs.s)
+	computer.settle()
+	logs := func(c *client) []string {
+		var out []string
+		for _, m := range c.received() {
+			if m.Method == "log" {
+				out = append(out, params[protocol.Log](t, m).Message)
+			}
+		}
+		return out
+	}
+	return logs(computer), logs(observer)
+}
+
+func TestAGrammarThatCannotBeBuiltIsNamedOnlyToItsClient(t *testing.T) {
+	computer, observer := failedBuild(t, false)
+	if len(computer) != 1 || !strings.HasPrefix(computer[0], `grammar "bad": `) {
+		t.Errorf("its client was told %q", computer)
+	}
+	if len(observer) != 1 || strings.Contains(observer[0], "bad") || strings.Contains(observer[0], "poison") {
+		t.Errorf("the observer was told %q", observer)
+	}
+}
+
+func TestABuildErrorNamingNoGrammarReachesAClientHeardAlone(t *testing.T) {
+	computer, observer := failedBuild(t, true)
+	if len(computer) != 1 || !strings.Contains(computer[0], "poison") {
+		t.Errorf("its client was told %q", computer)
+	}
+	if len(observer) != 1 || strings.Contains(observer[0], "poison") {
+		t.Errorf("the observer was told %q", observer)
+	}
+}
+
+func TestABuildErrorNamingNoGrammarQuotesNoOtherClientsWords(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	rec.poison, rec.quiet = "poison", true
+	r := computer.request("setGrammar", protocol.SetGrammarParams{Name: "bad", Grammar: appGrammar("poison"), Global: true})
+	computer.settle()
+	for _, m := range append(emacs.received(), computer.received()...) {
+		if strings.Contains(string(m.Params)+fmt.Sprint(m.Error), "poison") {
+			t.Errorf("told %s %s %v", m.Method, m.Params, m.Error)
+		}
+	}
+	if r.Error != nil && strings.Contains(r.Error.Message, "poison") {
+		t.Errorf("its reply: %v", r.Error)
+	}
+	if !strings.Contains(computer.log.String(), `"poison" cannot be built`) {
+		t.Errorf("Incant's log does not say why: %s", computer.log)
+	}
+}
+
+func TestAnErrorNamesAGrammarAsTheClientSentIt(t *testing.T) {
+	emacs, computer, _ := referenceClients(t)
+	for _, c := range []*client{emacs, computer} {
+		for _, name := range []string{"missing", "1:awake", "2:computer"} {
+			for _, r := range []protocol.Message{
+				c.request("setContext", protocol.SetContextParams{Grammars: []string{name}}),
+				c.request("parse", protocol.ParseParams{Text: "chuck air", Grammars: []string{name}}),
+			} {
+				if r.Error == nil || !strings.Contains(r.Error.Message, strconv.Quote(name)) {
+					t.Errorf("%q: %+v", name, r.Error)
+				}
+			}
+		}
 	}
 }

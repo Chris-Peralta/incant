@@ -112,7 +112,7 @@ func (l *loop) ready(ld loaded) bool {
 			return false
 		}
 		if err := e.request("setGrammar", data); err != nil {
-			e.log("error", "bad_vocabulary", "%s", err.Message)
+			e.badVocabulary(err)
 			return false
 		}
 	}

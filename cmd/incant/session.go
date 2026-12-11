@@ -178,7 +178,7 @@ func (e *engine) left(s *session) {
 // heardChanged hears what the owners connected make heard now.
 func (e *engine) heardChanged() {
 	if err := e.relisten(); err != nil {
-		e.log("error", "bad_vocabulary", "%s", err.Message)
+		e.badVocabulary(err)
 	}
 	e.answerWaiting()
 }
@@ -239,7 +239,7 @@ func (e *engine) recheckHung() {
 		return
 	}
 	if err := e.relisten(); err != nil {
-		e.log("error", "bad_vocabulary", "%s", err.Message)
+		e.badVocabulary(err)
 	}
 	e.answerWaiting()
 }
