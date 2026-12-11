@@ -82,8 +82,8 @@ with an error if one was refused, which drops the rest.
 
 Each `phrase` is a request, and Incant holds the speech after it until
 you answer, so a command that switches grammars has what follows heard
-with them: answer `{"handled": true}` once its commands have run, at
-once if you run nothing. Answer `ping` requests too; a client that answers nothing for 30 s
+with them: answer with any result, such as `null`, once its commands
+have run, at once if you run nothing; an error says you refused them. Answer `ping` requests too; a client that answers nothing for 30 s
 while a phrase waits gets no more phrases until it does.
 
 Run only what you sent: refuse a `phrase` naming a grammar or template

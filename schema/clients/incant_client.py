@@ -54,8 +54,8 @@ def handle(message):
             print(f"{spoken['words']!r}: {command['id']} {json.dumps(command['values'])}", flush=True)
     elif method in ("state", "log"):
         print(method, json.dumps(params), file=sys.stderr, flush=True)
-    if "id" in message:  # a phrase, or a ping: say it was handled
-        send({"id": message["id"], "result": {"handled": True}})
+    if "id" in message:  # a phrase, or a ping: any result answers it
+        send({"id": message["id"], "result": None})
 
 request("initialize", {"protocolVersion": 5, "schemaVersion": 1, "clientName": "python-example"})
 request("setGrammar", {"name": "example", "grammar": json.load(open(grammar_file))})

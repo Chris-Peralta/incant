@@ -1,12 +1,9 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"maps"
 	"net"
@@ -23,6 +20,7 @@ import (
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/peer"
 	"voxmacs/helper/internal/protocol"
+	"voxmacs/helper/internal/recognizer"
 )
 
 // runtimeDir is the directory of Incant's endpoint: the user's own
@@ -107,30 +105,11 @@ func openLog() (*os.File, error) {
 	return os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 }
 
-var (
-	buildOnce sync.Once
-	buildHash string
-)
-
 // build names this binary by its content, so a relay knows a daemon of
 // another build even at the same version.
 func build() string {
-	buildOnce.Do(func() {
-		exe, err := os.Executable()
-		if err != nil {
-			return
-		}
-		f, err := os.Open(exe)
-		if err != nil {
-			return
-		}
-		defer f.Close()
-		h := sha256.New()
-		if _, err := io.Copy(h, f); err == nil {
-			buildHash = hex.EncodeToString(h.Sum(nil))[:16]
-		}
-	})
-	return buildHash
+	h := recognizer.ExecutableHash()
+	return h[:min(16, len(h))]
 }
 
 func runDaemon(args []string) int {
@@ -400,13 +379,10 @@ func sameChange(a, b grammar.BaseChange) bool {
 func (e *engine) status() protocol.Status {
 	st := protocol.Status{EngineVersion: version, ProtocolVersion: protocol.Version, SchemaVersion: grammar.SchemaVersion,
 		Build: build(), Args: e.args, PID: os.Getpid(), Uptime: time.Since(e.started).Seconds(),
-		Listening: "awake", Muted: e.muted, MicrophoneOpen: e.mic != nil && e.samples != nil,
+		Asleep: e.asleep, Muted: e.muted, MicrophoneOpen: e.mic != nil && e.samples != nil,
 		Clients: []protocol.ClientStatus{}, Grammars: []protocol.GrammarStatus{}}
 	if st.Args == nil {
 		st.Args = []string{}
-	}
-	if e.asleep {
-		st.Listening = "asleep"
 	}
 	for _, s := range e.sessions {
 		if s.initialized && !s.replaced {

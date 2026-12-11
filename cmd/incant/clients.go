@@ -358,7 +358,7 @@ func (e *engine) setFocus(s *session, focused bool) *change {
 		done: func() {
 			if before != e.focused() {
 				e.logger.Printf("focus: %q", s.name)
-				e.changed("focus")
+				e.changed("focused")
 			}
 		},
 	}

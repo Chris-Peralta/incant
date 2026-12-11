@@ -55,7 +55,7 @@ func TestWritesWhatItReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Notify("state", State{Listening: "asleep", Changed: "asleep"})
+	c.Notify("state", State{Asleep: true, Changed: []string{"asleep"}})
 	c.Reply(json.RawMessage(`"x"`), nil, nil)
 	c.Reply(json.RawMessage(`7`), nil, Errorf("no hat %s", "air"))
 	var got []Message
@@ -94,7 +94,7 @@ func (w *writes) Write(p []byte) (int, error) {
 func TestEachWriteIsAWholeMessage(t *testing.T) {
 	var w writes
 	c := NewConn(nil, &w)
-	c.Notify("state", State{Listening: "awake"})
+	c.Notify("state", State{})
 	c.Request("phrase", Phrase{Text: "chuck air"})
 	if len(w) != 2 {
 		t.Fatalf("%d writes for 2 messages", len(w))

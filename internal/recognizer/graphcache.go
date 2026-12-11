@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -22,17 +23,22 @@ type graphCache struct {
 // tokens are read from, so an upgrade or another model builds afresh.
 func built(cfg Config) string {
 	h := sha256.New()
-	for _, p := range []string{executable(), filepath.Join(cfg.ModelDir, "tokens.txt"),
-		filepath.Join(cfg.ModelDir, "bpe.model"), cfg.BPEModel} {
+	fmt.Fprintf(h, "%s\x00", ExecutableHash())
+	for _, p := range []string{filepath.Join(cfg.ModelDir, "tokens.txt"), filepath.Join(cfg.ModelDir, "bpe.model"), cfg.BPEModel} {
 		fmt.Fprintf(h, "%s\x00%s\x00", p, fileHash(p))
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-func executable() string {
-	p, _ := os.Executable()
-	return p
-}
+// ExecutableHash is the hash of this program's file, read once a run:
+// it cannot change while the program runs.
+var ExecutableHash = sync.OnceValue(func() string {
+	p, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return fileHash(p)
+})
 
 // fileHash is the hash of the file at p, or "" when there is none.
 func fileHash(p string) string {

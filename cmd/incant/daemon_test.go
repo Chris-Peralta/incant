@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -198,13 +199,13 @@ func (r *relayed) next(d time.Duration) protocol.Message {
 	return protocol.Message{}
 }
 
-// state waits for a state notification saying changed.
+// state waits for a state notification naming changed.
 func (r *relayed) state(changed string) protocol.State {
 	r.t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
 		m := r.next(time.Until(end))
 		if m.Method == "state" {
-			if s := params[protocol.State](r.t, m); s.Changed == changed {
+			if s := params[protocol.State](r.t, m); slices.Contains(s.Changed, changed) {
 				return s
 			}
 		}
@@ -292,7 +293,7 @@ func TestAnUnapprovedClientHearsAndDrivesNothingUntilAllowed(t *testing.T) {
 		t.Fatalf("approved without asking: %+v", res)
 	}
 	for method, p := range map[string]any{
-		"set":      protocol.SetParams{Listening: ptr("asleep"), Focused: ptr(true)},
+		"set":      protocol.SetParams{Asleep: ptr(true), Focused: ptr(true)},
 		"record":   protocol.RecordParams{Path: filepath.Join(t.TempDir(), "x.wav")},
 		"shutdown": nil,
 	} {
@@ -323,19 +324,19 @@ func TestAnUnapprovedClientHearsAndDrivesNothingUntilAllowed(t *testing.T) {
 	if out, err := h.incant("allow", timeout); err != nil {
 		t.Fatalf("incant allow: %v\n%s", err, out)
 	}
-	if s := c.state("approval"); !s.Approved || !s.Owner {
+	if s := c.state("approved"); !s.Approved || !s.Owner {
 		t.Errorf("allowed: %+v", s)
 	}
-	if m := c.request("set", protocol.SetParams{Listening: ptr("asleep")}); m.Error != nil {
+	if m := c.request("set", protocol.SetParams{Asleep: ptr(true)}); m.Error != nil {
 		t.Errorf("an approved client could not sleep: %s", m.Error.Message)
 	}
 	if out, err := h.incant("revoke", timeout); err != nil {
 		t.Fatalf("incant revoke: %v\n%s", err, out)
 	}
-	if s := c.state("approval"); s.Approved {
+	if s := c.state("approved"); s.Approved {
 		t.Errorf("revoked: %+v", s)
 	}
-	if m := c.request("set", protocol.SetParams{Listening: ptr("awake")}); m.Error == nil {
+	if m := c.request("set", protocol.SetParams{Asleep: ptr(false)}); m.Error == nil {
 		t.Error("a revoked client could wake")
 	}
 }
@@ -355,22 +356,22 @@ func TestAClientOfAnotherExecutableCannotTakeOver(t *testing.T) {
 	if res := other.initialize(protocol.InitializeParams{ClientName: "editor"}); res.State.Approved {
 		t.Error("a client of another executable giving an approved client's name was approved")
 	}
-	if m := other.request("set", protocol.SetParams{Listening: ptr("asleep")}); m.Error == nil {
+	if m := other.request("set", protocol.SetParams{Asleep: ptr(true)}); m.Error == nil {
 		t.Error("an unapproved client of the same name could drive")
 	}
-	if m := owner.request("set", protocol.SetParams{Listening: ptr("asleep")}); m.Error != nil {
+	if m := owner.request("set", protocol.SetParams{Asleep: ptr(true)}); m.Error != nil {
 		t.Errorf("the owner lost its place: %s", m.Error.Message)
 	}
 
 	again := h.connect(h.exe, h.parent...)
 	again.initialize(protocol.InitializeParams{ClientName: "editor"})
-	if s := owner.state("ownerLost"); s.Owner {
+	if s := owner.state("owner"); s.Owner {
 		t.Errorf("taken over: %+v", s)
 	}
-	if m := owner.request("set", protocol.SetParams{Listening: ptr("awake")}); m.Error == nil {
+	if m := owner.request("set", protocol.SetParams{Asleep: ptr(false)}); m.Error == nil {
 		t.Error("the old owner could still drive")
 	}
-	if m := again.request("set", protocol.SetParams{Listening: ptr("awake")}); m.Error != nil {
+	if m := again.request("set", protocol.SetParams{Asleep: ptr(false)}); m.Error != nil {
 		t.Errorf("the new owner could not drive: %s", m.Error.Message)
 	}
 }

@@ -10,8 +10,8 @@
       "text": "twice greet <user-voxmacs-test-friend>"
     },
     {
-      "id": "stars <user-alt/ad9144b7>+",
-      "text": "stars <user-alt/ad9144b7>+"
+      "id": "stars <user-alt/ad9144b710726d22>+",
+      "text": "stars <user-alt/ad9144b710726d22>+"
     },
     {
       "id": "ticks tick+",
@@ -42,8 +42,8 @@
       "text": "plant <user-rule/voxmacs-test-fruit>"
     },
     {
-      "id": "many <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69>",
-      "text": "many <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69> <user-alt/d3897e69>"
+      "id": "many <user-alt/d3897e69c140ae5f> <user-alt/d3897e69c140ae5f> <user-alt/d3897e69c140ae5f> <user-alt/d3897e69c140ae5f>",
+      "text": "many <user-alt/d3897e69c140ae5f> <user-alt/d3897e69c140ae5f> <user-alt/d3897e69c140ae5f> <user-alt/d3897e69c140ae5f>"
     }
   ],
   "lists": {
@@ -95,7 +95,7 @@
     ]
   },
   "rules": {
-    "user-alt/ad9144b7": [
+    "user-alt/ad9144b710726d22": [
       "[and] <user-phony-stdlib--number-component>"
     ],
     "user-rule/voxmacs-test-callee": [
@@ -106,7 +106,7 @@
       "apple",
       "pear tree"
     ],
-    "user-alt/d3897e69": [
+    "user-alt/d3897e69c140ae5f": [
       "a",
       "b",
       "c",

@@ -54,7 +54,11 @@ func runStatus(args []string) int {
 	}
 	fmt.Printf("incant %s (build %s, protocol %d), pid %d, up %.0f s\n", st.EngineVersion, st.Build, st.ProtocolVersion, st.PID, st.Uptime)
 	fmt.Printf("flags: %s\n", strings.Join(st.Args, " "))
-	fmt.Printf("%s, microphone %s\n", st.Listening, mic)
+	listening := "awake"
+	if st.Asleep {
+		listening = "asleep"
+	}
+	fmt.Printf("%s, microphone %s\n", listening, mic)
 	fmt.Println("clients:")
 	if len(st.Clients) == 0 {
 		fmt.Println("  none")

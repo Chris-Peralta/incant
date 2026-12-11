@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -100,7 +101,7 @@ func hears(t *testing.T, rec *fakeRecognizer, text string, clients ...*client) [
 				out[i] = append(out[i], sp.Command.Grammar+":"+sp.Command.ID)
 			}
 			if m.ID != nil {
-				c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: m.ID, Result: json.RawMessage(`{"handled":true}`)})
+				c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: m.ID, Result: json.RawMessage(`{}`)})
 			}
 		}
 	}
@@ -129,7 +130,7 @@ func TestEachCommandGoesToTheClientWhoseGrammarItMatched(t *testing.T) {
 	}
 
 	computer.ok("set", protocol.SetParams{Focused: ptr(true)}, nil)
-	if s := lastState(t, emacs); s.Changed != "focus" || s.Focused {
+	if s := lastState(t, emacs); fmt.Sprint(s.Changed) != "[focused]" || s.Focused {
 		t.Errorf("emacs, the computer focused: %+v", s)
 	}
 	for _, tc := range []struct {
@@ -241,8 +242,8 @@ func TestARefusedRunStopsTheRestOfItsChain(t *testing.T) {
 
 func TestSleepIsEveryClients(t *testing.T) {
 	emacs, computer, rec := referenceClients(t)
-	computer.ok("set", protocol.SetParams{Listening: ptr("asleep")}, nil)
-	if s := lastState(t, emacs); s.Listening != "asleep" {
+	computer.ok("set", protocol.SetParams{Asleep: ptr(true)}, nil)
+	if s := lastState(t, emacs); !s.Asleep {
 		t.Errorf("emacs was not told: %+v", s)
 	}
 	if got := hears(t, rec, "focus browser", emacs, computer); len(got[0])+len(got[1]) != 0 {
@@ -341,7 +342,7 @@ func (c *client) backlogged() []protocol.Message {
 }
 
 func (c *client) answer(i int) {
-	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: c.unanswered[i], Result: json.RawMessage(`{"handled":true}`)})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: c.unanswered[i], Result: json.RawMessage(`{}`)})
 }
 
 func (c *client) refuse(i int) {
@@ -539,7 +540,7 @@ func TestAClientIsToldWhenFocusComesToItByAnotherLeaving(t *testing.T) {
 	emacs, computer, _ := referenceClients(t)
 	emacs.e.left(emacs.s)
 	computer.settle()
-	if s := lastState(t, computer); s.Changed != "focus" || !s.Focused {
+	if s := lastState(t, computer); fmt.Sprint(s.Changed) != "[focused]" || !s.Focused {
 		t.Errorf("the computer, emacs gone: %+v", s)
 	}
 }
@@ -552,7 +553,7 @@ func TestAClientIsToldWhenFocusComesToItByAnothersRevoking(t *testing.T) {
 	c.Approved = nil
 	emacs.e.configChanged(c)
 	emacs.settle()
-	if s := lastState(t, emacs); s.Changed != "focus" || !s.Focused {
+	if s := lastState(t, emacs); fmt.Sprint(s.Changed) != "[focused]" || !s.Focused {
 		t.Errorf("emacs, the computer revoked: %+v", s)
 	}
 }

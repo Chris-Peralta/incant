@@ -204,7 +204,7 @@ func (e *engine) approvalsChanged() {
 				e.recheckHung()
 			}
 		}
-		e.send(s, "state", e.state(s, "approval"))
+		e.send(s, "state", e.state(s, "approved"))
 		if s.isOwner() {
 			e.heardChanged()
 			e.syncInput()
@@ -217,7 +217,7 @@ func (e *engine) approvalsChanged() {
 // it, focused, other than by set.
 func (e *engine) focusMoved(focused *clientStore) {
 	if e.focused() != focused {
-		e.changed("focus")
+		e.changed("focused")
 	}
 }
 

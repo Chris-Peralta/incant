@@ -50,14 +50,15 @@ const (
 	MethodNotFound = -32601
 	InvalidParams  = -32602
 	InternalError  = -32603
-	// NotInitialized answers a request before initialize, as LSP's.
+	// NotInitialized answers a request before initialize: LSP's
+	// ServerNotInitialized.
 	NotInitialized = -32002
-	// Unsupported refuses an initialize whose versions the engine does
-	// not speak.
-	Unsupported = -32001
 	// TakenBack refuses a change taken back with an earlier one whose
 	// build failed: it was not built itself, and may be sent again.
 	TakenBack = -32003
+	// Unsupported refuses an initialize whose versions the engine does
+	// not speak.
+	Unsupported = -32004
 	// Failed is a request the engine understood and could not do: a
 	// grammar it refuses, a microphone it cannot open.
 	Failed = -32000
@@ -229,16 +230,16 @@ type SetContextParams struct {
 }
 
 // SetParams changes the switches state reports, each when given:
-// Listening "awake" or "asleep", Muted, PushToTalk, Held (push-to-talk
-// hears only while held), Sensitive (secret input, such as a password
-// prompt, has focus in the client) and Focused (the client has focus).
+// Asleep, Muted, PushToTalk, Held (push-to-talk hears only while held),
+// Sensitive (secret input, such as a password prompt, has focus in the
+// client) and Focused (the client has focus).
 type SetParams struct {
-	Listening  *string `json:"listening,omitempty"`
-	Muted      *bool   `json:"muted,omitempty"`
-	PushToTalk *bool   `json:"pushToTalk,omitempty"`
-	Held       *bool   `json:"held,omitempty"`
-	Sensitive  *bool   `json:"sensitive,omitempty"`
-	Focused    *bool   `json:"focused,omitempty"`
+	Asleep     *bool `json:"asleep,omitempty"`
+	Muted      *bool `json:"muted,omitempty"`
+	PushToTalk *bool `json:"pushToTalk,omitempty"`
+	Held       *bool `json:"held,omitempty"`
+	Sensitive  *bool `json:"sensitive,omitempty"`
+	Focused    *bool `json:"focused,omitempty"`
 }
 
 // WarmContextParams: contexts, each a list of grammars already sent,
@@ -318,12 +319,6 @@ type Phrase struct {
 	Sensitive bool `json:"sensitive,omitempty"`
 }
 
-// PhraseAnswer is a client's reply to a phrase: whether it ran the
-// commands. A command refused is the reply's error instead.
-type PhraseAnswer struct {
-	Handled bool `json:"handled"`
-}
-
 // Rejected is speech that is no phrase.
 type Rejected struct {
 	Text    string `json:"text"`
@@ -345,25 +340,25 @@ type Partial struct {
 	Text string `json:"text"`
 }
 
-// State is the engine's: Listening is "asleep" or "awake"; Muted, the
-// microphone is closed; PushToTalk, it hears only while Held. Approved,
-// Owner, Sensitive and Focused are the client's own: whether the user
-// approved it, whether it is an owner, whether it said secret input has
-// focus in it, and whether its context is heard. Changed names what
-// the notification reports: asleep, awake, muted, unmuted, pushToTalk,
-// held, released, microphone, microphoneOpened, microphoneReleased,
-// base, approval, ownerLost, focus, sensitive, or "" at initialize.
+// State is the engine's: Asleep, only the wake phrase is heard; Muted,
+// the microphone is closed; PushToTalk, it hears only while Held;
+// MicrophoneOpen, the device is open. Approved, Owner, Sensitive and
+// Focused are the client's own: whether the user approved it, whether
+// it is an owner, whether it said secret input has focus in it, and
+// whether its context is heard. Changed names the fields that changed,
+// and base for the base; none at initialize.
 type State struct {
-	Listening  string `json:"listening"`
-	Muted      bool   `json:"muted"`
-	PushToTalk bool   `json:"pushToTalk"`
-	Held       bool   `json:"held"`
-	Microphone string `json:"microphone"`
-	Approved   bool   `json:"approved"`
-	Owner      bool   `json:"owner"`
-	Sensitive  bool   `json:"sensitive"`
-	Focused    bool   `json:"focused"`
-	Changed    string `json:"changed,omitempty"`
+	Asleep         bool     `json:"asleep"`
+	Muted          bool     `json:"muted"`
+	PushToTalk     bool     `json:"pushToTalk"`
+	Held           bool     `json:"held"`
+	Microphone     string   `json:"microphone"`
+	MicrophoneOpen bool     `json:"microphoneOpen"`
+	Approved       bool     `json:"approved"`
+	Owner          bool     `json:"owner"`
+	Sensitive      bool     `json:"sensitive"`
+	Focused        bool     `json:"focused"`
+	Changed        []string `json:"changed,omitempty"`
 }
 
 // Status is what status answers any connection, before initialize: the
@@ -377,7 +372,7 @@ type Status struct {
 	Args            []string        `json:"args"`
 	PID             int             `json:"pid"`
 	Uptime          float64         `json:"uptime"`
-	Listening       string          `json:"listening"`
+	Asleep          bool            `json:"asleep"`
 	Muted           bool            `json:"muted"`
 	MicrophoneOpen  bool            `json:"microphoneOpen"`
 	Clients         []ClientStatus  `json:"clients"`

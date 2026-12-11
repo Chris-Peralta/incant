@@ -330,7 +330,7 @@ func TestInitializeRefusesOtherVersionsNamingBoth(t *testing.T) {
 	// A field this protocol has not, as an older client's token, is ignored.
 	c.ok("initialize", map[string]any{"protocolVersion": protocol.Version, "schemaVersion": grammar.SchemaVersion,
 		"token": "secret"}, &res)
-	if !res.Capabilities.ParseOnly || res.State.Listening != "awake" || !res.State.Approved {
+	if !res.Capabilities.ParseOnly || res.State.Asleep || !res.State.Approved {
 		t.Errorf("initialize: %+v", res)
 	}
 	if r := c.request("initialize", protocol.InitializeParams{ProtocolVersion: protocol.Version, SchemaVersion: grammar.SchemaVersion}); r.Error == nil {
@@ -409,20 +409,20 @@ func TestTheWakePhraseWakesTheEngineAndTheClientHears(t *testing.T) {
 	if ph := params[protocol.Phrase](t, got[0]); len(ph.Commands) != 1 || ph.Commands[0].Words != "chuck air" {
 		t.Errorf("the phrase: %+v", ph)
 	}
-	if s := params[protocol.State](t, got[1]); s.Listening != "asleep" || s.Changed != "asleep" || !rec.current().Asleep {
+	if s := params[protocol.State](t, got[1]); !s.Asleep || fmt.Sprint(s.Changed) != "[asleep]" || !rec.current().Asleep {
 		t.Errorf("asleep: %+v, listening asleep %v", s, rec.current().Asleep)
 	}
 	if got := c.heard(rec, "chuck air", true); !slices.Equal(methods(got), []string{"rejected"}) {
 		t.Errorf("asleep, chuck air: %v", methods(got))
 	}
 	got = c.heard(rec, "wake up", false)
-	if !slices.Equal(methods(got), []string{"state"}) || params[protocol.State](t, got[0]).Listening != "awake" {
+	if !slices.Equal(methods(got), []string{"state"}) || params[protocol.State](t, got[0]).Asleep {
 		t.Fatalf("wake up: %v", got)
 	}
 	if v := rec.current(); v.Asleep || !slices.Equal(v.Listen, []string{"awake"}) {
 		t.Errorf("awake, listening with %+v", v.Listen)
 	}
-	c.ok("set", protocol.SetParams{Listening: ptr("asleep")}, nil)
+	c.ok("set", protocol.SetParams{Asleep: ptr(true)}, nil)
 	if got := c.received(); !slices.Equal(methods(got), []string{"state"}) || !rec.current().Asleep {
 		t.Errorf("sleep: %v", methods(got))
 	}
@@ -575,7 +575,7 @@ func TestARenamedBaseWordIsHeardAndEveryClientIsTold(t *testing.T) {
 	var changed []string
 	for _, m := range c.received() {
 		if m.Method == "state" {
-			changed = append(changed, params[protocol.State](t, m).Changed)
+			changed = append(changed, params[protocol.State](t, m).Changed...)
 		}
 	}
 	if !slices.Equal(changed, []string{"base", "base"}) {
@@ -625,7 +625,7 @@ func TestSpeechAfterAPhraseIsHeardWithWhatItsAnswerSwitchedTo(t *testing.T) {
 		t.Fatalf("before the answer: %v", got)
 	}
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}}, nil)
-	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`null`)})
 	got := c.received()
 	if len(got) != 1 || got[0].Method != "phrase" || params[protocol.Phrase](t, got[0]).Text != "close tab" {
 		t.Errorf("after the answer: %+v", got)
@@ -644,7 +644,7 @@ func TestALateAnswerToAnEarlierPhraseKeepsSpeechWaitingForTheLast(t *testing.T) 
 	c.heard(rec, "chuck air", false)
 	rec.heard = []recognizer.Result{{Text: "chuck air", Final: true, Seq: c.e.seq}}
 	c.e.audio(make([]float32, 160))
-	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`null`)})
 	if got := methods(c.received()); len(got) != 0 {
 		t.Errorf("speech after the second phrase, which is unanswered: %v", got)
 	}
@@ -798,7 +798,7 @@ func TestAnObserverMayCallOnlyWhatDrivesNothing(t *testing.T) {
 	for method, p := range map[string]any{
 		"setGrammar": protocol.SetGrammarParams{Name: "tabs", Grammar: &g},
 		"setContext": protocol.SetContextParams{Grammars: []string{"tabs"}},
-		"set":        protocol.SetParams{Listening: ptr("asleep")},
+		"set":        protocol.SetParams{Asleep: ptr(true)},
 		"parse":      protocol.ParseParams{Text: "wake up", Asleep: true},
 		"checkAudio": nil,
 		"shutdown":   nil,
@@ -813,7 +813,7 @@ func TestAnObserverMayCallOnlyWhatDrivesNothing(t *testing.T) {
 	c.ok("listMicrophones", nil, nil)
 }
 
-func TestSetChangesEachSwitchAndSaysWhich(t *testing.T) {
+func TestSetChangesEachSwitchAndSaysWhichInOneState(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
@@ -824,13 +824,13 @@ func TestSetChangesEachSwitchAndSaysWhich(t *testing.T) {
 		changed []string
 		check   func(protocol.State) bool
 	}{
-		{protocol.SetParams{Listening: ptr("asleep")}, []string{"asleep"}, func(s protocol.State) bool { return s.Listening == "asleep" }},
-		{protocol.SetParams{Listening: ptr("awake"), Muted: ptr(true)}, []string{"awake", "muted"}, func(s protocol.State) bool { return s.Muted }},
-		{protocol.SetParams{Muted: ptr(false), PushToTalk: ptr(true), Held: ptr(true)}, []string{"unmuted", "pushToTalk", "held"},
+		{protocol.SetParams{Asleep: ptr(true)}, []string{"[asleep]"}, func(s protocol.State) bool { return s.Asleep }},
+		{protocol.SetParams{Asleep: ptr(false), Muted: ptr(true)}, []string{"[muted asleep]"}, func(s protocol.State) bool { return s.Muted && !s.Asleep }},
+		{protocol.SetParams{Muted: ptr(false), PushToTalk: ptr(true), Held: ptr(true)}, []string{"[muted pushToTalk held]"},
 			func(s protocol.State) bool { return s.PushToTalk && s.Held }},
 		// Push-to-talk off lets go of the hold.
-		{protocol.SetParams{PushToTalk: ptr(false)}, []string{"pushToTalk", "released"}, func(s protocol.State) bool { return !s.PushToTalk && !s.Held }},
-		{protocol.SetParams{Sensitive: ptr(true)}, []string{"sensitive"}, func(s protocol.State) bool { return s.Sensitive }},
+		{protocol.SetParams{PushToTalk: ptr(false)}, []string{"[pushToTalk held]"}, func(s protocol.State) bool { return !s.PushToTalk && !s.Held }},
+		{protocol.SetParams{Sensitive: ptr(true)}, []string{"[sensitive]"}, func(s protocol.State) bool { return s.Sensitive }},
 	} {
 		c.ok("set", tc.p, nil)
 		var changed []string
@@ -838,19 +838,19 @@ func TestSetChangesEachSwitchAndSaysWhich(t *testing.T) {
 		for _, m := range c.received() {
 			if m.Method == "state" {
 				last = params[protocol.State](t, m)
-				changed = append(changed, last.Changed)
+				changed = append(changed, fmt.Sprint(last.Changed))
 			}
 		}
 		if !slices.Equal(changed, tc.changed) || !tc.check(last) {
 			t.Errorf("set %+v: changed %v, %+v", tc.p, changed, last)
 		}
 	}
-	for _, p := range []protocol.SetParams{{Held: ptr(true)}, {Listening: ptr("dozing"), Sensitive: ptr(false)}} {
+	for _, p := range []protocol.SetParams{{Held: ptr(true)}, {Asleep: ptr(true), Sensitive: ptr(false), Held: ptr(true)}} {
 		if r := c.request("set", p); r.Error == nil {
 			t.Errorf("set %+v was taken", p)
 		}
 	}
-	if c.e.held || !c.s.sensitive || len(c.received()) != 0 {
+	if c.e.held || c.e.asleep || !c.s.sensitive || len(c.received()) != 0 {
 		t.Error("a refused set changed something")
 	}
 }
@@ -860,11 +860,40 @@ func TestAnUnapprovedOwnerMaySetOnlyItsFocusAndSecretInput(t *testing.T) {
 	stranger := c.another("/usr/bin/stranger")
 	stranger.initialize(protocol.InitializeParams{})
 	stranger.ok("set", protocol.SetParams{Focused: ptr(true), Sensitive: ptr(true)}, nil)
-	if r := stranger.request("set", protocol.SetParams{Listening: ptr("asleep"), Sensitive: ptr(false)}); r.Error == nil {
+	if r := stranger.request("set", protocol.SetParams{Asleep: ptr(true), Sensitive: ptr(false)}); r.Error == nil {
 		t.Error("an unapproved owner put Incant to sleep")
 	}
 	if c.e.asleep || !stranger.s.sensitive {
 		t.Error("the refused set changed something")
+	}
+}
+
+func TestASetThatCannotUnmuteChangesNothing(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	mic := &fakeMic{missing: "USB headset"}
+	if err := c.e.openMicrophone(mic); err != nil {
+		t.Fatal(err)
+	}
+	c.received()
+	c.ok("set", protocol.SetParams{Asleep: ptr(true), Muted: ptr(true)}, nil)
+	if s := lastState(t, c); fmt.Sprint(s.Changed) != "[muted microphoneOpen asleep]" || s.MicrophoneOpen {
+		t.Errorf("muted and asleep: %+v", s)
+	}
+	mic.chosen = "USB headset" // unplugged while muted
+	if r := c.request("set", protocol.SetParams{Asleep: ptr(false), Muted: ptr(false), Sensitive: ptr(true)}); r.Error == nil {
+		t.Fatal("unmuted with no microphone")
+	}
+	var st protocol.Status
+	if c.ok("status", nil, &st); !st.Asleep || !st.Muted || st.MicrophoneOpen {
+		t.Errorf("after the refused set: %+v", st)
+	}
+	for _, m := range c.received() {
+		if m.Method == "state" {
+			t.Errorf("a state was sent: %s", m.Params)
+		}
 	}
 }
 
@@ -947,11 +976,11 @@ func TestACommandSaidDuringABuildIsHeardAtOnce(t *testing.T) {
 	if json.Unmarshal(c.now("parse", protocol.ParseParams{Text: "focus firefox"}), &r); r.Commands == nil {
 		t.Error("typed words are not parsed with the new list during the build")
 	}
-	c.now("set", protocol.SetParams{Listening: ptr("asleep")})
+	c.now("set", protocol.SetParams{Asleep: ptr(true)})
 	if !rec.current().Asleep {
 		t.Error("asleep during the build, still listening awake")
 	}
-	c.now("set", protocol.SetParams{Listening: ptr("awake")})
+	c.now("set", protocol.SetParams{Asleep: ptr(false)})
 	close(rec.hold)
 	c.settle()
 	reply, ok := c.reply(id)
@@ -1152,7 +1181,7 @@ func TestSleepDuringASwitchsBuildHearsTheWakePhrase(t *testing.T) {
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
-	c.now("set", protocol.SetParams{Listening: ptr("asleep")})
+	c.now("set", protocol.SetParams{Asleep: ptr(true)})
 	c.e.audio(make([]float32, 160))
 	if rec.fed != 160 || !rec.current().Asleep {
 		t.Errorf("asleep during the build: %d samples heard", rec.fed)
@@ -1366,15 +1395,15 @@ func TestAHungOwnerGetsNoPhraseAndIncantSleepsUntilItAnswers(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 	c.e.checkHung()
 	got := c.received()
-	if !slices.Equal(methods(got), []string{"log", "state"}) || params[protocol.State](t, got[1]).Listening != "asleep" {
+	if !slices.Equal(methods(got), []string{"log", "state"}) || !params[protocol.State](t, got[1]).Asleep {
 		t.Fatalf("hung: %v", methods(got))
 	}
 	if got := c.heard(rec, "wake up", false); len(got) != 0 {
 		t.Errorf("the wake phrase woke Incant for a hung owner: %v", methods(got))
 	}
-	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`null`)})
 	got = c.received()
-	if len(got) != 1 || params[protocol.State](t, got[0]).Listening != "awake" {
+	if len(got) != 1 || params[protocol.State](t, got[0]).Asleep {
 		t.Fatalf("answered: %v", methods(got))
 	}
 	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) {
@@ -1429,7 +1458,7 @@ func TestSensitiveInputReachesTheOwnerOnly(t *testing.T) {
 	wav := filepath.Join(t.TempDir(), "session.wav")
 	c.ok("record", protocol.RecordParams{Path: wav}, nil)
 	c.ok("set", protocol.SetParams{Sensitive: ptr(true)}, nil)
-	if s := lastState(t, c); s.Changed != "sensitive" || !s.Sensitive {
+	if s := lastState(t, c); fmt.Sprint(s.Changed) != "[sensitive]" || !s.Sensitive {
 		t.Errorf("sensitive: %+v", s)
 	}
 
@@ -1452,7 +1481,7 @@ func TestSensitiveInputReachesTheOwnerOnly(t *testing.T) {
 	if len(seen) != 1 || seen[0].Text != "" || seen[0].Commands != nil || !seen[0].Sensitive {
 		t.Errorf("the observer got %+v", seen)
 	}
-	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: json.RawMessage("1"), Result: json.RawMessage(`{"handled":true}`)})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: json.RawMessage("1"), Result: json.RawMessage(`null`)})
 	c.ok("record", protocol.RecordParams{Path: ""}, nil)
 	if strings.Contains(c.log.String(), "hunter") {
 		t.Errorf("the log holds the words: %s", c.log)
@@ -1492,13 +1521,16 @@ func TestADaemonOpensTheMicrophoneOnlyForAnApprovedOwner(t *testing.T) {
 	if !mic.open() {
 		t.Fatal("closed with an owner")
 	}
+	if s := lastState(t, owner); !slices.Contains(s.Changed, "microphoneOpen") || !s.MicrophoneOpen {
+		t.Errorf("the owner was told %+v", s)
+	}
 	observer := c.another("")
 	observer.initialize(protocol.InitializeParams{Role: protocol.Observer})
 	c.e.left(owner.s)
 	if mic.open() {
 		t.Error("open once the owner left, with an observer still connected")
 	}
-	if !slices.Contains(observerStates(t, observer), "microphoneReleased") {
+	if !slices.Contains(observerStates(t, observer), "microphoneOpen") {
 		t.Error("the observer was not told")
 	}
 }
@@ -1507,7 +1539,7 @@ func observerStates(t *testing.T, c *client) []string {
 	var out []string
 	for _, m := range c.received() {
 		if m.Method == "state" {
-			out = append(out, params[protocol.State](t, m).Changed)
+			out = append(out, params[protocol.State](t, m).Changed...)
 		}
 	}
 	return out
@@ -1571,7 +1603,7 @@ func TestRevokingAHungOwnerWakesIncant(t *testing.T) {
 	c.received()
 	c.e.config.Approved = nil
 	c.e.approvalsChanged()
-	if !slices.Contains(observerStates(t, c), "awake") {
+	if !slices.Contains(observerStates(t, c), "asleep") || c.e.asleep {
 		t.Error("still asleep once the hung owner was revoked")
 	}
 }
@@ -1629,7 +1661,7 @@ func TestAPhraseSaidAtAPasswordPromptIsNotLoggedWhenAnsweredAfterIt(t *testing.T
 	c.ok("set", protocol.SetParams{Sensitive: ptr(true)}, nil)
 	ph := c.heard(rec, "say hunter two", false)
 	c.ok("set", protocol.SetParams{Sensitive: ptr(false)}, nil)
-	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: ph[0].ID, Result: json.RawMessage(`{"handled":true}`)})
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: ph[0].ID, Result: json.RawMessage(`null`)})
 	if strings.Contains(c.log.String(), "hunter") {
 		t.Errorf("the log holds the words: %s", c.log)
 	}

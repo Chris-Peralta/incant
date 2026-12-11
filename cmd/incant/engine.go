@@ -61,8 +61,9 @@ type engine struct {
 
 	// Listening.
 	asleep    bool
-	seq       int64  // the vocabulary listened with
-	listened  string // its context, to switch only on a change
+	setting   []string // the fields a set running changed, sent once it is done
+	seq       int64    // the vocabulary listened with
+	listened  string   // its context, to switch only on a change
 	heard     heardParsers
 	startFile func() error // starts a file input once there is a vocabulary
 	listening bool
@@ -178,25 +179,31 @@ func (e *engine) words(text string) string {
 	return fmt.Sprintf("(%d words)", len(strings.Fields(text)))
 }
 
-func (e *engine) state(s *session, changed string) protocol.State {
-	st := protocol.State{Listening: "awake", Muted: e.muted, PushToTalk: e.pushToTalk, Held: e.held, Changed: changed,
+func (e *engine) state(s *session, changed ...string) protocol.State {
+	st := protocol.State{Asleep: e.asleep, Muted: e.muted, PushToTalk: e.pushToTalk, Held: e.held,
+		MicrophoneOpen: e.mic != nil && e.samples != nil, Changed: changed,
 		Approved: s.approved, Owner: s.isOwner(), Focused: s.isOwner() && s.store != nil && s.store == e.focused(),
 		Sensitive: s.sensitive}
-	if e.asleep {
-		st.Listening = "asleep"
-	}
 	if e.mic != nil {
 		st.Microphone = e.mic.Chosen()
 	}
 	return st
 }
 
-// changed tells every client what changed, and each whether it is
-// approved and the owner.
-func (e *engine) changed(what string) {
+// changed tells every client which fields changed, and each whether it
+// is approved and the owner; during a set, once the set is done.
+func (e *engine) changed(fields ...string) {
+	if e.setting != nil {
+		for _, f := range fields {
+			if !slices.Contains(e.setting, f) {
+				e.setting = append(e.setting, f)
+			}
+		}
+		return
+	}
 	for _, s := range e.sessions {
 		if s.initialized {
-			e.send(s, "state", e.state(s, what))
+			e.send(s, "state", e.state(s, fields...))
 		}
 	}
 }
@@ -540,7 +547,7 @@ func (e *engine) takeOver(s *session) {
 		old.replaced = true
 		e.dropPending(old)
 		e.stopRecordingOf(old)
-		e.send(old, "state", e.state(old, "ownerLost"))
+		e.send(old, "state", e.state(old, "owner"))
 		e.recheckHung()
 	}
 }
@@ -936,11 +943,7 @@ func (e *engine) setAsleep(asleep bool) {
 		return
 	}
 	e.asleep = asleep
-	if asleep {
-		e.changed("asleep")
-	} else {
-		e.changed("awake")
-	}
+	e.changed("asleep")
 }
 
 // result reports what the recognizer heard. Times are milliseconds of
@@ -1104,7 +1107,8 @@ func (e *engine) rejected(r recognizer.Result) {
 	}
 }
 
-// audio takes samples from the input.
+// audio takes samples from the input. Nothing writes into s, so more
+// readers could share it.
 func (e *engine) audio(s []float32) {
 	if len(s) == 0 {
 		e.inputEnded = true
@@ -1206,21 +1210,19 @@ func (e *engine) accept(s []float32) {
 	}
 }
 
-// set changes the switches p gives, each sending its own state in the
-// order state lists them. A field s may not set, or a value it may not
-// have, refuses the whole request before anything changes.
+// set changes the switches p gives, sending one state naming them all.
+// A field s may not set, or a value it may not have, refuses the whole
+// request before anything changes. Unmuting comes first, so a failed
+// unmute changes nothing; a failed relisten keeps what came before it.
 func (e *engine) set(s *session, p protocol.SetParams) (any, *protocol.Error) {
 	if !s.approved {
-		for field, v := range map[string]bool{"listening": p.Listening != nil, "muted": p.Muted != nil,
+		for field, v := range map[string]bool{"asleep": p.Asleep != nil, "muted": p.Muted != nil,
 			"pushToTalk": p.PushToTalk != nil, "held": p.Held != nil} {
 			if v {
 				return nil, protocol.Errorf("this client is not approved to set %s: run `incant allow` in a shell to approve %s",
 					field, s.identityName())
 			}
 		}
-	}
-	if p.Listening != nil && *p.Listening != "awake" && *p.Listening != "asleep" {
-		return nil, &protocol.Error{Code: protocol.InvalidParams, Message: fmt.Sprintf("set: listening is awake or asleep, not %q", *p.Listening)}
 	}
 	if e.rec == nil && (p.Muted != nil || p.PushToTalk != nil || p.Held != nil) {
 		return nil, protocol.Errorf("no microphone: the engine only parses")
@@ -1233,17 +1235,20 @@ func (e *engine) set(s *session, p protocol.SetParams) (any, *protocol.Error) {
 		return nil, protocol.Errorf("held needs pushToTalk on")
 	}
 
-	if p.Listening != nil {
-		e.sleptHung = false
-		e.setAsleep(*p.Listening == "asleep")
-		err := e.relisten()
-		e.answerWaiting()
-		if err != nil {
+	e.setting = []string{}
+	sensitive := false
+	defer func() { e.setDone(s, sensitive) }()
+	if p.Muted != nil {
+		if err := e.mute(*p.Muted); err != nil {
 			return nil, err
 		}
 	}
-	if p.Muted != nil {
-		if err := e.mute(*p.Muted); err != nil {
+	if p.Asleep != nil {
+		e.sleptHung = false
+		e.setAsleep(*p.Asleep)
+		err := e.relisten()
+		e.answerWaiting()
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -1252,21 +1257,36 @@ func (e *engine) set(s *session, p protocol.SetParams) (any, *protocol.Error) {
 		e.changed("pushToTalk")
 		if !e.pushToTalk && e.held {
 			e.held = false
-			e.changed("released")
+			e.changed("held")
 		}
 	}
 	if p.Held != nil && *p.Held != e.held {
 		e.hold(*p.Held)
 	}
 	if p.Sensitive != nil && *p.Sensitive != s.sensitive {
+		sensitive = true
 		s.sensitive = *p.Sensitive
 		e.logger.Printf("%s: sensitive input %v", s.name, s.sensitive)
-		e.send(s, "state", e.state(s, "sensitive"))
 	}
 	if p.Focused != nil {
 		return e.setFocus(s, *p.Focused), nil
 	}
 	return nil, nil
+}
+
+// setDone sends the state a set changed, naming sensitive to s only.
+func (e *engine) setDone(s *session, sensitive bool) {
+	fields := e.setting
+	e.setting = nil
+	for _, o := range e.sessions {
+		own := slices.Clone(fields)
+		if o == s && sensitive {
+			own = append(own, "sensitive")
+		}
+		if o.initialized && len(own) > 0 {
+			e.send(o, "state", e.state(o, own...))
+		}
+	}
 }
 
 // mute closes the microphone, or opens it again.
@@ -1275,6 +1295,7 @@ func (e *engine) mute(muted bool) *protocol.Error {
 		return nil
 	}
 	e.muted = muted
+	open := e.samples != nil
 	if e.mic != nil {
 		if muted {
 			e.stopInput()
@@ -1285,10 +1306,9 @@ func (e *engine) mute(muted bool) *protocol.Error {
 			}
 		}
 	}
-	if muted {
-		e.changed("muted")
-	} else {
-		e.changed("unmuted")
+	e.changed("muted")
+	if open != (e.samples != nil) {
+		e.changed("microphoneOpen")
 	}
 	return nil
 }
@@ -1296,15 +1316,11 @@ func (e *engine) mute(muted bool) *protocol.Error {
 // hold hears from now with push-to-talk, or ends what was said at once.
 func (e *engine) hold(held bool) {
 	e.held = held
-	if held {
-		e.changed("held")
-		return
-	}
-	if e.listening || e.holding {
+	if !held && (e.listening || e.holding) {
 		// Silence past the endpoint ends the utterance now.
 		e.hear(make([]float32, int((e.silence+0.2)*recognizer.Rate)))
 	}
-	e.changed("released")
+	e.changed("held")
 }
 
 func (e *engine) setMicrophone(id string) *protocol.Error {
@@ -1380,11 +1396,11 @@ func (e *engine) syncInput() {
 		}
 		e.level, e.requested = &audio.Level{}, false
 		e.logger.Print("microphone opened")
-		e.changed("microphoneOpened")
+		e.changed("microphoneOpen")
 	case !e.micWanted() && open:
 		e.stopInput()
 		e.logger.Print("microphone released")
-		e.changed("microphoneReleased")
+		e.changed("microphoneOpen")
 	}
 }
 
