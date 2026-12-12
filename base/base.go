@@ -14,6 +14,9 @@ import (
 //go:embed base.json
 var data []byte
 
+// Shipped is the shipped base as base.json has it.
+func Shipped() []byte { return data }
+
 // Default is the shipped base.
 func Default() grammar.Base {
 	var b grammar.Base

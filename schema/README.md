@@ -13,7 +13,9 @@ protocol are versioned apart.
 - `template-language.md`: how templates and rule alternatives are
   written, and their limits.
 - `template-conformance.json`: templates with phrases they accept and
-  reject, and templates the engine refuses.
+  reject, and templates the engine refuses. `incant conformance
+  template-conformance.json` runs them; `incant conformance VOCABULARY
+  CASES` runs a command set's own cases.
 - `core-conformance.json`: a grammar and the commands its phrases parse
   into.
 - `clients/`: how to write a client, and an example one in Python.

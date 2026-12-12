@@ -235,8 +235,13 @@ func resolveExe(path string) (string, error) {
 // it: the wake phrase, a word renamed, or back to the shipped base.
 func runBase(args []string) int {
 	fs := flag.NewFlagSet("base", flag.ContinueOnError)
+	shipped := fs.Bool("shipped", false, "print the shipped base vocabulary, as JSON, and nothing else")
 	parseFlags(fs, args)
 	rest := fs.Args()
+	if *shipped {
+		os.Stdout.Write(base.Shipped())
+		return 0
+	}
 	var change func(*config)
 	switch {
 	case len(rest) == 0:

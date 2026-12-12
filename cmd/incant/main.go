@@ -73,17 +73,18 @@ func (o *options) stdioFlags(fs *flag.FlagSet) {
 const usage = `usage: incant <command> [flags]
 
 Commands:
-  connect    relay this process's stdin and stdout to the daemon, starting it if none answers
-  status     print the daemon's state, version, clients and grammars
-  clients    list the clients approved and those waiting
-  allow      approve a client: incant allow [executable]
-  revoke     take an approval back: incant revoke <executable>
-  base       show the base vocabulary, or change it: incant base [wake <words> | rename <word> <to> | reset]
-  setup      download the models into Incant's data directory
-  endpoint   print the daemon's socket, starting the daemon if none answers
-  stdio      run the engine on this process's stdin and stdout, without a daemon
-  daemon     run the daemon (connect starts it)
-  version    print the version
+  connect     relay this process's stdin and stdout to the daemon, starting it if none answers
+  status      print the daemon's state, version, clients and grammars
+  clients     list the clients approved and those waiting
+  allow       approve a client: incant allow [executable]
+  revoke      take an approval back: incant revoke <executable>
+  base        show the base vocabulary, or change it: incant base [wake <words> | rename <word> <to> | reset]
+  conformance check a grammar's parses against cases: incant conformance [VOCABULARY] CASES
+  setup       download the models into Incant's data directory
+  endpoint    print the daemon's socket, starting the daemon if none answers
+  stdio       run the engine on this process's stdin and stdout, without a daemon
+  daemon      run the daemon (connect starts it)
+  version     print the version
 
 Run incant <command> -h for a command's flags.
 `
@@ -120,6 +121,8 @@ func main() {
 		code = runRevoke(args)
 	case "base":
 		code = runBase(args)
+	case "conformance":
+		code = runConformance(args)
 	case "setup":
 		code = runSetup(args)
 	case "version", "-version", "--version":

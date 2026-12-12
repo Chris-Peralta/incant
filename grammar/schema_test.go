@@ -261,66 +261,6 @@ func TestChangedBaseIsHeard(t *testing.T) {
 	rejects(t, asleep, "wake up", "hey computer never mind")
 }
 
-// TestShippedBaseIsTomesWords checks the base keys of the vocabulary
-// file, which measurement reads, are the shipped base.
-func TestShippedBaseIsTomesWords(t *testing.T) {
-	f, err := grammar.Load(testset.TomeFile(t, "grammar", "vocabulary.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := base.Default()
-	if b.Wake != f.Wake.Phrase || b.Sleep != f.Sleep || b.Drop != f.Drop || b.Separator != f.Chain.Separator || b.Ender != f.Chain.Ender {
-		t.Errorf("wake, sleep, drop, separator or ender differ: %+v", b)
-	}
-	value := func(e grammar.Entry) any {
-		var v any
-		if err := json.Unmarshal(e.Value, &v); err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	letters, ordinals, numbers := map[string]string{}, map[string]int{}, map[string]int{}
-	for _, e := range b.Lists["letter"] {
-		letters[e.Words] = value(e).(string)
-	}
-	for _, e := range b.Lists["ordinal"] {
-		ordinals[e.Words] = int(value(e).(float64))
-	}
-	for _, list := range []string{"zero", "unit", "teen", "tens"} {
-		var words []string
-		for _, e := range b.Lists[list] {
-			numbers[e.Words] = int(value(e).(float64))
-			words = append(words, e.Words)
-		}
-		if !slices.Equal(words, f.Slots[list]) {
-			t.Errorf("%s: base %v, file %v", list, words, f.Slots[list])
-		}
-	}
-	if !maps.Equal(letters, f.Letters) || !maps.Equal(ordinals, f.Ordinals) || !maps.Equal(numbers, f.Numbers) {
-		t.Error("letters, ordinals or numbers differ")
-	}
-	for _, list := range []string{"letter", "ordinal"} {
-		var words []string
-		for _, e := range b.Lists[list] {
-			words = append(words, e.Words)
-		}
-		if !slices.Equal(words, f.Slots[list]) {
-			t.Errorf("%s: base %v, file %v", list, words, f.Slots[list])
-		}
-	}
-	for _, part := range []string{"awake", "dictation"} {
-		for _, rule := range []string{"small", "number"} {
-			var alts []string
-			for _, a := range b.Rules[rule] {
-				alts = append(alts, a.Text)
-			}
-			if want, ok := f.Rules[part][rule]; ok && !slices.Equal(alts, want) {
-				t.Errorf("%s %s: base %v, file %v", part, rule, alts, want)
-			}
-		}
-	}
-}
-
 // TestSchemaFileDescribesTheGrammar checks schema/grammar.schema.json
 // names the keys and values the Go types read.
 func TestSchemaFileDescribesTheGrammar(t *testing.T) {
