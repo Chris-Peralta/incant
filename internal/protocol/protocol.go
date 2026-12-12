@@ -1,6 +1,6 @@
 // Package protocol is the engine's protocol with its clients: JSON-RPC
 // 2.0 messages framed by Content-Length headers, as LSP's. Each
-// method's params and result are the types below; helper/schema's
+// method's params and result are the types below; schema/'s
 // protocol.md describes them.
 package protocol
 

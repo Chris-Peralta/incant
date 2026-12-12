@@ -21,7 +21,7 @@ func TestCISetDecodesEachClipWithItsVocabulary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ci, "manifest.jsonl"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	*root, *set = dir, "ci"
+	*commands, *set = dir, "ci"
 	jobs, err := buildJobs(&grammar.File{})
 	if err != nil {
 		t.Fatal(err)

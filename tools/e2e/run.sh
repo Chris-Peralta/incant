@@ -3,15 +3,18 @@
 # through file input and through a PulseAudio null-sink virtual microphone.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+# Tome's sessions, driven by its Emacs side, until the tools take a
+# command set's directory.
+commands=$(cd ../tome && pwd)
 sessions=testdata/external/sets/sessions
 if [ ! -d testdata/external/models ]; then
   echo "skipped: models missing (run tools/fetch-testdata/fetch.sh)"; exit 0
 fi
 tools/build-dist.sh
-tools/deps.sh
-for spec in testdata/sessions/*.json; do
+"$commands/tools/deps.sh"
+for spec in "$commands"/testdata/sessions/*.json; do
   if [ ! "$sessions/$(basename "$spec")" -nt "$spec" ]; then
-    (cd helper && go run ./cmd/testaudio sessions) || exit 1
+    go run ./cmd/testaudio -commands "$commands" sessions || exit 1
     break
   fi
 done
@@ -41,7 +44,7 @@ run_input() {
   local input=$1 fail=0 log=/tmp/voxmacs-e2e-$$-$1.log
   for s in "$sessions"/*.json; do
     out=$(VOXMACS_SESSION=$s VOXMACS_INPUT=$input VOXMACS_SINK=$sink VOXMACS_HELPER_ARGS="$helper_args" \
-          emacs -Q -batch -L lisp -L .deps/hatty.el -L .deps/cursorfree.el -L .deps/multiple-cursors.el -L .deps/phony.el -L .deps/simulacrum.el -l tools/e2e/e2e.el 2>"$log")
+          "$commands/tools/emacs.sh" -l "$commands/tools/e2e.el" 2>"$log")
     status=$?
     echo "$out"
     if [ $status -ne 0 ]; then

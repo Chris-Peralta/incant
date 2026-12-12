@@ -28,11 +28,11 @@ type buildCase struct {
 // disk, and a build in a new recognizer that loads the cached graph, as
 // a restarted daemon does.
 func builds(cfg namedConfig) error {
-	g, err := grammar.Load(filepath.Join(*root, "grammar", "vocabulary.json"))
+	g, err := grammar.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
 	if err != nil {
 		return err
 	}
-	commands, err := testset.ReadLines(filepath.Join(*root, "testdata", "emacs-commands.txt"))
+	commands, err := testset.ReadLines(filepath.Join(*commands, "testdata", "emacs-commands.txt"))
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func buildCases(g *grammar.File, commands []string) ([]buildCase, error) {
 		one("mixed, emacs empty", tome("mixed", nil)),
 		one("mixed, emacs filled", tome("mixed", commands)),
 	}
-	data, err := os.ReadFile(filepath.Join(*root, "helper", "schema", "core-conformance.json"))
+	data, err := os.ReadFile(filepath.Join(*root, "schema", "core-conformance.json"))
 	if err != nil {
 		return nil, err
 	}

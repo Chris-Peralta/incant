@@ -25,7 +25,8 @@ import (
 )
 
 var (
-	root       = flag.String("root", "..", "repository root")
+	root       = flag.String("root", ".", "Incant's directory")
+	commands   = flag.String("commands", "", "the command set's measurement directory (default Tome's, beside ROOT)")
 	seed       = flag.Int64("seed", 20261107, "random seed")
 	workers    = flag.Int("workers", testset.HeavyThreads()/2, "parallel workers, each using two threads")
 	scriptFile = flag.String("script", "", "script for render")
@@ -69,7 +70,7 @@ func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: testaudio [flags] NAME-script|NAME-tts|render|spliced|negatives|sessions|subset")
-		if sets, err := testset.ReadSets(*root); err == nil {
+		if sets, err := testset.ReadSets(*commands); err == nil {
 			fmt.Fprintln(os.Stderr, "sets (testdata/sets.json):")
 			for _, s := range sets {
 				fmt.Fprintf(os.Stderr, "  %-9s %s\n", s.Name, s.Covers)
@@ -78,6 +79,9 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *commands == "" {
+		*commands = testset.TomeDir(*root)
+	}
 	if flag.NArg() != 1 {
 		flag.Usage()
 		os.Exit(2)
@@ -121,7 +125,7 @@ func runSet(cmd string) error {
 	if !render {
 		name = strings.TrimSuffix(cmd, "-script")
 	}
-	sets, err := testset.ReadSets(*root)
+	sets, err := testset.ReadSets(*commands)
 	if err != nil {
 		return err
 	}
@@ -136,7 +140,7 @@ func runSet(cmd string) error {
 		i := slices.IndexFunc(sets, func(s testset.Set) bool { return s.Name == name })
 		return writeSampledScript(name, sets[i].Sample)
 	}
-	script, err := testset.ReadScript(filepath.Join(*root, "testdata", name+"-script.json"))
+	script, err := testset.ReadScript(filepath.Join(*commands, "testdata", name+"-script.json"))
 	if err != nil {
 		return err
 	}

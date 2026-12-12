@@ -21,6 +21,7 @@ import (
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/protocol"
 	"voxmacs/helper/internal/recognizer"
+	"voxmacs/helper/internal/testset"
 )
 
 // fakeRecognizer hears what a test says it heard, and counts what it
@@ -283,7 +284,7 @@ func (c *client) initialize(params protocol.InitializeParams) {
 }
 
 func vocabularyFile(t *testing.T) *grammar.File {
-	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	f, err := grammar.Load(testset.Fixture("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,10 +3,11 @@ package grammar
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"voxmacs/helper/internal/testset"
 )
 
 // accepts is whether g takes words from state s.
@@ -31,10 +32,10 @@ func accepts(g *Graph, s int, words []string) bool {
 }
 
 // TestUserRules reads what Emacs sends for the user's phony rules of its
-// tests (testdata/user-rules.json): rules built on others, repeats,
+// tests, frozen in the fixture: rules built on others, repeats,
 // open rules and many alternatives.
 func TestUserRules(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "user-rules.json"))
+	data, err := os.ReadFile(testset.Fixture("user-rules.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

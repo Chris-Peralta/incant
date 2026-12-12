@@ -2,11 +2,11 @@ package main
 
 import (
 	"math"
-	"path/filepath"
 	"testing"
 
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/meanings"
+	"voxmacs/helper/internal/testset"
 )
 
 func TestPoissonUpperBound(t *testing.T) {
@@ -25,7 +25,7 @@ func TestPoissonUpperBound(t *testing.T) {
 }
 
 func TestTypedProseIsNotAFalseCommand(t *testing.T) {
-	g, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	g, err := grammar.Load(testset.Fixture("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

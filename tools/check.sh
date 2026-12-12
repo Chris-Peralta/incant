@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Incant's own checks: go vet and the Go tests, on its fixture.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+go vet ./...
+go test -count=1 ./...

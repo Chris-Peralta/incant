@@ -13,6 +13,7 @@ import (
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	_ "voxmacs/helper/internal/meanings" // registers meanings/1
+	"voxmacs/helper/internal/testset"
 )
 
 // core is a grammar of the core schema alone, from JSON as a client in
@@ -219,7 +220,7 @@ func decoded(t *testing.T, c grammar.Command) map[string]any {
 
 func TestQuantityAndDigitsEnterOnlyTheGraphsThatUseThem(t *testing.T) {
 	t.Parallel()
-	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	f, err := grammar.Load(testset.Fixture("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestChangedBaseIsHeard(t *testing.T) {
 // TestShippedBaseIsTomesWords checks the base keys of the vocabulary
 // file, which measurement reads, are the shipped base.
 func TestShippedBaseIsTomesWords(t *testing.T) {
-	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	f, err := grammar.Load(testset.TomeFile(t, "grammar", "vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

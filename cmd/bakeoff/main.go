@@ -30,7 +30,8 @@ import (
 )
 
 var (
-	root        = flag.String("root", "..", "repository root")
+	root        = flag.String("root", ".", "Incant's directory")
+	commands    = flag.String("commands", "", "the command set's measurement directory (default Tome's, beside ROOT)")
 	configFile  = flag.String("configs", "", "config file (default ROOT/tools/bakeoff/configs.json)")
 	configName  = flag.String("config", "", "config name")
 	set         = flag.String("set", "commands-tts", "test set: NAME-tts for a set in testdata/sets.json, commands-spliced, negatives, switch-gap, ci")
@@ -42,7 +43,7 @@ var (
 	tag         = flag.String("tag", "", "suffix for the output file name")
 	match       = flag.String("match", "", "only clips whose path contains this")
 	leadIn      = flag.Float64("lead-in", 1, "seconds of silence fed before each clip, as if the stream had been running")
-	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default ROOT/grammar/vocabulary.json)")
+	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default COMMANDS/grammar/vocabulary.json)")
 	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives, such as code or dictation; clips marked with another vocabulary use theirs")
 	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
 	familyCmds  = flag.String("family-commands", "", "file of the families' spoken commands (tools/emacs-commands.sh) filling the customcommand slot, as if every family's mode were on")
@@ -65,6 +66,9 @@ type namedConfig struct {
 func main() {
 	log.SetFlags(0)
 	flag.Parse()
+	if *commands == "" {
+		*commands = testset.TomeDir(*root)
+	}
 	if *outDir == "" {
 		*outDir = filepath.Join(*root, "testdata", "external", "bakeoff")
 	}
@@ -204,7 +208,7 @@ type job struct {
 func loadGrammar() (*grammar.File, error) {
 	vocabFile := *grammarFile
 	if vocabFile == "" {
-		vocabFile = filepath.Join(*root, "grammar", "vocabulary.json")
+		vocabFile = filepath.Join(*commands, "grammar", "vocabulary.json")
 	}
 	g, err := grammar.Load(vocabFile)
 	if err != nil {
@@ -407,7 +411,7 @@ func buildJobs(g *grammar.File) ([]job, error) {
 	case "switch-gap":
 		return switchGapJobs()
 	case "ci":
-		clips, err := testset.ReadManifest(filepath.Join(*root, "testdata", "ci", "manifest.jsonl"))
+		clips, err := testset.ReadManifest(filepath.Join(*commands, "testdata", "ci", "manifest.jsonl"))
 		if err != nil {
 			return nil, err
 		}

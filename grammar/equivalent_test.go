@@ -24,7 +24,7 @@ func TestExportedVocabularyIsEquivalent(t *testing.T) {
 	if exported == "" {
 		t.Skip("VOXMACS_EXPORTED_VOCABULARY is not set")
 	}
-	root := filepath.Join("..", "..", "..")
+	root := testset.TomeFile(t)
 	a, errA := os.ReadFile(exported)
 	b, errB := os.ReadFile(filepath.Join(root, "grammar", "vocabulary.json"))
 	if errA == nil && errB == nil && bytes.Equal(a, b) {
@@ -140,7 +140,31 @@ func TestEmacsSendsTheVocabularyFile(t *testing.T) {
 	if err := json.Unmarshal(data, &sent); err != nil {
 		t.Fatal(err)
 	}
-	f, err := grammar.Load(filepath.Join("..", "..", "..", "grammar", "vocabulary.json"))
+	sameAsFile(t, sent, testset.TomeFile(t, "grammar", "vocabulary.json"))
+}
+
+// TestFixtureAwakeIsItsFile checks the awake grammar the smoke test
+// sends, which Emacs wrote, is the fixture file's.
+func TestFixtureAwakeIsItsFile(t *testing.T) {
+	data, err := os.ReadFile(testset.Fixture("awake.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var params struct {
+		Name    string          `json:"name"`
+		Grammar json.RawMessage `json:"grammar"`
+	}
+	if err := json.Unmarshal(data, &params); err != nil {
+		t.Fatal(err)
+	}
+	sameAsFile(t, map[string]json.RawMessage{params.Name: params.Grammar}, testset.Fixture("vocabulary.json"))
+}
+
+// sameAsFile compares each grammar sent, by vocabulary, with the one the
+// vocabulary file at path gives, key for key.
+func sameAsFile(t *testing.T, sent map[string]json.RawMessage, path string) {
+	t.Helper()
+	f, err := grammar.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}

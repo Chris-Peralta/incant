@@ -5,7 +5,6 @@ import (
 	"maps"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,9 +13,10 @@ import (
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/meanings"
+	"voxmacs/helper/internal/testset"
 )
 
-func repoFile(name string) string { return filepath.Join("..", "..", "..", "grammar", name) }
+func repoFile(name string) string { return testset.Fixture(name) }
 
 func vocabulary(t *testing.T) *grammar.File {
 	t.Helper()

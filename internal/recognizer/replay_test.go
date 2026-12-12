@@ -9,6 +9,7 @@ import (
 	"voxmacs/helper/base"
 	"voxmacs/helper/internal/grammar"
 	_ "voxmacs/helper/internal/meanings"
+	"voxmacs/helper/internal/testset"
 	"voxmacs/helper/internal/wav"
 )
 
@@ -17,9 +18,9 @@ import (
 // the first, as the engine does. Leading silence of each length moves
 // the speech across the model's chunks.
 func TestASwitchHearsNothingOfTheCommandThatSwitched(t *testing.T) {
-	root := filepath.Join("..", "..", "..")
-	models := filepath.Join(root, "testdata", "external", "models")
-	clip := filepath.Join(root, "testdata", "external", "sets", "sessions", "mixed-mode.wav")
+	external := filepath.Join("..", "..", "testdata", "external")
+	models := filepath.Join(external, "models")
+	clip := filepath.Join(external, "sets", "sessions", "mixed-mode.wav")
 	audio, err := wav.Read(clip)
 	if err != nil {
 		t.Skip("session audio not rendered:", err)
@@ -27,7 +28,7 @@ func TestASwitchHearsNothingOfTheCommandThatSwitched(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(models, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")); err != nil {
 		t.Skip("models not downloaded:", err)
 	}
-	f, err := grammar.Load(filepath.Join(root, "grammar", "vocabulary.json"))
+	f, err := grammar.Load(testset.Fixture("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

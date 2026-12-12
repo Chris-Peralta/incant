@@ -648,7 +648,7 @@ func bundled(t *testing.T, exe string, another bool) string {
 	if runtime.GOOS == "darwin" {
 		app := filepath.Join(dir, "Incant.app", "Contents")
 		os.MkdirAll(filepath.Join(app, "MacOS"), 0o755)
-		copyFile(t, filepath.Join("..", "..", "..", "tools", "macos", "Info.plist"), filepath.Join(app, "Info.plist"))
+		copyFile(t, filepath.Join("..", "..", "tools", "macos", "Info.plist"), filepath.Join(app, "Info.plist"))
 		dir = filepath.Join(app, "MacOS")
 	}
 	path := filepath.Join(dir, "incant")

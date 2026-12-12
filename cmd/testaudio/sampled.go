@@ -21,7 +21,7 @@ func writeSampledScript(name string, spec *testset.Sample) error {
 		return err
 	}
 	if spec.Fill != "" {
-		fill, err := testset.ReadSlots(filepath.Join(*root, "testdata", spec.Fill))
+		fill, err := testset.ReadSlots(filepath.Join(*commands, "testdata", spec.Fill))
 		if err != nil {
 			return err
 		}
@@ -77,5 +77,5 @@ func writeSampledScript(name string, spec *testset.Sample) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(*root, "testdata", name+"-script.json"), append(data, '\n'), 0o644)
+	return os.WriteFile(filepath.Join(*commands, "testdata", name+"-script.json"), append(data, '\n'), 0o644)
 }

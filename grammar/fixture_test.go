@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"voxmacs/helper/internal/testset"
 )
 
 func repoFile(t *testing.T, name string) string {
 	t.Helper()
-	return filepath.Join("..", "..", "..", "grammar", name)
+	return testset.Fixture(name)
 }
 
 // shipped is the shipped base, read from disk since its package imports
@@ -60,7 +62,7 @@ func chained(g Grammar, ends ...string) Grammar {
 }
 
 func TestVocabularyWordsAreDistinct(t *testing.T) {
-	f, err := Load(repoFile(t, "vocabulary.json"))
+	f, err := Load(testset.TomeFile(t, "grammar", "vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,7 +49,7 @@ func buildSessions() error {
 	if err != nil {
 		return err
 	}
-	specs, err := filepath.Glob(filepath.Join(*root, "testdata", "sessions", "*.json"))
+	specs, err := filepath.Glob(filepath.Join(*commands, "testdata", "sessions", "*.json"))
 	if err != nil {
 		return err
 	}

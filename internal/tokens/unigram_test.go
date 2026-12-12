@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const models = "../../../testdata/external/models"
+const models = "../../testdata/external/models"
 
 var kwsModel = filepath.Join(models, "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
 

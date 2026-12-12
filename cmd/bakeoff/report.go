@@ -208,7 +208,7 @@ func summarize(dir string) (Summary, error) {
 		Negatives: map[string]FalseAccepts{}, SwitchGap: map[string]Metric{}, CPU: map[string]float64{}, Sample: map[string]float64{}, Words: map[string]float64{}}
 	wordBad, wordAll := map[string]int{}, map[string]int{}
 	sets := []string{"commands-spliced", "negatives", "switch-gap"}
-	listed, err := testset.ReadSets(*root)
+	listed, err := testset.ReadSets(*commands)
 	if err != nil {
 		return sum, err
 	}
@@ -242,7 +242,7 @@ func summarize(dir string) (Summary, error) {
 		case "negatives":
 			vocabFile := *grammarFile
 			if vocabFile == "" {
-				vocabFile = filepath.Join(*root, "grammar", "vocabulary.json")
+				vocabFile = filepath.Join(*commands, "grammar", "vocabulary.json")
 			}
 			g, err := grammar.Load(vocabFile)
 			if err != nil {

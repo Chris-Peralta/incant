@@ -23,7 +23,7 @@ const (
 // TTS clips that are clean or mixed with public-domain RIRS noise (never
 // ESC-50), and a few minutes of LibriSpeech (CC BY 4.0) as negatives.
 func buildSubset() error {
-	out := filepath.Join(*root, "testdata", "ci")
+	out := filepath.Join(*commands, "testdata", "ci")
 	if err := os.MkdirAll(filepath.Join(out, "clips"), 0o755); err != nil {
 		return err
 	}

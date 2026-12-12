@@ -18,11 +18,11 @@ import (
 // long each change of the computer client's running apps takes to be
 // heard, built while the engine hears with the list before.
 func switches(cfg namedConfig) error {
-	g, err := grammar.Load(filepath.Join(*root, "grammar", "vocabulary.json"))
+	g, err := grammar.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
 	if err != nil {
 		return err
 	}
-	commands, err := testset.ReadLines(filepath.Join(*root, "testdata", "emacs-commands.txt"))
+	commands, err := testset.ReadLines(filepath.Join(*commands, "testdata", "emacs-commands.txt"))
 	if err != nil {
 		return err
 	}

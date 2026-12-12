@@ -13,7 +13,7 @@ Two reference clients are starting points:
 - `incant_client.py`, about 60 lines of Python's standard library:
   start Incant, `initialize`, `setGrammar`, `setContext`, print each
   phrase and answer it. Copy it.
-- `helper/cmd/incant/clients_test.go`, in Go: a made-up client for the
+- `cmd/incant/clients_test.go`, in Go: a made-up client for the
   whole computer, heard beside an editor's grammar, as Incant's tests
   run it. It shows focus, global grammars, lists with values, a rule
   over the base's `<number>`, and an utterance split between clients.

@@ -32,7 +32,7 @@ func switched(args []string) error {
 			return fmt.Errorf("%s: %w", args[i], err)
 		}
 	}
-	g, err := grammar.Load(filepath.Join(*root, "grammar", "vocabulary.json"))
+	g, err := grammar.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
 	if err != nil {
 		return err
 	}
