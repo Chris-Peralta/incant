@@ -1,0 +1,6 @@
+[
+  {"name": "commands", "covers": "every command of the minimal grammar",
+   "sample": {"entries": {"verb": [], "app": [], "direction": [],
+                          "{switch to}": ["switch to"], "{volume up}": ["volume up"], "{volume down}": ["volume down"], "{mute}": ["mute"]},
+              "per_entry": 3}}
+]

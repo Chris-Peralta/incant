@@ -6,14 +6,15 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/internal/testset"
 	"voxmacs/helper/internal/wav"
+	"voxmacs/helper/testset"
 )
 
 const (
@@ -138,9 +139,21 @@ func renderTTS(script *testset.Script, set string) error {
 	if err := os.MkdirAll(filepath.Join(out, "clips"), 0o755); err != nil {
 		return err
 	}
-	aug, err := loadAugmentation()
-	if err != nil {
-		return err
+	conds := conditions
+	if *only != "" {
+		conds = strings.Split(*only, ",")
+		for _, c := range conds {
+			if !slices.Contains(conditions, c) {
+				return fmt.Errorf("-conditions: no condition %q", c)
+			}
+		}
+	}
+	var aug *augmentation
+	if slices.ContainsFunc(conds, func(c string) bool { return c != "clean" }) {
+		var err error
+		if aug, err = loadAugmentation(); err != nil {
+			return err
+		}
 	}
 	vs := voices()
 	r := rand.New(rand.NewSource(*seed + 1))
@@ -172,7 +185,7 @@ func renderTTS(script *testset.Script, set string) error {
 				tts := newTTS(engine)
 				defer sherpa.DeleteOfflineTts(tts)
 				for _, i := range idx {
-					clips, err := renderOne(tts, jobs[i], aug, out, set)
+					clips, err := renderOne(tts, jobs[i], aug, conds, out, set)
 					mu.Lock()
 					if err != nil && firstErr == nil {
 						firstErr = err
@@ -203,7 +216,7 @@ func stride(idx []int, w, n int) []int {
 	return out
 }
 
-func renderOne(tts *sherpa.OfflineTts, j render, aug *augmentation, out, set string) ([]testset.Clip, error) {
+func renderOne(tts *sherpa.OfflineTts, j render, aug *augmentation, conds []string, out, set string) ([]testset.Clip, error) {
 	audio := tts.Generate(j.cmd.Text, j.voice.sid, float32(j.speed))
 	if audio == nil || len(audio.Samples) == 0 {
 		return nil, fmt.Errorf("TTS produced nothing for %q with %s", j.cmd.Text, j.voice)
@@ -215,8 +228,11 @@ func renderOne(tts *sherpa.OfflineTts, j render, aug *augmentation, out, set str
 	r := rand.New(rand.NewSource(*seed + int64(j.cmd.ID*10+j.k)))
 	speechEnd := leadSilence + float64(len(speech))/wav.Rate
 	var clips []testset.Clip
-	for _, cond := range conditions {
-		samples, source := aug.apply(cond, clean, sp, r)
+	for _, cond := range conds {
+		samples, source := clean, ""
+		if cond != "clean" {
+			samples, source = aug.apply(cond, clean, sp, r)
+		}
 		name := fmt.Sprintf("%03d-%d-%s.wav", j.cmd.ID, j.k, cond)
 		if err := wav.Write(filepath.Join(out, "clips", name), wav.Audio{Rate: wav.Rate, Samples: samples}); err != nil {
 			return nil, err

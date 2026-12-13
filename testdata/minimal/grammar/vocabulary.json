@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "wake": {"phrase": "wake up", "candidates": ["wake up"]},
+  "slots": {
+    "verb": ["open", "close", "show", "hide"],
+    "app": ["browser", "terminal", "mail", "music", "calendar", "files"],
+    "direction": ["left", "right", "up", "down"]
+  },
+  "templates": {
+    "awake": [
+      "<verb> <app>",
+      "{focus} <direction>",
+      "{switch to} <app>",
+      "{volume up}",
+      "{volume down}",
+      "{mute}"
+    ]
+  },
+  "meanings": {
+    "actions": ["verb"],
+    "fields": {"app": "app", "direction": "direction"}
+  }
+}

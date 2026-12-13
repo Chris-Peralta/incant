@@ -1,0 +1,275 @@
+{
+ "seed": 20261107,
+ "commands": [
+  {
+   "id": 1,
+   "text": "close terminal",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 2,
+   "text": "focus down",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 3,
+   "text": "mute",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 4,
+   "text": "focus left",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 5,
+   "text": "volume up",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 6,
+   "text": "switch to music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 7,
+   "text": "volume up",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 8,
+   "text": "focus right",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 9,
+   "text": "close music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 10,
+   "text": "switch to mail",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 11,
+   "text": "hide music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 12,
+   "text": "volume down",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 13,
+   "text": "switch to calendar",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 14,
+   "text": "show mail",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 15,
+   "text": "show browser",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 16,
+   "text": "volume down",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 17,
+   "text": "hide browser",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 18,
+   "text": "mute",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 19,
+   "text": "open music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 20,
+   "text": "focus up",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 21,
+   "text": "mute",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 22,
+   "text": "focus up",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 23,
+   "text": "close browser",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 24,
+   "text": "close browser",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 25,
+   "text": "volume up",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 26,
+   "text": "focus left",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 27,
+   "text": "open music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 28,
+   "text": "switch to mail",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 29,
+   "text": "open terminal",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 30,
+   "text": "focus right",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 31,
+   "text": "focus left",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 32,
+   "text": "switch to calendar",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 33,
+   "text": "show browser",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 34,
+   "text": "close files",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 35,
+   "text": "switch to terminal",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 36,
+   "text": "focus down",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 37,
+   "text": "switch to files",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 38,
+   "text": "switch to terminal",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 39,
+   "text": "switch to files",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 40,
+   "text": "switch to terminal",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 41,
+   "text": "focus right",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 42,
+   "text": "switch to music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 43,
+   "text": "switch to terminal",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 44,
+   "text": "hide calendar",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 45,
+   "text": "volume down",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 46,
+   "text": "show music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 47,
+   "text": "focus up",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 48,
+   "text": "switch to music",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 49,
+   "text": "switch to mail",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 50,
+   "text": "switch to mail",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 51,
+   "text": "close browser",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 52,
+   "text": "switch to calendar",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 53,
+   "text": "switch to files",
+   "vocabulary": "awake"
+  },
+  {
+   "id": 54,
+   "text": "focus down",
+   "vocabulary": "awake"
+  }
+ ]
+}

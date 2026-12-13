@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 // meaningScore scores runs by the commands their emissions parse into,
@@ -15,7 +15,7 @@ import (
 // text means, and a negative's false commands are its emissions that
 // parse.
 //
-//	bakeoff -emacs-commands F meanings RUN.jsonl...
+//	bakeoff -fill SLOT=FILE meanings RUN.jsonl...
 func meaningScore(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: bakeoff meanings RUN.jsonl...")

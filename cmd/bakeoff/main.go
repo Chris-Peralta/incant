@@ -4,7 +4,9 @@
 //
 // Each run writes DIR/<config>/<set>[-<mic>][-<tag>].jsonl with one record
 // per clip (and per vocabulary for negatives); `bakeoff report` summarizes
-// them, given the mic and tag as -report-tag.
+// them, given the mic and tag as -report-tag, and `bakeoff gate`, given
+// the same flags as the run, checks one against the command set's gates
+// (`gate update` rewrites the ci set's baseline accuracy instead).
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,15 +26,15 @@ import (
 	"time"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/internal/testset"
 	"voxmacs/helper/internal/wav"
+	"voxmacs/helper/testset"
+	"voxmacs/helper/vocabulary"
 )
 
 var (
 	root        = flag.String("root", ".", "Incant's directory")
-	commands    = flag.String("commands", "", "the command set's measurement directory (default Tome's, beside ROOT)")
+	commands    = flag.String("commands", "", "the command set's measurement directory (required)")
 	configFile  = flag.String("configs", "", "config file (default ROOT/tools/bakeoff/configs.json)")
 	configName  = flag.String("config", "", "config name")
 	set         = flag.String("set", "commands-tts", "test set: NAME-tts for a set in testdata/sets.json, commands-spliced, negatives, switch-gap, ci")
@@ -45,16 +48,33 @@ var (
 	leadIn      = flag.Float64("lead-in", 1, "seconds of silence fed before each clip, as if the stream had been running")
 	grammarFile = flag.String("grammar", "", "vocabulary file, to measure candidate words (default COMMANDS/grammar/vocabulary.json)")
 	awakeVocab  = flag.String("vocabulary", "awake", "vocabulary for awake clips and negatives, such as code or dictation; clips marked with another vocabulary use theirs")
-	emacsCmds   = flag.String("emacs-commands", "", "file of spoken Emacs command names (tools/emacs-commands.sh) filling the emacs slot, as Emacs does at runtime")
-	familyCmds  = flag.String("family-commands", "", "file of the families' spoken commands (tools/emacs-commands.sh) filling the customcommand slot, as if every family's mode were on")
-	templates   = flag.String("templates", "", "JSON file of templates added to the awake vocabulary, as the user's phony commands are at runtime (testdata/freewords-templates.json)")
-	slotsFile   = flag.String("slots", "", "JSON file mapping runtime slots to words (testdata/mode-words.json from tools/emacs-commands.sh), added to them, as if every mode were on")
+	fills       = fillFlag{}
+	templates   = flag.String("templates", "", "JSON file of templates added to the awake vocabulary, as a client's user adds them at runtime")
+	slotsFile   = flag.String("slots", "", "JSON file mapping runtime slots to words, added to them, as a client fills them at runtime")
 	awakeNeg    = flag.Bool("awake", true, "negatives: also run the awake vocabulary (false to measure only false wakes)")
 	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
 	earlyStop   = flag.Bool("early-stop", true, "stop feeding a clip's trailing silence once the recognizer is idle")
 	sample      = flag.Float64("sample", 1, "keep this fraction of each source's clips, the same ones every run")
 	mic         = flag.String("mic", "", "pass each clip through a simulated poor microphone: band, agc, clip, quiet or cheap (band then agc)")
 )
+
+func init() {
+	flag.Var(fills, "fill", "SLOT=FILE: the slot's words are FILE's lines, as a client fills it at runtime; repeatable")
+}
+
+// fillFlag maps a slot to the file of lines -fill fills it with.
+type fillFlag map[string]string
+
+func (f fillFlag) String() string { return fmt.Sprint(map[string]string(f)) }
+
+func (f fillFlag) Set(v string) error {
+	slot, file, ok := strings.Cut(v, "=")
+	if !ok || slot == "" || file == "" {
+		return fmt.Errorf("want SLOT=FILE, not %q", v)
+	}
+	f[slot] = file
+	return nil
+}
 
 const chunk = recognizer.Rate / 20 // 50 ms, about what a microphone callback delivers
 
@@ -67,7 +87,7 @@ func main() {
 	log.SetFlags(0)
 	flag.Parse()
 	if *commands == "" {
-		*commands = testset.TomeDir(*root)
+		log.Fatal("-commands DIR is required: the command set's measurement directory")
 	}
 	if *outDir == "" {
 		*outDir = filepath.Join(*root, "testdata", "external", "bakeoff")
@@ -75,6 +95,23 @@ func main() {
 	if flag.Arg(0) == "report" {
 		if err := report(); err != nil {
 			log.Fatal(err)
+		}
+		return
+	}
+	if flag.Arg(0) == "gate" {
+		// The run's file, as run names it.
+		name := *set
+		for _, s := range []string{*mic, *tag} {
+			if s != "" {
+				name += "-" + s
+			}
+		}
+		ok, err := gate(*commands, *configName, *set, filepath.Join(*outDir, *configName, name+".jsonl"), flag.Arg(1) == "update", os.Stdout)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if !ok {
+			os.Exit(1)
 		}
 		return
 	}
@@ -93,7 +130,7 @@ func main() {
 	if flag.Arg(0) == "builds" || flag.Arg(0) == "switches" {
 		cfg, err := loadConfig()
 		if err == nil && flag.Arg(0) == "builds" {
-			err = builds(cfg)
+			err = builds(cfg, flag.Args()[1:])
 		} else if err == nil {
 			err = switches(cfg)
 		}
@@ -176,7 +213,7 @@ type Record struct {
 }
 
 type vocabs struct {
-	g   *grammar.File
+	g   *vocabulary.File
 	seq int64
 	mu  sync.Mutex
 }
@@ -203,30 +240,27 @@ type job struct {
 	gapMs   int
 }
 
+// vocabFile is the vocabulary file -grammar names, or the command set's.
+func vocabFile() string {
+	if *grammarFile != "" {
+		return *grammarFile
+	}
+	return filepath.Join(*commands, "grammar", "vocabulary.json")
+}
+
 // loadGrammar is the vocabulary file, with the runtime slots and
 // templates the flags fill.
-func loadGrammar() (*grammar.File, error) {
-	vocabFile := *grammarFile
-	if vocabFile == "" {
-		vocabFile = filepath.Join(*commands, "grammar", "vocabulary.json")
-	}
-	g, err := grammar.Load(vocabFile)
+func loadGrammar() (*vocabulary.File, error) {
+	g, err := vocabulary.Load(vocabFile())
 	if err != nil {
 		return nil, err
 	}
-	if *emacsCmds != "" {
-		names, err := testset.ReadLines(*emacsCmds)
+	for _, slot := range slices.Sorted(maps.Keys(fills)) {
+		words, err := testset.ReadLines(fills[slot])
 		if err != nil {
 			return nil, err
 		}
-		g.Slots["emacs"] = names
-	}
-	if *familyCmds != "" {
-		names, err := testset.ReadLines(*familyCmds)
-		if err != nil {
-			return nil, err
-		}
-		g.Slots["customcommand"] = names
+		g.Slots[slot] = words
 	}
 	if *slotsFile != "" {
 		fill, err := testset.ReadSlots(*slotsFile)
@@ -379,7 +413,7 @@ func keepCondition(c testset.Clip) bool {
 	return false
 }
 
-func buildJobs(g *grammar.File) ([]job, error) {
+func buildJobs(g *vocabulary.File) ([]job, error) {
 	switch *set {
 	case "negatives":
 		clips, err := manifest("negatives")

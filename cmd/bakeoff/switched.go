@@ -8,11 +8,12 @@ import (
 	"slices"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
+	"voxmacs/helper/vocabulary"
 )
 
-// switched compares two runs of the same clips: A with a graph of
-// Tome's awake vocabulary and the user's templates switched on (ON),
+// switched compares two runs of the same clips: A with a graph of the
+// command set's awake vocabulary and the user's templates switched on (ON),
 // B with the switched-off ones (OFF) in the graph too, the parser
 // refusing them. It reports how often a switched-off template took a
 // phrase meant for one switched on.
@@ -32,7 +33,7 @@ func switched(args []string) error {
 			return fmt.Errorf("%s: %w", args[i], err)
 		}
 	}
-	g, err := grammar.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
+	g, err := vocabulary.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
 	if err != nil {
 		return err
 	}

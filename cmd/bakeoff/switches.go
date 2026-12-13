@@ -3,30 +3,20 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/internal/testset"
 )
 
-// switches measures what a second client's grammars cost Tome's listener:
-// how long audio waits after a setContext to Tome's awake grammar with a
-// computer client's, as the engine holds it until Build returns, and how
+// switches measures what a second client's grammars cost the command
+// set's listener: how long audio waits after a setContext to its
+// -vocabulary grammar, filled, with a computer client's, as the engine holds it until Build returns, and how
 // long each change of the computer client's running apps takes to be
 // heard, built while the engine hears with the list before.
 func switches(cfg namedConfig) error {
-	g, err := grammar.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
-	if err != nil {
-		return err
-	}
-	commands, err := testset.ReadLines(filepath.Join(*commands, "testdata", "emacs-commands.txt"))
-	if err != nil {
-		return err
-	}
-	cases, err := buildCases(g, commands)
+	cases, err := buildCases(nil)
 	if err != nil {
 		return err
 	}
@@ -34,7 +24,7 @@ func switches(cfg namedConfig) error {
 		i := slices.IndexFunc(cases, func(c buildCase) bool { return c.name == name })
 		return cases[i].v
 	}
-	tome, union := named("awake, emacs filled"), named("awake, filled, and the OS grammar")
+	alone, union := named(*awakeVocab+", filled"), named(*awakeVocab+", filled, and the OS grammar")
 	cache, err := os.MkdirTemp("", "switches-")
 	if err != nil {
 		return err
@@ -43,7 +33,8 @@ func switches(cfg namedConfig) error {
 	c := cfg.Config
 	c.GraphCache = cache
 
-	// listening is a recognizer hearing Tome alone, as before the switch.
+	// listening is a recognizer hearing the command set alone, as before
+	// the switch.
 	listening := func() (recognizer.Builder, func(), error) {
 		rec, err := recognizer.New(c)
 		if err != nil {
@@ -54,7 +45,7 @@ func switches(cfg namedConfig) error {
 			rec.Close()
 			return nil, nil, fmt.Errorf("mode %s builds nothing ahead", c.Mode)
 		}
-		if _, err := b.Build(tome); err != nil {
+		if _, err := b.Build(alone); err != nil {
 			rec.Close()
 			return nil, nil, err
 		}
@@ -79,7 +70,7 @@ func switches(cfg namedConfig) error {
 		fmt.Printf("%-44s %6.2f s (reused %v, graph cached %v)\n", name, time.Since(start).Seconds(), got.Reused, got.GraphCached)
 		return nil
 	}
-	fmt.Println("audio held after setContext to Tome's awake and the OS grammar:")
+	fmt.Println("audio held after setContext to " + *awakeVocab + " and the OS grammar:")
 	if err := wait("never built", nil); err != nil {
 		return err
 	}
@@ -108,7 +99,7 @@ func switches(cfg namedConfig) error {
 	osGrammar := union.Client["os"]
 	for i := 31; i <= 36; i++ {
 		v := union
-		v.Client = map[string]grammar.Grammar{"awake": union.Client["awake"], "os": withRunningApps(osGrammar, i)}
+		v.Client = map[string]grammar.Grammar{"g": union.Client["g"], "os": withRunningApps(osGrammar, i)}
 		start := time.Now()
 		got, err := b.Build(v)
 		if err != nil {

@@ -12,8 +12,9 @@ import (
 	"strings"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
-	"voxmacs/helper/internal/meanings"
+	"voxmacs/helper/grammar"
+	"voxmacs/helper/meanings"
+	"voxmacs/helper/vocabulary"
 )
 
 const conformanceUsage = `usage: incant conformance [-sent FILE] [VOCABULARY] CASES
@@ -43,8 +44,8 @@ func conformance(args []string, stdout, stderr io.Writer) int {
 	case fs.NArg() == 1 && *sent == "":
 		failures, err = templateCases(fs.Arg(0))
 	case fs.NArg() == 2:
-		var f *grammar.File
-		if f, err = grammar.Load(fs.Arg(0)); err != nil {
+		var f *vocabulary.File
+		if f, err = vocabulary.Load(fs.Arg(0)); err != nil {
 			break
 		}
 		if *sent != "" {
@@ -159,7 +160,7 @@ func (e expected) reading(fields map[string]bool) (action, command string, fille
 	return action, command, filled, targets
 }
 
-func vocabularyCases(f *grammar.File, path string) ([]string, error) {
+func vocabularyCases(f *vocabulary.File, path string) ([]string, error) {
 	var conf struct {
 		RuntimeSlots map[string][]string `json:"runtime_slots"`
 		Cases        []struct {
@@ -174,6 +175,9 @@ func vocabularyCases(f *grammar.File, path string) ([]string, error) {
 	}
 	if err := readJSON(path, &conf); err != nil {
 		return nil, err
+	}
+	if f.Slots == nil {
+		f.Slots = map[string][]string{}
 	}
 	maps.Copy(f.Slots, conf.RuntimeSlots)
 	b := base.Default()
@@ -256,7 +260,7 @@ func vocabularyCases(f *grammar.File, path string) ([]string, error) {
 
 // sentGrammars compares each grammar in the file at path, by vocabulary
 // name, with the one f gives for that name, key for key.
-func sentGrammars(f *grammar.File, path string) ([]string, error) {
+func sentGrammars(f *vocabulary.File, path string) ([]string, error) {
 	var sent map[string]json.RawMessage
 	if err := readJSON(path, &sent); err != nil {
 		return nil, err

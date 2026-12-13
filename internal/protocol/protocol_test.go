@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 func frame(body string) string {

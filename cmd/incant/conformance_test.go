@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/internal/fixture"
 )
 
 func runConformanceArgs(t *testing.T, args ...string) (int, string) {
@@ -19,7 +19,7 @@ func runConformanceArgs(t *testing.T, args ...string) (int, string) {
 }
 
 func TestConformanceOfTheFixture(t *testing.T) {
-	if code, out := runConformanceArgs(t, testset.Fixture("vocabulary.json"), testset.Fixture("conformance.json")); code != 0 {
+	if code, out := runConformanceArgs(t, fixture.Path("vocabulary.json"), fixture.Path("conformance.json")); code != 0 {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
 }
@@ -43,7 +43,7 @@ func TestConformanceFailsOnAMismatch(t *testing.T) {
 	cases := writeTemp(t, "cases.json", `{"cases": [
 		{"vocabulary": "awake", "input": "chuck air", "expect": {"command": "no such command"}},
 		{"vocabulary": "awake", "input": "chuck air bomb cap drum", "expect": {"action": "chuck"}}]}`)
-	code, out := runConformanceArgs(t, testset.Fixture("vocabulary.json"), cases)
+	code, out := runConformanceArgs(t, fixture.Path("vocabulary.json"), cases)
 	if code != 1 || !strings.Contains(out, `"chuck air"`) || !strings.Contains(out, `"chuck air bomb cap drum"`) {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
@@ -54,7 +54,7 @@ func TestConformanceFailsOnAMismatch(t *testing.T) {
 }
 
 func TestConformanceComparesSentGrammars(t *testing.T) {
-	data, err := os.ReadFile(testset.Fixture("awake.json"))
+	data, err := os.ReadFile(fixture.Path("awake.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +70,23 @@ func TestConformanceComparesSentGrammars(t *testing.T) {
 		return writeTemp(t, "sent.json", string(data))
 	}
 	cases := writeTemp(t, "cases.json", `{"cases": []}`)
-	if code, out := runConformanceArgs(t, "-sent", sent(params.Grammar), testset.Fixture("vocabulary.json"), cases); code != 0 {
+	if code, out := runConformanceArgs(t, "-sent", sent(params.Grammar), fixture.Path("vocabulary.json"), cases); code != 0 {
 		t.Errorf("the fixture's own grammar: exit %d:\n%s", code, out)
 	}
 	var g map[string]any
 	json.Unmarshal(params.Grammar, &g)
 	g["templates"] = g["templates"].([]any)[1:]
 	changed, _ := json.Marshal(g)
-	if code, out := runConformanceArgs(t, "-sent", sent(changed), testset.Fixture("vocabulary.json"), cases); code != 1 || !strings.Contains(out, "templates differs") {
+	if code, out := runConformanceArgs(t, "-sent", sent(changed), fixture.Path("vocabulary.json"), cases); code != 1 || !strings.Contains(out, "templates differs") {
 		t.Errorf("a template left out: exit %d:\n%s", code, out)
+	}
+}
+
+func TestConformanceFillsRuntimeSlotsOfAVocabularyWithoutSlots(t *testing.T) {
+	vocab := writeTemp(t, "vocabulary.json", `{"version": 1, "templates": {"awake": ["{mute}"]}}`)
+	cases := writeTemp(t, "cases.json", `{"runtime_slots": {"app": ["mail"]}, "cases": [
+		{"vocabulary": "awake", "slots": {"contact": ["dana"]}, "input": "mute", "expect": {"command": "mute"}}]}`)
+	if code, out := runConformanceArgs(t, vocab, cases); code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
 	}
 }

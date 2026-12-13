@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 const Rate = 16000

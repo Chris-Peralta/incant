@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/json"
 
-	"voxmacs/helper/internal/grammar"
-	_ "voxmacs/helper/internal/meanings"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/recognizer"
+	_ "voxmacs/helper/meanings"
 )
 
 // parser parses phrases with one vocabulary into its commands, each

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"syscall"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 // config is what Incant keeps across runs, changed from the shell

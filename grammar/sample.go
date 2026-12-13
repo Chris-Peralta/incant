@@ -36,6 +36,7 @@ type sampler struct {
 	entry []string
 	reach map[string]bool // rules that can bind slot
 	fill  map[string]bool // rules some phrase can say
+	later map[string]bool // lists the client fills at runtime, taken as filled
 }
 
 func (s *sampler) nodeReaches(n node) bool {
@@ -91,7 +92,7 @@ func (s *sampler) nodeFills(n node) bool {
 		}
 		return s.fill[n.slot]
 	}
-	return len(s.m.slots[n.slot]) > 0
+	return len(s.m.slots[n.slot]) > 0 || s.later[n.slot]
 }
 
 func (s *sampler) seqFills(q seq) bool {

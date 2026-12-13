@@ -11,9 +11,10 @@ import (
 	"testing"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
-	_ "voxmacs/helper/internal/meanings" // registers meanings/1
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/grammar"
+	"voxmacs/helper/internal/fixture"
+	_ "voxmacs/helper/meanings" // registers meanings/1
+	"voxmacs/helper/vocabulary"
 )
 
 // core is a grammar of the core schema alone, from JSON as a client in
@@ -220,7 +221,7 @@ func decoded(t *testing.T, c grammar.Command) map[string]any {
 
 func TestQuantityAndDigitsEnterOnlyTheGraphsThatUseThem(t *testing.T) {
 	t.Parallel()
-	f, err := grammar.Load(testset.Fixture("vocabulary.json"))
+	f, err := vocabulary.Load(fixture.Path("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +265,7 @@ func TestChangedBaseIsHeard(t *testing.T) {
 // TestSchemaFileDescribesTheGrammar checks schema/grammar.schema.json
 // names the keys and values the Go types read.
 func TestSchemaFileDescribesTheGrammar(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schema", "grammar.schema.json"))
+	data, err := os.ReadFile(filepath.Join("..", "schema", "grammar.schema.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +354,7 @@ func TestVocabularySendsWhatACaptureRefersTo(t *testing.T) {
 		"templates": {"awake": ["bring <spot:from> to <spot:to>"]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f, err := grammar.Load(path)
+	f, err := vocabulary.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +372,7 @@ func TestVocabularySendsWhatACaptureRefersTo(t *testing.T) {
 // TestCoreConformance reads the core's conformance file: a grammar of
 // the core alone, and each input's commands as a client decodes them.
 func TestCoreConformance(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schema", "core-conformance.json"))
+	data, err := os.ReadFile(filepath.Join("..", "schema", "core-conformance.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

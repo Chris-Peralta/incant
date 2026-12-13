@@ -4,9 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"voxmacs/helper/internal/grammar"
-	"voxmacs/helper/internal/meanings"
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/internal/fixture"
+	"voxmacs/helper/vocabulary"
 )
 
 func TestPoissonUpperBound(t *testing.T) {
@@ -25,11 +24,11 @@ func TestPoissonUpperBound(t *testing.T) {
 }
 
 func TestTypedProseIsNotAFalseCommand(t *testing.T) {
-	g, err := grammar.Load(testset.Fixture("vocabulary.json"))
+	g, err := vocabulary.Load(fixture.Path("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := &proseCheck{file: g, parsers: map[string]*meanings.Parser{}}
+	check := &proseCheck{file: g, parsers: map[string]*vocabulary.Parser{}}
 	for _, c := range []struct {
 		vocab, text string
 		prose       bool

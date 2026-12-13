@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math/rand"
 
-	"voxmacs/helper/internal/testset"
 	"voxmacs/helper/internal/wav"
+	"voxmacs/helper/testset"
 )
 
 var gaps = []int{150, 300}
@@ -28,7 +28,7 @@ func switchGapJobs() ([]job, error) {
 		}
 		if c.Vocabulary == "asleep" {
 			wakes = append(wakes, c)
-		} else if len(c.Text) > 6 { // action commands, not nope or drowse
+		} else if len(c.Text) > 6 { // not the shortest commands
 			commands[c.Speaker] = append(commands[c.Speaker], c)
 		}
 	}

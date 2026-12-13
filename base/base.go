@@ -8,7 +8,7 @@ import (
 	_ "embed"
 	"encoding/json"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 //go:embed base.json

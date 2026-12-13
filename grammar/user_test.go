@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/internal/fixture"
 )
 
 // accepts is whether g takes words from state s.
@@ -35,7 +35,7 @@ func accepts(g *Graph, s int, words []string) bool {
 // tests, frozen in the fixture: rules built on others, repeats,
 // open rules and many alternatives.
 func TestUserRules(t *testing.T) {
-	data, err := os.ReadFile(testset.Fixture("user-rules.json"))
+	data, err := os.ReadFile(fixture.Path("user-rules.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

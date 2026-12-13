@@ -10,7 +10,7 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/tokens"
 )
 

@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 // Name is the extension's name and version, as a grammar declares it.

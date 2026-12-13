@@ -8,8 +8,8 @@ import (
 	"syscall"
 	"time"
 
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/audio"
-	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/protocol"
 	"voxmacs/helper/internal/recognizer"
 )

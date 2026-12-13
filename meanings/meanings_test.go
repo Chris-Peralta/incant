@@ -6,16 +6,16 @@ import (
 	"testing"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
-	"voxmacs/helper/internal/meanings"
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/grammar"
+	"voxmacs/helper/internal/fixture"
+	"voxmacs/helper/vocabulary"
 )
 
-func repoFile(name string) string { return testset.Fixture(name) }
+func repoFile(name string) string { return fixture.Path(name) }
 
-func vocabulary(t *testing.T) *grammar.File {
+func fixtureFile(t *testing.T) *vocabulary.File {
 	t.Helper()
-	f, err := grammar.Load(repoFile("vocabulary.json"))
+	f, err := vocabulary.Load(repoFile("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,9 +23,9 @@ func vocabulary(t *testing.T) *grammar.File {
 }
 
 func TestChainNeedsEveryCommandToNameSomething(t *testing.T) {
-	f := vocabulary(t)
+	f := fixtureFile(t)
 	f.Templates["awake"] = append(f.Templates["awake"], "hello there")
-	p, err := meanings.NewParser(f, base.Default(), "awake")
+	p, err := vocabulary.NewParser(f, base.Default(), "awake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestChainNeedsEveryCommandToNameSomething(t *testing.T) {
 }
 
 func TestSampledPhrasesSayTheEntry(t *testing.T) {
-	f := vocabulary(t)
+	f := fixtureFile(t)
 	f.Slots["snippet"] = []string{"loop"}
 	noDrop := base.Default()
 	noDrop.Drop = ""
@@ -46,7 +46,7 @@ func TestSampledPhrasesSayTheEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := meanings.NewParser(f, base.Default(), "code")
+	p, err := vocabulary.NewParser(f, base.Default(), "code")
 	if err != nil {
 		t.Fatal(err)
 	}

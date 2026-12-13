@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 func cachedVocabulary(names ...string) Vocabulary {

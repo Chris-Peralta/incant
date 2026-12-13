@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"voxmacs/helper/base"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/audio"
-	"voxmacs/helper/internal/grammar"
 	"voxmacs/helper/internal/protocol"
 	"voxmacs/helper/internal/recognizer"
 	"voxmacs/helper/internal/wav"

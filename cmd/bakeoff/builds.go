@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/vocabulary"
 )
 
 // buildCase is a vocabulary to build, as the engine would hear it.
@@ -27,16 +27,10 @@ type buildCase struct {
 // graph, a cold build with an empty graph cache, the graph's size on
 // disk, and a build in a new recognizer that loads the cached graph, as
 // a restarted daemon does.
-func builds(cfg namedConfig) error {
-	g, err := grammar.Load(filepath.Join(*commands, "grammar", "vocabulary.json"))
-	if err != nil {
-		return err
-	}
-	commands, err := testset.ReadLines(filepath.Join(*commands, "testdata", "emacs-commands.txt"))
-	if err != nil {
-		return err
-	}
-	cases, err := buildCases(g, commands)
+//
+//	bakeoff -fill SLOT=FILE builds [VOCABULARY...]
+func builds(cfg namedConfig, vocabs []string) error {
+	cases, err := buildCases(vocabs)
 	if err != nil {
 		return err
 	}
@@ -103,24 +97,28 @@ func dirSize(dir string) int64 {
 	return n
 }
 
-// buildCases are Tome's awake and mixed vocabularies with the emacs slot
-// empty and filled, and Tome's awake beside other clients' grammars.
-func buildCases(g *grammar.File, commands []string) ([]buildCase, error) {
-	b := base.Default()
-	tome := func(name string, emacs []string) grammar.Grammar {
-		f := *g
-		f.Slots = maps.Clone(g.Slots)
-		f.Slots["emacs"] = emacs
-		return f.Vocabulary(name, b)
+// buildCases are the command set's vocabularies (the -vocabulary one
+// when none is named) as its file has them and with the runtime words
+// the flags fill, and the first, filled, beside other clients' grammars.
+func buildCases(vocabs []string) ([]buildCase, error) {
+	if len(vocabs) == 0 {
+		vocabs = []string{*awakeVocab}
 	}
+	bare, err := vocabulary.Load(vocabFile())
+	if err != nil {
+		return nil, err
+	}
+	filled, err := loadGrammar()
+	if err != nil {
+		return nil, err
+	}
+	b := base.Default()
 	one := func(name string, gr grammar.Grammar) buildCase {
 		return buildCase{name: name, v: recognizer.Vocabulary{Client: map[string]grammar.Grammar{"g": gr}, Listen: []string{"g"}, Base: b}}
 	}
-	out := []buildCase{
-		one("awake, emacs empty", tome("awake", nil)),
-		one("awake, emacs filled", tome("awake", commands)),
-		one("mixed, emacs empty", tome("mixed", nil)),
-		one("mixed, emacs filled", tome("mixed", commands)),
+	var out []buildCase
+	for _, v := range vocabs {
+		out = append(out, one(v+", unfilled", bare.Vocabulary(v, b)), one(v+", filled", filled.Vocabulary(v, b)))
 	}
 	data, err := os.ReadFile(filepath.Join(*root, "schema", "core-conformance.json"))
 	if err != nil {
@@ -130,12 +128,12 @@ func buildCases(g *grammar.File, commands []string) ([]buildCase, error) {
 	if err := json.Unmarshal(data, &conformance); err != nil {
 		return nil, err
 	}
-	awake := tome("awake", commands)
-	out = append(out, buildCase{name: "awake, filled, and the OS grammar", v: recognizer.Vocabulary{
-		Client: map[string]grammar.Grammar{"awake": awake, "os": conformance.Grammar}, Listen: []string{"awake", "os"}, Base: b}})
+	first := filled.Vocabulary(vocabs[0], b)
+	out = append(out, buildCase{name: vocabs[0] + ", filled, and the OS grammar", v: recognizer.Vocabulary{
+		Client: map[string]grammar.Grammar{"g": first, "os": conformance.Grammar}, Listen: []string{"g", "os"}, Base: b}})
 	apps := withRunningApps(conformance.Grammar, 30)
 	out = append(out, buildCase{name: "the same, 30 running apps changed", v: recognizer.Vocabulary{
-		Client: map[string]grammar.Grammar{"awake": awake, "os": apps}, Listen: []string{"awake", "os"}, Base: b}})
+		Client: map[string]grammar.Grammar{"g": first, "os": apps}, Listen: []string{"g", "os"}, Base: b}})
 	global := appGrammar("global", 10)
 	for i := range 5 {
 		name := fmt.Sprintf("app%d", i)

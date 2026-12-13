@@ -80,6 +80,7 @@ Commands:
   revoke      take an approval back: incant revoke <executable>
   base        show the base vocabulary, or change it: incant base [wake <words> | rename <word> <to> | reset]
   conformance check a grammar's parses against cases: incant conformance [VOCABULARY] CASES
+  lint        warn of a grammar's words and templates before measuring: incant lint GRAMMAR
   setup       download the models into Incant's data directory
   endpoint    print the daemon's socket, starting the daemon if none answers
   stdio       run the engine on this process's stdin and stdout, without a daemon
@@ -123,6 +124,8 @@ func main() {
 		code = runBase(args)
 	case "conformance":
 		code = runConformance(args)
+	case "lint":
+		code = runLint(args)
 	case "setup":
 		code = runSetup(args)
 	case "version", "-version", "--version":

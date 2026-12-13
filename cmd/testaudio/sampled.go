@@ -9,9 +9,9 @@ import (
 	"sort"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
-	"voxmacs/helper/internal/meanings"
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/grammar"
+	"voxmacs/helper/testset"
+	"voxmacs/helper/vocabulary"
 )
 
 // writeSampledScript writes the script of a set with a sample.
@@ -39,7 +39,7 @@ func writeSampledScript(name string, spec *testset.Sample) error {
 	if err != nil {
 		return err
 	}
-	parser, err := meanings.NewParser(g, base.Default(), vocab)
+	parser, err := vocabulary.NewParser(g, base.Default(), vocab)
 	if err != nil {
 		return err
 	}

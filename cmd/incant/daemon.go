@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/peer"
 	"voxmacs/helper/internal/protocol"
 	"voxmacs/helper/internal/recognizer"

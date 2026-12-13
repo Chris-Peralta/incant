@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/tokens"
 )
 

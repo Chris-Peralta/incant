@@ -1,29 +1,47 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"voxmacs/helper/internal/testset"
 	"voxmacs/helper/internal/wav"
+	"voxmacs/helper/testset"
 )
 
-const (
-	subsetCommands = 60
-	subsetTransfer = 15
-	subsetLists    = 15
-	subsetWake     = 3
-	subsetNegative = 90.0 // seconds
-)
+// subsetSpec is DIR/testdata/ci/subset.json: how many commands to copy
+// from each rendered set, the first's copies unprefixed and the rest's
+// named after their set; how many wake phrases from a set, copied right
+// after its commands; and the seconds of LibriSpeech negative.
+type subsetSpec struct {
+	Sets []struct {
+		Set   string `json:"set"`
+		Clips int    `json:"clips"`
+	} `json:"sets"`
+	Wake struct {
+		Set   string `json:"set"`
+		Clips int    `json:"clips"`
+	} `json:"wake"`
+	NegativeSeconds float64 `json:"negative_seconds"`
+}
 
-// buildSubset copies a small, redistributable slice into testdata/ci:
-// TTS clips that are clean or mixed with public-domain RIRS noise (never
-// ESC-50), and a few minutes of LibriSpeech (CC BY 4.0) as negatives.
+// buildSubset copies a small, redistributable slice into testdata/ci, as
+// its subset.json says: TTS clips that are clean or mixed with
+// public-domain RIRS noise (never ESC-50), and LibriSpeech (CC BY 4.0) as
+// negatives.
 func buildSubset() error {
 	out := filepath.Join(*commands, "testdata", "ci")
+	data, err := os.ReadFile(filepath.Join(out, "subset.json"))
+	if err != nil {
+		return err
+	}
+	var spec subsetSpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		return fmt.Errorf("subset.json: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Join(out, "clips"), 0o755); err != nil {
 		return err
 	}
@@ -31,26 +49,32 @@ func buildSubset() error {
 	if err != nil {
 		return err
 	}
-	picked, err := pickClips("commands-tts", subsetCommands, "", out, nil)
-	if err != nil {
-		return err
+	var picked []testset.Clip
+	want := 1
+	for i, s := range spec.Sets {
+		prefix := ""
+		if i > 0 {
+			prefix = s.Set + "-"
+		}
+		clips, err := pickClips(s.Set+"-tts", s.Clips, prefix, out, nil)
+		if err != nil {
+			return err
+		}
+		picked = append(picked, clips...)
+		want += s.Clips
+		if s.Set != spec.Wake.Set {
+			continue
+		}
+		// The first commands may predate the wake phrase.
+		wake, err := pickClips(s.Set+"-tts", spec.Wake.Clips, "wake-", out, func(c testset.Clip) bool {
+			return c.Vocabulary == "asleep" && c.Text == g.Wake.Phrase
+		})
+		if err != nil {
+			return err
+		}
+		picked = append(picked, wake...)
+		want += spec.Wake.Clips
 	}
-	// The first commands may predate the wake phrase.
-	wake, err := pickClips("commands-tts", subsetWake, "wake-", out, func(c testset.Clip) bool {
-		return c.Vocabulary == "asleep" && c.Text == g.Wake.Phrase
-	})
-	if err != nil {
-		return err
-	}
-	transfer, err := pickClips("transfer-tts", subsetTransfer, "transfer-", out, nil)
-	if err != nil {
-		return err
-	}
-	lists, err := pickClips("lists-tts", subsetLists, "lists-", out, nil)
-	if err != nil {
-		return err
-	}
-	picked = append(append(append(picked, wake...), transfer...), lists...)
 	negs, err := testset.ReadManifest(ext("sets", "negatives", "manifest.jsonl"))
 	if err != nil {
 		return err
@@ -63,7 +87,7 @@ func buildSubset() error {
 		if err != nil {
 			return err
 		}
-		a.Samples = a.Samples[:min(len(a.Samples), int(subsetNegative*wav.Rate))]
+		a.Samples = a.Samples[:min(len(a.Samples), int(spec.NegativeSeconds*wav.Rate))]
 		name := "negative-" + strings.TrimPrefix(n.Source, "librispeech/") + ".wav"
 		if err := wav.Write(filepath.Join(out, name), a); err != nil {
 			return err
@@ -71,8 +95,8 @@ func buildSubset() error {
 		picked = append(picked, testset.Clip{Path: name, Set: "ci", Kind: "negative", Source: n.Source, Duration: a.Duration()})
 		break
 	}
-	if len(picked) < subsetCommands+subsetWake+subsetTransfer+subsetLists+1 {
-		return fmt.Errorf("subset: only %d clips", len(picked))
+	if len(picked) < want {
+		return fmt.Errorf("subset: only %d clips of %d", len(picked), want)
 	}
 	log.Printf("ci subset: %d clips", len(picked))
 	return testset.WriteManifest(filepath.Join(out, "manifest.jsonl"), picked)

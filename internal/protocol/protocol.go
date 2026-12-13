@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 )
 
 // Version is the protocol's, versioned apart from the grammar schema.

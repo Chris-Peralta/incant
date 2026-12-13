@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/vocabulary"
 )
 
 func TestCISetDecodesEachClipWithItsVocabulary(t *testing.T) {
@@ -22,7 +22,7 @@ func TestCISetDecodesEachClipWithItsVocabulary(t *testing.T) {
 		t.Fatal(err)
 	}
 	*commands, *set = dir, "ci"
-	jobs, err := buildJobs(&grammar.File{})
+	jobs, err := buildJobs(&vocabulary.File{})
 	if err != nil {
 		t.Fatal(err)
 	}

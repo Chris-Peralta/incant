@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
-	_ "voxmacs/helper/internal/meanings"
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/internal/fixture"
 	"voxmacs/helper/internal/wav"
+	_ "voxmacs/helper/meanings"
+	"voxmacs/helper/vocabulary"
 )
 
 // TestASwitchHearsNothingOfTheCommandThatSwitched plays "mixed mode",
@@ -28,7 +28,7 @@ func TestASwitchHearsNothingOfTheCommandThatSwitched(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(models, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")); err != nil {
 		t.Skip("models not downloaded:", err)
 	}
-	f, err := grammar.Load(testset.Fixture("vocabulary.json"))
+	f, err := vocabulary.Load(fixture.Path("vocabulary.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

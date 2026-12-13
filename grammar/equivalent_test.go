@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"voxmacs/helper/base"
-	"voxmacs/helper/internal/grammar"
-	"voxmacs/helper/internal/testset"
+	"voxmacs/helper/grammar"
+	"voxmacs/helper/internal/fixture"
+	"voxmacs/helper/vocabulary"
 )
 
 // TestSameGraphFindsADifference checks the comparison is not vacuous.
@@ -35,7 +36,7 @@ func TestSameGraphFindsADifference(t *testing.T) {
 // TestFixtureAwakeIsItsFile checks the awake grammar the smoke test
 // sends, which Emacs wrote, is the fixture file's.
 func TestFixtureAwakeIsItsFile(t *testing.T) {
-	data, err := os.ReadFile(testset.Fixture("awake.json"))
+	data, err := os.ReadFile(fixture.Path("awake.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +47,14 @@ func TestFixtureAwakeIsItsFile(t *testing.T) {
 	if err := json.Unmarshal(data, &params); err != nil {
 		t.Fatal(err)
 	}
-	sameAsFile(t, map[string]json.RawMessage{params.Name: params.Grammar}, testset.Fixture("vocabulary.json"))
+	sameAsFile(t, map[string]json.RawMessage{params.Name: params.Grammar}, fixture.Path("vocabulary.json"))
 }
 
 // sameAsFile compares each grammar sent, by vocabulary, with the one the
 // vocabulary file at path gives, key for key.
 func sameAsFile(t *testing.T, sent map[string]json.RawMessage, path string) {
 	t.Helper()
-	f, err := grammar.Load(path)
+	f, err := vocabulary.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}

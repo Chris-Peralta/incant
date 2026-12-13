@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"voxmacs/helper/internal/grammar"
+	"voxmacs/helper/grammar"
 	"voxmacs/helper/internal/protocol"
 	"voxmacs/helper/internal/recognizer"
 )

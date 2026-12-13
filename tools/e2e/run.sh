@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# End-to-end suite: session clips drive the real helper and a real Emacs,
-# through file input and through a PulseAudio null-sink virtual microphone.
+# End-to-end suite: run.sh DIR, DIR a command set's measurement
+# directory. Its session clips (DIR/testdata/sessions) drive the real
+# helper and the command set's client, through file input and through a
+# PulseAudio null-sink virtual microphone. DIR/tools/e2e-session.sh is
+# the client's driver: `prepare` once, then `run` for each session, with
+# VOXMACS_SESSION (the rendered session), VOXMACS_INPUT (file or mic),
+# VOXMACS_SINK and VOXMACS_HELPER_ARGS set; it prints a result line and
+# fails when the session does.
 set -uo pipefail
+if [ $# -ne 1 ] || [ ! -d "$1" ]; then echo "usage: $0 DIR" >&2; exit 2; fi
+commands=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../.."
-# Tome's sessions, driven by its Emacs side, until the tools take a
-# command set's directory.
-commands=$(cd ../tome && pwd)
 sessions=testdata/external/sets/sessions
 if [ ! -d testdata/external/models ]; then
   echo "skipped: models missing (run tools/fetch-testdata/fetch.sh)"; exit 0
 fi
 tools/build-dist.sh
-"$commands/tools/deps.sh"
+"$commands/tools/e2e-session.sh" prepare || exit 1
 for spec in "$commands"/testdata/sessions/*.json; do
   if [ ! "$sessions/$(basename "$spec")" -nt "$spec" ]; then
     go run ./cmd/testaudio -commands "$commands" sessions || exit 1
@@ -44,12 +49,12 @@ run_input() {
   local input=$1 fail=0 log=/tmp/voxmacs-e2e-$$-$1.log
   for s in "$sessions"/*.json; do
     out=$(VOXMACS_SESSION=$s VOXMACS_INPUT=$input VOXMACS_SINK=$sink VOXMACS_HELPER_ARGS="$helper_args" \
-          "$commands/tools/emacs.sh" -l "$commands/tools/e2e.el" 2>"$log")
+          "$commands/tools/e2e-session.sh" run 2>"$log")
     status=$?
     echo "$out"
     if [ $status -ne 0 ]; then
       fail=1
-      echo "  FAILED $(basename "$s") $input; Emacs log:"; sed 's/^/    /' "$log" | tail -40
+      echo "  FAILED $(basename "$s") $input; driver log:"; sed 's/^/    /' "$log" | tail -40
     fi
   done
   rm -f "$log"
