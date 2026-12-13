@@ -55,6 +55,28 @@ Support/incant/config.json` and `~/Library/Caches/incant/daemon.log`). The log h
 password, Incant keeps what it hears out of its log, `incant status`,
 other clients and recordings.
 
+## Trying an offline model
+
+Incant hears with a streaming CTC model, but can also hear with a
+non-streaming one, which decodes each utterance once you stop speaking:
+a transducer such as Parakeet, or Moonshine. This is for experimenting;
+it is not measured against the default. Unpack a model from
+[Sherpa-ONNX's `asr-models` release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)
+into Incant's models directory (`~/.local/share/incant/models`, on
+macOS `~/Library/Application Support/incant/models`), then start the
+daemon with it:
+
+```
+incant connect -mode offline   # sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8
+incant connect -mode offline -model ~/.local/share/incant/models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27
+```
+
+A daemon already running keeps its model: stop its clients first. A
+transducer is given the grammar's words as hotwords only when its
+sentencepiece model is known (`bpe.model` beside it, or `-bpe-model`);
+otherwise it hears freely, and the log says so. Either way, what it
+hears must match a command, as with the default model.
+
 ## Linux
 
 Incant records from the default input of PipeWire, PulseAudio or ALSA.
@@ -130,7 +152,12 @@ sha256sum -c --ignore-missing SHA256SUMS
   (NVIDIA, CC BY 4.0; int8 export by sherpa-onnx),
   optional: transcribes dictation. About 480 MB to download and 1 GB of
   memory. `incant connect -dictation-model none` turns it off.
-- [Silero VAD](https://github.com/snakers4/silero-vad) model: endpointing for the open-vocabulary and CTC modes,
+- Offline models, optional, for the offline mode (above), and fetched
+  for its tests: [Parakeet TDT CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)
+  (NVIDIA, CC BY 4.0; transducer int8 export by sherpa-onnx) and
+  [Moonshine](https://github.com/moonshine-ai/moonshine) tiny (MIT;
+  quantized export by sherpa-onnx).
+- [Silero VAD](https://github.com/snakers4/silero-vad) model: endpointing for the open-vocabulary, CTC and offline modes,
   whose own trailing-blank endpoints cut commands short.
 - [ffmpeg](https://ffmpeg.org/) (test tools only): decodes LibriSpeech FLAC.
 

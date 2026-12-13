@@ -30,6 +30,7 @@ var defaultModels = map[string]string{
 	"kws":      "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
 	"hotwords": "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17",
 	"ctc":      "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
+	"offline":  "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
 }
 
 // options are the engine's flags, which stdio and the daemon take, and
@@ -44,13 +45,13 @@ type options struct {
 }
 
 func (o *options) flags(fs *flag.FlagSet) {
-	fs.StringVar(&o.mode, "mode", "ctc", "recognizer mode: ctc, kws or hotwords")
+	fs.StringVar(&o.mode, "mode", "ctc", "recognizer mode: ctc, kws, hotwords or offline")
 	fs.StringVar(&o.modelDir, "model", "", "model directory (default: <default model for mode> in the models directory)")
 	fs.StringVar(&o.bpe, "bpe-model", "", "sentencepiece model, if the model directory lacks bpe.model")
-	fs.StringVar(&o.vadModel, "vad-model", "", "Silero VAD model for the hotwords and ctc modes (default: silero_vad.onnx in the models directory)")
+	fs.StringVar(&o.vadModel, "vad-model", "", "Silero VAD model for the hotwords, ctc and offline modes (default: silero_vad.onnx in the models directory)")
 	fs.IntVar(&o.threads, "threads", 2, "recognizer threads")
 	fs.StringVar(&o.frontEnd, "front-end", "normalize", "process input before recognition: highpass, normalize, both joined by +, or none")
-	fs.Float64Var(&o.silence, "trailing-silence", 0.9, "seconds of silence that end an utterance (hotwords, ctc); must exceed the model lookahead")
+	fs.Float64Var(&o.silence, "trailing-silence", 0.9, "seconds of silence that end an utterance (hotwords, ctc, offline); must exceed the model lookahead")
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
 	fs.Float64Var(&o.margin, "switch-margin", 0.05, "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest")
@@ -283,7 +284,7 @@ func (o *options) recognizerConfig(logger *log.Logger) (recognizer.Config, proto
 	return recognizer.Config{
 		Mode: o.mode, ModelDir: dir, BPEModel: o.bpe, VADModel: vad, Int8: true, Threads: o.threads,
 		TrailingSilence: float32(o.silence), Threshold: float32(o.thresh), KeywordsScore: float32(o.score),
-		SwitchMargin: float32(o.margin), DictationModel: dict, FrontEnd: o.frontEnd, GraphCache: graphs,
+		SwitchMargin: float32(o.margin), DictationModel: dict, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
 	}, protocol.Capabilities{Recognizer: "sherpa", Mode: o.mode, FrontEnd: o.frontEnd, Dictation: dict != ""}
 }
 

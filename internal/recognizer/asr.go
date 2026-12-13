@@ -14,26 +14,29 @@ import (
 	"github.com/Chris-Peralta/incant/internal/tokens"
 )
 
-// engineFactory builds a streaming recognizer specialised to a vocabulary.
-// cached is whether a graph built earlier was used.
-type engineFactory func(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (rec *sherpa.OnlineRecognizer, cached bool, err error)
+// engineFactory builds a decoder specialised to a vocabulary. cached is
+// whether a graph built earlier was used.
+type engineFactory func(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (dec decoder, cached bool, err error)
 
 type asrEngine struct {
-	rec     *sherpa.OnlineRecognizer
+	dec     decoder
 	matcher *grammar.Matcher
 	dir     string
-	// early emits a phrase as soon as a partial matches, without waiting
-	// for the endpoint. Used for the wake-only vocabulary, so a command
-	// spoken right after the wake phrase is not glued onto it.
+	// early emits a phrase as soon as it matches, without waiting for
+	// the rest of the utterance. Used for the wake-only vocabulary, so a
+	// command spoken right after the wake phrase is not glued onto it.
 	early bool
 	built Build
 }
 
-// asr runs the hotwords and ctc modes, which share streaming, endpointing
-// and the final template match.
+// asr segments audio into utterances for a decoder: the hotwords, ctc
+// and offline modes share it. It keeps the front end, the audio ring,
+// the endpoint, replay after a vocabulary switch, redictation and the
+// built decoders.
 type asr struct {
 	cfg     Config
 	factory engineFactory
+	release func() // frees what the factory shares between decoders
 	tv      *tokens.Vocab
 	dir     string
 	lock    *os.File // held while dir is in use
@@ -52,7 +55,8 @@ type asr struct {
 
 	cur    *asrEngine
 	seq    int64
-	stream *sherpa.OnlineStream
+	stream segment
+	out    *results
 	ring   *ring
 	dither *ditherer
 	front  frontEnd // kept across Restart: it follows the microphone
@@ -64,6 +68,10 @@ type asr struct {
 	segStart    int64 // stream sample where the current utterance segment begins
 	partial     string
 	phraseEnd   int64 // absolute sample just after the last emitted phrase
+	// carry is what followed the wake phrase in an utterance decoded
+	// whole, heard with the vocabulary switched to in answer to the wake
+	// phrase: before any more audio, and after the phrase was taken.
+	carry *utterance
 }
 
 // maxEngines keeps every shipped vocabulary built (asleep, awake, code,
@@ -74,11 +82,11 @@ const maxEngines = 8
 const maxWarm = 3
 
 func closeEngine(e *asrEngine) {
-	sherpa.DeleteOnlineRecognizer(e.rec)
+	e.dec.close()
 	os.RemoveAll(e.dir)
 }
 
-func newASR(cfg Config, factory engineFactory) (*asr, error) {
+func newASR(cfg Config, factory engineFactory, release func()) (*asr, error) {
 	tv, err := loadVocab(cfg)
 	if err != nil {
 		return nil, err
@@ -95,7 +103,7 @@ func newASR(cfg Config, factory engineFactory) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{front: front, cfg: cfg, factory: factory, tv: tv, dir: dir, lock: lock,
+	a := &asr{front: front, cfg: cfg, factory: factory, release: release, tv: tv, dir: dir, lock: lock, out: newResults(),
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	a.engines = newCache(maxEngines, closeEngine)
@@ -193,11 +201,11 @@ func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 	start := time.Now()
 	cfg := a.cfg
 	cfg.ahead = ahead
-	rec, cached, err := a.factory(cfg, v, m, a.tv, dir)
+	dec, cached, err := a.factory(cfg, v, m, a.tv, dir)
 	if err != nil {
 		return nil, err
 	}
-	return &asrEngine{rec: rec, matcher: m, dir: dir, early: v.literalOnly(),
+	return &asrEngine{dec: dec, matcher: m, dir: dir, early: v.literalOnly(),
 		built: Build{GraphCached: cached, Took: time.Since(start)}}, nil
 }
 
@@ -239,19 +247,30 @@ func (a *asr) warmLoop() {
 
 // SetVocabulary switches to a recognizer built for v and replays buffered
 // audio from the end of the last phrase, so speech that followed it is
-// decoded under the new vocabulary.
+// decoded under the new vocabulary. Decodes begun finish first, as where
+// their phrases end decides what replays.
 func (a *asr) SetVocabulary(v Vocabulary) error {
 	e, _, err := a.engine(v)
 	if err != nil {
 		return err
 	}
+	c := a.carry
+	a.out.settle()
+	a.carry = nil
 	if a.stream != nil {
-		sherpa.DeleteOnlineStream(a.stream)
+		a.stream.close()
 	}
 	a.mu.Lock()
 	a.cur, a.seq = e, v.Seq
 	a.mu.Unlock()
-	a.stream = sherpa.NewOnlineStream(e.rec)
+	a.stream = e.dec.newStream()
+	if c != nil {
+		c.e, c.seq = e, v.Seq
+		rs, apply := c.judge(c.h)
+		a.out.add(rs...)
+		apply()
+		a.out.signal()
+	}
 	from := a.ring.total
 	if a.phraseEnd > 0 && a.phraseEnd < from {
 		from = a.phraseEnd
@@ -261,70 +280,196 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	a.fed, a.segStart, a.partial = 0, 0, ""
 	a.phraseEnd = 0
 	a.vad.reset()
-	_, err = a.feed(replay)
-	return err
+	// What the replay alone gives is not heard.
+	kept := len(a.out.queue)
+	a.feed(replay)
+	a.out.queue = a.out.queue[:kept]
+	return nil
 }
 
 func (a *asr) Accept(samples []float32) ([]Result, error) {
 	if a.cur == nil {
 		return nil, fmt.Errorf("no vocabulary set")
 	}
-	samples = a.dither.apply(a.front.apply(samples))
-	a.ring.write(samples)
-	return a.feed(samples)
+	if len(samples) > 0 {
+		a.carry = nil
+		samples = a.dither.apply(a.front.apply(samples))
+		a.ring.write(samples)
+		a.feed(samples)
+	}
+	return a.out.take(), nil
 }
 
-func (a *asr) feed(samples []float32) ([]Result, error) {
+func (a *asr) Done() <-chan struct{} { return a.out.ready }
+
+func (a *asr) Flush() []Result { return a.out.wait() }
+
+func (a *asr) feed(samples []float32) {
 	if len(samples) == 0 {
-		return nil, nil
+		return
 	}
-	a.stream.AcceptWaveform(Rate, samples)
+	a.stream.accept(samples)
 	a.fed += int64(len(samples))
 	a.vad.accept(samples)
-	rec := a.cur.rec
-	for rec.IsReady(a.stream) {
-		rec.Decode(a.stream)
+	h := a.stream.heard()
+	u := a.utterance(0)
+	if h.text != "" && h.text != a.partial {
+		a.out.add(Result{Text: h.text, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(u.end)})
 	}
-	res := rec.GetResult(a.stream)
-	text := clean(res.Text)
-	var out []Result
-	if text != "" && text != a.partial {
-		out = append(out, Result{Text: text, Seq: a.seq, StartMs: ms(a.uttStart(res)), EndMs: ms(a.streamStart + a.fed)})
-	}
-	a.partial = text
-	if a.cur.early && text != "" {
-		if m, ok := a.cur.matcher.Match(text); ok {
-			end := a.lastToken(res) + int64(a.cfg.SwitchMargin*Rate)
-			out = append(out, Result{Text: m.Text, Final: true, Seq: a.seq, StartMs: ms(a.uttStart(res)), EndMs: ms(end)})
+	a.partial = h.text
+	if a.cur.early && h.text != "" {
+		if m, ok := a.cur.matcher.Match(h.text); ok {
+			end := u.last(h) + int64(a.cfg.SwitchMargin*Rate)
+			a.out.add(Result{Text: m.Text, Final: true, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(end)})
 			a.phraseEnd = end
 			a.reset()
-			return out, nil
+			return
 		}
 	}
 	silent := a.vad.silentFor()
+	spoke := a.spoke()
 	switch {
-	case text != "" && silent >= int64(a.cfg.TrailingSilence*Rate):
-		r := Result{Text: text, Final: true, Seq: a.seq, StartMs: ms(a.uttStart(res)), EndMs: ms(a.lastToken(res))}
-		if m, ok := a.cur.matcher.Match(text); ok {
-			r.Text = m.Text
-			if len(m.Spans) > 0 && a.dict != nil {
-				r.Text, r.Rejected = a.redictate(res, m)
-			}
-			if !r.Rejected {
-				// A token fires near the start of its sound, so the
-				// phrase's sound ends where the silence began.
-				a.phraseEnd = max(a.lastToken(res)+int64(a.cfg.SwitchMargin*Rate), a.streamStart+a.fed-silent)
-			}
-		} else {
-			r.Rejected = true
-		}
-		out = append(out, r)
-		a.reset()
-	case text == "" && silent >= Rate && a.fed-a.segStart > idleReset*Rate:
+	case spoke && silent >= int64(a.cfg.TrailingSilence*Rate):
+		a.endpoint(silent)
+	case spoke && !a.cur.dec.partials() && a.fed-a.segStart >= maxSegment*Rate:
+		// Speech, or noise heard as speech, that never ends is decoded
+		// in parts.
+		a.endpoint(silent)
+	case !spoke && silent >= Rate && a.fed-a.segStart > idleReset*Rate:
 		// Keep decoder state bounded through long silences.
 		a.reset()
 	}
-	return out, nil
+}
+
+// spoke reports whether the current segment holds speech to decode.
+func (a *asr) spoke() bool {
+	if a.cur.dec.partials() {
+		return a.partial != ""
+	}
+	return a.vad.spokeWithin(a.fed - a.segStart)
+}
+
+// endpoint ends the current segment, silent samples after its speech.
+// A decoder without partials decodes it off the audio path, as does
+// redictation.
+func (a *asr) endpoint(silent int64) {
+	u := a.utterance(silent)
+	var skip int64
+	if since := a.vad.sinceOnset(); since >= 0 && !u.e.dec.partials() {
+		// Decoded whole, the silence before the speech is not heard.
+		skip = max(a.fed-since-int64(speechLead*Rate)-a.segStart, 0)
+		u.start += skip
+	}
+	decode := a.stream.end(skip, silent)
+	a.reset()
+	if !u.e.dec.partials() {
+		a.out.later(func() ([]Result, func()) { return u.judge(decode()) })
+		return
+	}
+	h := decode()
+	if m, ok := u.e.matcher.Match(h.text); ok && len(m.Spans) > 0 && a.dict != nil {
+		a.out.later(func() ([]Result, func()) { return u.judge(h) })
+		return
+	}
+	rs, apply := u.judge(h)
+	a.out.add(rs...)
+	apply()
+}
+
+// utterance is the current segment, as it stands silent samples after
+// its speech, with the audio redictation may need.
+func (a *asr) utterance(silent int64) *utterance {
+	u := &utterance{a: a, e: a.cur, seq: a.seq, start: a.streamStart + a.segStart, end: a.streamStart + a.fed, silent: silent}
+	if silent > 0 && a.dict != nil {
+		u.audio = a.ring.since(u.start - int64(utteranceLead*Rate))
+		u.audioStart = a.ring.total - int64(len(u.audio))
+	}
+	return u
+}
+
+// utterance is an ended segment, judged against its vocabulary once
+// decoded, on any goroutine. Times are absolute samples.
+type utterance struct {
+	a          *asr
+	e          *asrEngine
+	seq        int64
+	start, end int64
+	silent     int64
+	audio      []float32 // from audioStart, for redictation
+	audioStart int64
+	h          hypothesis // set when carried
+}
+
+// first is where h's first token fired; without times, the segment's start.
+func (u *utterance) first(h hypothesis) int64 {
+	if len(h.times) == 0 {
+		return u.start
+	}
+	return u.start + int64(h.times[0]*Rate)
+}
+
+// last is where h's last token fired; without times, where silence began.
+func (u *utterance) last(h hypothesis) int64 {
+	if len(h.times) == 0 {
+		return u.end - u.silent
+	}
+	return u.start + int64(h.times[len(h.times)-1]*Rate)
+}
+
+// judge matches h, the utterance's words, returning its result and what
+// to apply to the recognizer on the goroutine listening when the result
+// is taken. An utterance decoded whole under the wake-only vocabulary
+// that starts with the wake phrase gives it, and carries the rest to
+// the vocabulary switched to next.
+func (u *utterance) judge(h hypothesis) ([]Result, func()) {
+	a := u.a
+	none := func() {}
+	if h.text == "" {
+		return nil, none
+	}
+	r := Result{Text: h.text, Final: true, Seq: u.seq, StartMs: ms(u.first(h)), EndMs: ms(u.last(h))}
+	ended := func() {
+		// A token fires near the start of its sound, so the phrase's
+		// sound ends where the silence began.
+		a.phraseEnd = max(u.last(h)+int64(a.cfg.SwitchMargin*Rate), u.end-u.silent)
+	}
+	m, ok := u.e.matcher.Match(h.text)
+	if !ok && u.e.early {
+		if wake, rest, ok := wakePrefix(u.e.matcher, h.text); ok {
+			r.Text = wake.Text
+			// Its words are the model's own, so not redictated.
+			carry := *u
+			carry.h, carry.audio = hypothesis{text: rest}, nil
+			return []Result{r}, func() {
+				ended()
+				a.carry = &carry
+			}
+		}
+	}
+	if !ok {
+		r.Rejected = true
+		return []Result{r}, none
+	}
+	r.Text = m.Text
+	if len(m.Spans) > 0 && a.dict != nil && u.audio != nil {
+		r.Text, r.Rejected = u.redictate(h, m)
+	}
+	if r.Rejected {
+		return []Result{r}, none
+	}
+	return []Result{r}, ended
+}
+
+// wakePrefix splits text after its first words m matches, when words
+// follow them.
+func wakePrefix(m *grammar.Matcher, text string) (grammar.Match, string, bool) {
+	words := strings.Fields(text)
+	for i := 1; i < len(words); i++ {
+		if w, ok := m.Match(strings.Join(words[:i], " ")); ok {
+			return w, strings.Join(words[i:], " "), true
+		}
+	}
+	return grammar.Match{}, "", false
 }
 
 // idleReset is how long a stream may run without text before it is reset
@@ -332,10 +477,19 @@ func (a *asr) feed(samples []float32) ([]Result, error) {
 const idleReset = 8
 
 func (a *asr) reset() {
-	a.cur.rec.Reset(a.stream)
+	a.stream.reset()
+	a.vad.mark()
 	a.segStart = a.fed
 	a.partial = ""
 }
+
+// speechLead is how far before the VAD first heard speech a segment
+// decoded whole starts, as the VAD hears speech after its sound begins.
+const speechLead = 0.5
+
+// maxSegment is the most seconds a segment decoded whole may hold: the
+// VAD's longest speech, and the audio kept.
+const maxSegment = ringSeconds
 
 // ringSeconds of audio are kept: enough for a long dictation. A vocabulary
 // switch replays at most replayLimit seconds of it.
@@ -354,14 +508,15 @@ const (
 // the whole utterance may be prose, the model's reading wins, even when
 // it heard a command. Awake, it wins only with as many commands as the
 // graph heard, so that dictation the model hears as a chain runs nothing.
-func (a *asr) redictate(res *sherpa.OnlineRecognizerResult, phrase grammar.Match) (string, bool) {
-	from := a.uttStart(res) - int64(utteranceLead*Rate)
-	text := a.dict.transcribe(a.ring.since(from))
+func (u *utterance) redictate(h hypothesis, phrase grammar.Match) (string, bool) {
+	from := max(u.first(h)-int64(utteranceLead*Rate)-u.audioStart, 0)
+	text := u.a.dict.transcribe(u.audio[min(from, int64(len(u.audio))):])
+	matcher := u.e.matcher
 	last := phrase.Spans[len(phrase.Spans)-1][1] == len(strings.Fields(phrase.Text))
-	if m, ok := a.cur.matcher.Match(text); ok && last && (phrase.Spans[0][0] == 0 || len(m.Spans) > 0 && len(m.Commands) == len(phrase.Commands)) {
+	if m, ok := matcher.Match(text); ok && last && (phrase.Spans[0][0] == 0 || len(m.Spans) > 0 && len(m.Commands) == len(phrase.Commands)) {
 		return m.Text, false
 	}
-	out, ok := a.cur.matcher.Redictated(phrase, strings.Fields(text))
+	out, ok := matcher.Redictated(phrase, strings.Fields(text))
 	if !ok {
 		return text, true
 	}
@@ -372,24 +527,10 @@ func (a *asr) redictate(res *sherpa.OnlineRecognizerResult, phrase grammar.Match
 // audio starts, since a CTC token fires after its sound begins.
 const utteranceLead = 0.3
 
-// Token timestamps are seconds from the start of the current segment.
-func (a *asr) uttStart(res *sherpa.OnlineRecognizerResult) int64 {
-	if len(res.Timestamps) == 0 {
-		return a.streamStart + a.fed
-	}
-	return a.streamStart + a.segStart + int64(res.Timestamps[0]*Rate)
-}
-
-func (a *asr) lastToken(res *sherpa.OnlineRecognizerResult) int64 {
-	if len(res.Timestamps) == 0 {
-		return a.streamStart + a.fed
-	}
-	return a.streamStart + a.segStart + int64(res.Timestamps[len(res.Timestamps)-1]*Rate)
-}
-
 func (a *asr) Close() error {
+	a.out.close()
 	if a.stream != nil {
-		sherpa.DeleteOnlineStream(a.stream)
+		a.stream.close()
 	}
 	a.mu.Lock()
 	a.closed = true
@@ -399,6 +540,9 @@ func (a *asr) Close() error {
 	a.builds.Wait()
 	a.warmed.clear()
 	a.engines.clear()
+	if a.release != nil {
+		a.release()
+	}
 	a.vad.close()
 	if a.dict != nil {
 		a.dict.close()
@@ -421,13 +565,16 @@ func onlineConfig(cfg Config) (sherpa.OnlineRecognizerConfig, error) {
 	}, nil
 }
 
-// Idle reports that no utterance is pending and the VAD has heard at
+// Idle reports that no utterance is pending or decoding, and the VAD has heard at
 // least the endpoint's trailing silence.
 func (a *asr) Idle() bool {
-	return a.partial == "" && a.vad.silentFor() >= int64(a.cfg.TrailingSilence*Rate)
+	return !a.spoke() && !a.out.busy() && a.vad.silentFor() >= int64(a.cfg.TrailingSilence*Rate)
 }
 
+// Restart forgets buffered audio, and the results of what was heard.
 func (a *asr) Restart() {
+	a.out.wait()
+	a.carry = nil
 	a.ring = newRing(ringSeconds)
 	a.dither = newDitherer()
 	a.phraseEnd = 0

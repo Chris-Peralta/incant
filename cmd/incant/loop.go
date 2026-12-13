@@ -177,6 +177,8 @@ func (l *loop) run(closed func(event) bool) int {
 			e.finished(r)
 		case r := <-e.overlapsFound:
 			e.warnOverlaps(r)
+		case <-e.decoded():
+			e.accept(nil)
 		case s, ok := <-e.reading():
 			if !ok {
 				e.samples = nil

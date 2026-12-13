@@ -161,14 +161,14 @@ type Idler interface {
 
 // Config selects a mode and model. Zero values pick defaults.
 type Config struct {
-	Mode     string // hotwords, kws or ctc
+	Mode     string // hotwords, kws, ctc or offline
 	ModelDir string
 	BPEModel string // sentencepiece model, when the model directory lacks bpe.model
-	VADModel string // Silero VAD model, for the hotwords and ctc modes
+	VADModel string // Silero VAD model, for the hotwords, ctc and offline modes
 	Int8     bool   // prefer int8 model files
 	Threads  int
 
-	// Endpointing for the hotwords and ctc modes.
+	// Endpointing for the hotwords, ctc and offline modes.
 	TrailingSilence float32 // seconds of silence that end an utterance after speech
 
 	HotwordsScore    float32 // hotwords
@@ -187,7 +187,7 @@ type Config struct {
 	// seconds after its last token.
 	SwitchMargin float32
 
-	// FrontEnd processes input before anything hears it, for the ctc and
+	// FrontEnd processes input before anything hears it, for the ctc, offline and
 	// hotwords modes: "highpass", "normalize", both joined by "+", or none.
 	FrontEnd string
 
@@ -196,6 +196,10 @@ type Config struct {
 	// when empty.
 	GraphCache     string
 	GraphCacheKeep int
+
+	// Log, when set, says what the recognizer chose that its caller did
+	// not. Not part of a config's record.
+	Log func(format string, args ...any) `json:"-"`
 
 	// ahead: the build is of a vocabulary not listened with yet.
 	ahead bool
@@ -210,9 +214,11 @@ func New(cfg Config) (Recognizer, error) {
 	}
 	switch cfg.Mode {
 	case "hotwords":
-		return newASR(cfg, hotwordsEngine)
+		return newASR(cfg, hotwordsEngine, nil)
 	case "ctc":
-		return newASR(cfg, ctcEngine)
+		return newASR(cfg, ctcEngine, nil)
+	case "offline":
+		return newOffline(cfg)
 	case "kws":
 		return newKWS(cfg)
 	}

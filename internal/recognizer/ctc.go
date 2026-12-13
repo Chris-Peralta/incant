@@ -17,7 +17,7 @@ import (
 // accepts whole phrases of the vocabulary, or a costly garbage path.
 // A graph cached by an earlier build is used without building it
 // (cached).
-func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (rec *sherpa.OnlineRecognizer, cached bool, err error) {
+func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (dec decoder, cached bool, err error) {
 	c, err := onlineConfig(cfg)
 	if err != nil {
 		return nil, false, err
@@ -67,11 +67,11 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 		}
 	}
 	c.CtcFstDecoderConfig = sherpa.OnlineCtcFstDecoderConfig{Graph: path, MaxActive: 3000}
-	rec = sherpa.NewOnlineRecognizer(&c)
+	rec := sherpa.NewOnlineRecognizer(&c)
 	if rec == nil {
 		return nil, false, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
 	}
-	return rec, cached, nil
+	return online{rec}, cached, nil
 }
 
 // buildCtcGraph compiles a word graph into a CTC decoding graph. Input

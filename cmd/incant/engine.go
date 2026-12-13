@@ -73,12 +73,15 @@ type engine struct {
 	// words of the grammars heard is built while the engine hears with
 	// the ones before; speech after a switch of grammars or a wake is
 	// meant for the new ones, so its audio waits in heldAudio.
-	building    bool
-	buildUpTo   int64 // the last change the build running holds
-	builds      chan buildResult
-	unheard     bool
-	holding     bool
-	heldAudio   [][]float32
+	building  bool
+	buildUpTo int64 // the last change the build running holds
+	builds    chan buildResult
+	unheard   bool
+	holding   bool
+	heldAudio [][]float32
+	// heldResults are results taken together with a phrase that awaits
+	// its answer, which wait for it as speech after it does.
+	heldResults []recognizer.Result
 	heldSamples int
 	inputEnded  bool // the file ended; told once the audio held is heard
 	changes     int64
@@ -1174,6 +1177,18 @@ func (e *engine) audio(s []float32) {
 
 // reading is the input to read now: none from a file while audio is
 // held, so the file waits rather than piling up.
+// decoded receives when the recognizer has finished results off the
+// audio path, for accept to return, when drain would give it audio.
+func (e *engine) decoded() <-chan struct{} {
+	if !e.listening || e.holding || e.awaitingAnswer() || len(e.heldResults) > 0 {
+		return nil
+	}
+	if d, ok := e.rec.(recognizer.Deferrer); ok {
+		return d.Done()
+	}
+	return nil
+}
+
 func (e *engine) reading() <-chan []float32 {
 	if (e.holding || e.awaitingAnswer()) && e.mic == nil {
 		return nil
@@ -1208,7 +1223,8 @@ func (e *engine) awaitingAnswer() bool {
 // drain gives the recognizer the audio held, unless it is still held,
 // and then says the file ended if it did.
 func (e *engine) drain() {
-	for len(e.heldAudio) > 0 && !e.holding && !e.awaitingAnswer() && !e.done {
+	e.deliver()
+	for len(e.heldResults) == 0 && len(e.heldAudio) > 0 && !e.holding && !e.awaitingAnswer() && !e.done {
 		next := e.heldAudio[0]
 		e.heldAudio = e.heldAudio[1:]
 		e.heldSamples -= len(next)
@@ -1222,15 +1238,29 @@ func (e *engine) drain() {
 	}
 }
 
+// accept gives the recognizer s. A file waits for what it heard to be
+// decoded, so its results come as if decoding took no time.
 func (e *engine) accept(s []float32) {
 	e.fed += int64(len(s))
-	results, err := e.rec.Accept(s)
+	accept := e.rec.Accept
+	if e.mic == nil {
+		accept = func(s []float32) ([]recognizer.Result, error) { return recognizer.AcceptAll(e.rec, s) }
+	}
+	results, err := accept(s)
 	if err != nil {
 		e.log("error", "recognizer_failed", "%v", err)
 		e.done = true
 		return
 	}
-	for _, r := range results {
+	e.heldResults = append(e.heldResults, results...)
+	e.deliver()
+}
+
+// deliver hears the results held, up to a phrase that awaits its answer.
+func (e *engine) deliver() {
+	for len(e.heldResults) > 0 && !e.awaitingAnswer() && !e.done {
+		r := e.heldResults[0]
+		e.heldResults = e.heldResults[1:]
 		e.result(r)
 	}
 }

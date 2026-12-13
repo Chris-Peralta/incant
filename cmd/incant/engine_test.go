@@ -1842,3 +1842,73 @@ func TestATemplateSwitchedOnIsHeardNextWithNoBuild(t *testing.T) {
 		t.Errorf("parse took a template switched off: %+v", r.Commands)
 	}
 }
+
+// deferring is a recognizer whose results finish off the audio path:
+// finish makes one ready, as a decode ending.
+type deferring struct {
+	*fakeRecognizer
+	done chan struct{}
+}
+
+func (d *deferring) Done() <-chan struct{} { return d.done }
+func (d *deferring) Flush() []recognizer.Result {
+	out := d.heard
+	d.heard = nil
+	return out
+}
+
+func (d *deferring) finish(r recognizer.Result) {
+	d.heard = append(d.heard, r)
+	d.done <- struct{}{}
+}
+
+// turn runs the engine's loop for a moment, taking what was decoded.
+func (c *client) turn() []protocol.Message {
+	select {
+	case <-c.e.decoded():
+		c.e.accept(nil)
+	default:
+	}
+	return c.received()
+}
+
+func TestAPhraseDecodedWhileAnotherAwaitsItsAnswerWaitsForIt(t *testing.T) {
+	rec := &deferring{&fakeRecognizer{built: map[string]bool{}}, make(chan struct{}, 1)}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.e.answerHold = time.Hour
+	rec.finish(recognizer.Result{Text: "chuck air", Final: true, Seq: c.e.seq})
+	first := c.turn()
+	if len(first) != 1 || first[0].Method != "phrase" {
+		t.Fatalf("the first: %+v", first)
+	}
+	rec.finish(recognizer.Result{Text: "take air", Final: true, Seq: c.e.seq})
+	if got := c.turn(); len(got) != 0 {
+		t.Fatalf("before the answer: %+v", got)
+	}
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`null`)})
+	got := c.turn()
+	if len(got) != 1 || params[protocol.Phrase](t, got[0]).Text != "take air" {
+		t.Errorf("after the answer: %+v", got)
+	}
+}
+
+func TestPhrasesDecodedTogetherWaitForTheFirstsAnswer(t *testing.T) {
+	rec := &deferring{&fakeRecognizer{built: map[string]bool{}}, make(chan struct{}, 1)}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.e.answerHold = time.Hour
+	rec.heard = []recognizer.Result{{Text: "chuck air", Final: true, Seq: c.e.seq}}
+	rec.finish(recognizer.Result{Text: "take air", Final: true, Seq: c.e.seq})
+	first := c.turn()
+	if len(first) != 1 || params[protocol.Phrase](t, first[0]).Text != "chuck air" {
+		t.Fatalf("before the answer: %+v", first)
+	}
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: first[0].ID, Result: json.RawMessage(`null`)})
+	got := c.received()
+	if len(got) != 1 || params[protocol.Phrase](t, got[0]).Text != "take air" {
+		t.Errorf("after the answer: %+v", got)
+	}
+}

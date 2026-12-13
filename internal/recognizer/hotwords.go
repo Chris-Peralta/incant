@@ -13,7 +13,7 @@ import (
 
 // hotwordsEngine decodes open-vocabulary with every vocabulary word boosted.
 // The final text still has to match a template exactly.
-func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (*sherpa.OnlineRecognizer, bool, error) {
+func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (decoder, bool, error) {
 	c, err := onlineConfig(cfg)
 	if err != nil {
 		return nil, false, err
@@ -42,5 +42,5 @@ func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Voc
 	if rec == nil {
 		return nil, false, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
 	}
-	return rec, false, nil
+	return online{rec}, false, nil
 }

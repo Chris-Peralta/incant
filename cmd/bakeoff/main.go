@@ -380,7 +380,10 @@ func run(cfg namedConfig) error {
 		"wall_s": time.Since(start).Seconds(), "cpu_s": cpu, "cpu_per_audio": cpu / audio,
 		"date": time.Now().Format(time.RFC3339),
 	}
-	data, _ := json.MarshalIndent(meta, "", " ")
+	data, err := json.MarshalIndent(meta, "", " ")
+	if err != nil {
+		return err
+	}
 	log.Printf("%s %s: %d clips, %.0f s audio, cpu/audio %.3f", cfg.Name, *set, len(jobs), audio, cpu/audio)
 	return os.WriteFile(filepath.Join(dir, name+".meta.json"), data, 0o644)
 }
@@ -526,7 +529,7 @@ func runJob(rec recognizer.Recognizer, v *vocabs, j job) (Record, error) {
 			switchPending = false
 		}
 		t0 := time.Now()
-		res, err := rec.Accept(samples[off:min(off+chunk, len(samples))])
+		res, err := recognizer.AcceptAll(rec, samples[off:min(off+chunk, len(samples))])
 		if err != nil {
 			return Record{}, err
 		}

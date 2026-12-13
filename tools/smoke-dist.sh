@@ -20,23 +20,32 @@ else
 fi
 if [ -d "$src/models" ] && [ ! -L "$src/models" ]; then models=$(cd "$src/models" && pwd); else models=$PWD/testdata/external/models; fi
 ln -s "$models" "$dir/models"
-# stdin stays open until the phrase arrives: incant stdio exits when it closes.
-mkfifo "$dir/stdin"
-"$incant" stdio -input testdata/fixture/clips/front-pink-sun.wav -fast -dictation-model none -graph-cache none \
-  -vocabulary testdata/fixture/awake.json <"$dir/stdin" >"$dir/stdout" 2>"$dir/stderr" &
-pid=$!
-exec 3>"$dir/stdin"
-want='"method":"phrase","params":{"text":"front pink sun"'
-for _ in $(seq 120); do
-  grep -q "$want" "$dir/stdout" && break
-  grep -q '"level":"error"' "$dir/stdout" && break
-  kill -0 $pid 2>/dev/null || break
-  sleep 1
-done
-exec 3>&-
-if grep -q "$want" "$dir/stdout"; then
-  echo "dist works on $(uname -s)/$(uname -m)"
-else
-  echo "FAIL: expected the phrase \"front pink sun\" within 120 s; incant said:"
-  cat "$dir/stdout"; tail -20 "$dir/stderr"; exit 1
-fi
+# decode NAME ARGS: decodes the fixture's clip with ARGS added to
+# incant's, failing unless it hears "front pink sun".
+decode() {
+  local name=$1; shift
+  # stdin stays open until the phrase arrives: incant stdio exits when it closes.
+  rm -f "$dir/stdin"; mkfifo "$dir/stdin"
+  "$incant" stdio -input testdata/fixture/clips/front-pink-sun.wav -fast -dictation-model none -graph-cache none \
+    -vocabulary testdata/fixture/awake.json "$@" <"$dir/stdin" >"$dir/stdout" 2>"$dir/stderr" &
+  pid=$!
+  exec 3>"$dir/stdin"
+  want='"method":"phrase","params":{"text":"front pink sun"'
+  for _ in $(seq 120); do
+    grep -q "$want" "$dir/stdout" && break
+    grep -q '"level":"error"' "$dir/stdout" && break
+    kill -0 $pid 2>/dev/null || break
+    sleep 1
+  done
+  exec 3>&-
+  wait $pid 2>/dev/null || true
+  pid=
+  if ! grep -q "$want" "$dir/stdout"; then
+    echo "FAIL ($name): expected the phrase \"front pink sun\" within 120 s; incant said:"
+    cat "$dir/stdout"; tail -20 "$dir/stderr"; exit 1
+  fi
+}
+decode ctc
+# The offline mode, with its transducer, which the models group holds.
+decode offline -mode offline -model "$models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8"
+echo "dist works on $(uname -s)/$(uname -m)"

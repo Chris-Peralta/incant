@@ -51,7 +51,7 @@ func TestASwitchHearsNothingOfTheCommandThatSwitched(t *testing.T) {
 		samples := append(make([]float32, lead*Rate/1000+Rate), speech...)
 		var heard []string
 		for i := 0; i < len(samples); i += Rate / 10 {
-			results, err := r.Accept(samples[i:min(i+Rate/10, len(samples))])
+			results, err := AcceptAll(r, samples[i:min(i+Rate/10, len(samples))])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,6 +71,6 @@ func TestASwitchHearsNothingOfTheCommandThatSwitched(t *testing.T) {
 			t.Errorf("%d ms of lead: heard %q", lead, heard)
 		}
 		// Silence ends anything pending before the next lead.
-		r.Accept(make([]float32, 2*Rate))
+		AcceptAll(r, make([]float32, 2*Rate))
 	}
 }
