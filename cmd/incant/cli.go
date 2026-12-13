@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,16 +13,17 @@ import (
 
 	"github.com/Chris-Peralta/incant/base"
 	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/daemon"
 	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
 // daemonStatus asks a running daemon its status, starting none.
 func daemonStatus() (protocol.Status, error) {
-	ep, err := findEndpoint()
+	ep, err := daemon.Find()
 	if err != nil {
 		return protocol.Status{}, err
 	}
-	c, err := net.Dial("unix", ep.socket)
+	c, err := ep.Dial()
 	if err != nil {
 		return protocol.Status{}, errors.New("no daemon runs")
 	}

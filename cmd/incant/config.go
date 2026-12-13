@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 
 	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/daemon"
 )
 
 // config is what Incant keeps across runs, changed from the shell
@@ -110,7 +110,7 @@ func updateConfig(change func(*config)) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := daemon.Lock(lock, true); err != nil {
 		return err
 	}
 	c, err := loadConfig()

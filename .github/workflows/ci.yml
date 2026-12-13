@@ -1,0 +1,71 @@
+name: check
+on: [push, pull_request]
+# Incant alone, on its own fixture: no client's checks run here.
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The TTS voices render Incant's measurement directory.
+      - uses: actions/cache@v4
+        with:
+          path: testdata/external/models
+          key: models-tts-${{ hashFiles('tools/fetch-testdata/manifest.txt') }}
+      - run: tools/fetch-testdata/fetch.sh models tts
+      - run: tools/check.sh
+      - run: tools/build-dist.sh
+      - run: tools/smoke-dist.sh
+      # Incant's own measurement directory, rendered clean and scored
+      # against its gates by the tools a command set measures with.
+      - run: tools/measure.sh testdata/minimal commands
+  # The daemon and relay packages on Windows: a detached daemon
+  # listening on a Unix socket, a client connecting to it, and the
+  # socket's directory admitting no other user. The recognizer, whose
+  # library is cgo, is not built.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go vet ./internal/daemon ./internal/protocol ./internal/peer
+      - run: go test -count=1 ./internal/daemon ./internal/protocol ./internal/peer
+  # macOS: Incant builds, finds its libraries from a copied directory,
+  # decodes a clip from a file, and Incant.app starts as the daemon.
+  # Runners have no microphone to grant.
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - uses: actions/cache@v4
+        with:
+          path: testdata/external/models
+          key: models-${{ hashFiles('tools/fetch-testdata/manifest.txt') }}
+      - run: tools/fetch-testdata/fetch.sh models
+      - run: tools/check.sh
+      - run: tools/build-dist.sh
+      - name: dist runs without the Go module cache
+        run: |
+          # Go makes module directories read-only, which blocks moving them.
+          lib="$(go env GOMODCACHE)/github.com/k2-fsa/sherpa-onnx-go-macos@v1.13.8"
+          chmod -R u+w "$lib"
+          mv "$lib" "$RUNNER_TEMP/hidden"
+          trap 'mv "$RUNNER_TEMP/hidden" "$lib"' EXIT
+          tools/smoke-dist.sh
+          tools/macos/check-app.sh

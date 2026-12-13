@@ -1,0 +1,16 @@
+# Downloaded test data and models
+/testdata/external/
+*.onnx
+*.tar.bz2
+*.tar.gz
+
+# Built binaries and their shared libraries
+/incant
+/bakeoff
+/cmd/incant/incant
+/dist/
+*.so
+*.dylib
+
+# Release archives tools/package-release.sh writes
+/out/

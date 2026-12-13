@@ -19,7 +19,7 @@ if [ "$os" = darwin ]; then
 else
   cp dist/incant dist/lib* "$h/"
 fi
-cp ../LICENSE tools/release/THIRD_PARTY_NOTICES.md "$h/"
+cp LICENSE LICENSE-APACHE tools/release/THIRD_PARTY_NOTICES.md "$h/"
 cp -R testdata/external/licenses "$h/licenses"
 rm -f "$h"/licenses/.*.unpacked
 tar czf "$out/incant-$os-$arch.tar.gz" -C "$stage" incant

@@ -14,9 +14,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/Chris-Peralta/incant/internal/daemon"
 	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
@@ -65,8 +65,8 @@ func runEndpoint(args []string) int {
 		return 1
 	}
 	c.Close()
-	ep, _ := findEndpoint()
-	fmt.Println(ep.socket)
+	ep, _ := daemon.Find()
+	fmt.Println(ep.Socket)
 	return 0
 }
 
@@ -86,12 +86,12 @@ func ensureDaemon(daemonArgs []string, detach string) (net.Conn, *bufio.Reader, 
 		// Every client would be unapproved: identity is read on Linux and macOS only.
 		return nil, nil, errors.New("the daemon runs on Linux and macOS only so far: run incant stdio")
 	}
-	ep, err := findEndpoint()
+	ep, err := daemon.Find()
 	if err != nil {
 		return nil, nil, err
 	}
 	for range 3 {
-		c, err := net.Dial("unix", ep.socket)
+		c, err := ep.Dial()
 		if err != nil {
 			if err := startDaemon(ep, daemonArgs, detach); err != nil {
 				return nil, nil, err
@@ -179,17 +179,17 @@ func shutdownIdle(c net.Conn, br *bufio.Reader) error {
 }
 
 // waitGone waits for a daemon asked to exit to let go of its lock.
-func waitGone(ep endpoint, d time.Duration) {
-	for end := time.Now().Add(d); time.Now().Before(end) && !lockFree(ep.lock); {
+func waitGone(ep daemon.Endpoint, d time.Duration) {
+	for end := time.Now().Add(d); time.Now().Before(end) && !ep.LockFree(); {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
-func waitDial(ep endpoint, d time.Duration) (net.Conn, error) {
+func waitDial(ep daemon.Endpoint, d time.Duration) (net.Conn, error) {
 	var err error
 	for end := time.Now().Add(d); time.Now().Before(end); {
 		var c net.Conn
-		if c, err = net.Dial("unix", ep.socket); err == nil {
+		if c, err = ep.Dial(); err == nil {
 			return c, nil
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -201,8 +201,8 @@ func waitDial(ep endpoint, d time.Duration) (net.Conn, error) {
 // startDaemon starts this binary as the daemon, detached: in its own
 // session with no terminal, as a systemd user unit where there is a
 // user manager, so it stops when the user logs out.
-func startDaemon(ep endpoint, daemonArgs []string, detach string) error {
-	if err := userDir(ep.dir); err != nil {
+func startDaemon(ep daemon.Endpoint, daemonArgs []string, detach string) error {
+	if err := daemon.UserDir(ep.Dir); err != nil {
 		return err
 	}
 	exe, err := selfExe()
@@ -237,7 +237,7 @@ func startDaemon(ep endpoint, daemonArgs []string, detach string) error {
 		}
 	}
 	cmd := exec.Command(exe, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	daemon.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

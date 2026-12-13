@@ -23,4 +23,4 @@ if [ "$(uname -s)" = Darwin ]; then
   tools/macos/make-app.sh dist/incant dist dist/Incant.app
 fi
 # Development convenience: incant looks for models/ next to itself.
-[ -e dist/models ] || ln -s ../testdata/external/models dist/models
+ln -sfn ../testdata/external/models dist/models

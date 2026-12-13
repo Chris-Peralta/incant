@@ -1,0 +1,86 @@
+# Publishes a release when the author pushes a tag v* whose version is
+# already in cmd/incant/main.go: per platform, incant with its
+# libraries; incant setup downloads the models. SHA256SUMS names the
+# release on its first line and is signed with Incant's release key
+# (ssh-keygen, namespace incant-release), whose public key is
+# tools/release/allowed_signers; it is checked against that before
+# anything is published, since a release cannot be replaced.
+#
+# The key is the secret INCANT_RELEASE_KEY of the `release` environment,
+# which requires the author's approval and deploys only v* tags; a tag
+# ruleset lets only the author create v* tags, and releases are
+# immutable. Nothing here pushes a tag, so the ruleset needs no bypass.
+name: release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    env:
+      TAG: ${{ github.ref_name }}
+    strategy:
+      matrix:
+        # 22.04 for an older glibc, so the Linux build runs on more distros.
+        runner: [ubuntu-22.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: The tag matches the version
+        run: |
+          version=$(sed -n 's/^var version = "\(.*\)"/\1/p' cmd/incant/main.go)
+          [ "$TAG" = "v$version" ] || { echo "tag $TAG but cmd/incant/main.go says $version"; exit 1; }
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: tools/fetch-testdata/fetch.sh models licenses
+      - run: tools/build-dist.sh
+      - name: Package
+        run: OUT="$GITHUB_WORKSPACE/out" tools/package-release.sh
+      - name: The unpacked archive runs without the Go module cache
+        run: |
+          mkdir "$RUNNER_TEMP/hidden" "$RUNNER_TEMP/unpack"
+          # Go makes module directories read-only, which blocks moving them.
+          mods=("$(go env GOMODCACHE)"/github.com/k2-fsa/sherpa-onnx-go-*)
+          chmod -R u+w "${mods[@]}"
+          mv "${mods[@]}" "$RUNNER_TEMP/hidden/"
+          tar xzf out/incant-*.tar.gz -C "$RUNNER_TEMP/unpack"
+          tools/smoke-dist.sh "$RUNNER_TEMP/unpack/incant"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.runner }}
+          path: out/*.tar.gz
+  publish:
+    needs: build
+    env:
+      TAG: ${{ github.ref_name }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Signed sums
+        env:
+          KEY: ${{ secrets.INCANT_RELEASE_KEY }}
+        run: |
+          cd out
+          { echo "version $TAG"; sha256sum *.tar.gz; } > SHA256SUMS
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$KEY" > "$key"
+          ssh-keygen -Y sign -q -f "$key" -n incant-release SHA256SUMS
+      - name: The signature is the published key's
+        run: |
+          ssh-keygen -Y verify -f src/tools/release/allowed_signers -I incant-release \
+            -n incant-release -s out/SHA256SUMS.sig < out/SHA256SUMS
+      - run: gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -16,8 +16,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/Chris-Peralta/incant/internal/daemon"
 )
 
 // download is a file Incant fetches, pinned by its SHA-256. An archive
@@ -122,9 +123,9 @@ func setup(dictation bool, mirror string, report func(string)) error {
 		return err
 	}
 	defer lock.Close()
-	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if daemon.Lock(lock, false) != nil {
 		report("waiting for another setup to finish")
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		if err := daemon.Lock(lock, true); err != nil {
 			return err
 		}
 	}

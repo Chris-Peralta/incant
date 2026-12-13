@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/daemon"
 	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
@@ -43,9 +44,6 @@ type home struct {
 	// identity is parent[0].
 	parent []string
 }
-
-// runtimeVar names the directory Incant's socket is in.
-var runtimeVar = map[bool]string{true: "TMPDIR", false: "XDG_RUNTIME_DIR"}[runtime.GOOS == "darwin"]
 
 func newHome(t *testing.T) *home {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -75,7 +73,7 @@ func newHome(t *testing.T) *home {
 }
 
 func (h *home) env() []string {
-	return append(os.Environ(), "INCANT_TEST_MAIN=1", runtimeVar+"="+h.run, "INCANT_CONFIG_DIR="+h.config,
+	return append(os.Environ(), "INCANT_TEST_MAIN=1", daemon.RuntimeVar+"="+h.run, "INCANT_CONFIG_DIR="+h.config,
 		"XDG_CACHE_HOME="+h.cache, "INCANT_CACHE_DIR="+filepath.Join(h.cache, "incant"),
 		"INCANT_DATA_DIR="+filepath.Join(h.cache, "data"))
 }
@@ -279,9 +277,9 @@ func TestADeadDaemonsSocketIsReplaced(t *testing.T) {
 func TestWithoutARuntimeDirectoryIncantRefusesToStart(t *testing.T) {
 	h := newHome(t)
 	cmd := h.command(h.exe, nil, "connect", "-parse-only")
-	cmd.Env = append(cmd.Env, runtimeVar+"=")
+	cmd.Env = append(cmd.Env, daemon.RuntimeVar+"=")
 	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), runtimeVar+" is not set") {
+	if err == nil || !strings.Contains(string(out), daemon.RuntimeVar+" is not set") {
 		t.Errorf("%v: %s", err, out)
 	}
 }

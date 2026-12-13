@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -18,54 +17,11 @@ import (
 	"time"
 
 	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/daemon"
 	"github.com/Chris-Peralta/incant/internal/peer"
 	"github.com/Chris-Peralta/incant/internal/protocol"
 	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
-
-// runtimeDir is the directory of Incant's endpoint: the user's own
-// runtime directory, never a shared one such as /tmp.
-func runtimeDir() (string, error) {
-	name := "XDG_RUNTIME_DIR"
-	if runtime.GOOS == "darwin" {
-		name = "TMPDIR"
-	}
-	d := os.Getenv(name)
-	if d == "" {
-		return "", fmt.Errorf("%s is not set: Incant keeps its socket only in a directory of the user's own", name)
-	}
-	return filepath.Join(d, "incant"), nil
-}
-
-// endpoint is the daemon's socket and lock file.
-type endpoint struct{ dir, socket, lock string }
-
-func findEndpoint() (endpoint, error) {
-	dir, err := runtimeDir()
-	if err != nil {
-		return endpoint{}, err
-	}
-	return endpoint{dir: dir, socket: filepath.Join(dir, "incant.sock"), lock: filepath.Join(dir, "incant.pid")}, nil
-}
-
-// userDir makes dir, readable by the user only, refusing one another
-// user owns or a link.
-func userDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
-	}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
-		return fmt.Errorf("%s belongs to another user", dir)
-	}
-	return os.Chmod(dir, 0o700)
-}
 
 // cacheDir is Incant's cache directory, for its log and graphs:
 // INCANT_CACHE_DIR when set, as tests set it.
@@ -96,7 +52,7 @@ func openLog() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := userDir(filepath.Dir(p)); err != nil {
+	if err := daemon.UserDir(filepath.Dir(p)); err != nil {
 		return nil, err
 	}
 	if info, err := os.Stat(p); err == nil && info.Size() > 5<<20 {
@@ -124,39 +80,33 @@ func runDaemon(args []string) int {
 		fmt.Fprintf(os.Stderr, "incant daemon: %v\n", err)
 		return 1
 	}
-	redirectOutput(logFile)
+	daemon.RedirectOutput(logFile)
 	logger := log.New(logFile, "", log.LstdFlags|log.Lmicroseconds)
 	signal.Ignore(syscall.SIGHUP)
 
-	ep, err := findEndpoint()
+	ep, err := daemon.Find()
 	if err == nil {
-		err = userDir(ep.dir)
+		err = daemon.UserDir(ep.Dir)
 	}
 	if err != nil {
 		logger.Print(err)
 		fmt.Fprintf(os.Stderr, "incant daemon: %v\n", err)
 		return 1
 	}
-	lock, err := takeLock(ep, 15*time.Second)
+	lock, err := ep.TakeLock(15 * time.Second)
 	if err != nil {
 		logger.Printf("not starting: %v", err)
 		return 0
 	}
 	defer lock.Close()
-	// The lock is ours, so a socket left is a dead daemon's.
-	os.Remove(ep.socket)
-	ln, err := net.Listen("unix", ep.socket)
+	ln, err := ep.Listen()
 	if err != nil {
-		logger.Printf("listening on %s: %v", ep.socket, err)
+		logger.Printf("listening on %s: %v", ep.Socket, err)
 		return 1
 	}
-	defer os.Remove(ep.socket)
-	if err := os.Chmod(ep.socket, 0o600); err != nil {
-		logger.Print(err)
-		return 1
-	}
-	socketInfo, _ := os.Stat(ep.socket)
-	logger.Printf("incant %s (build %s) daemon pid %d on %s, args %q", version, build(), os.Getpid(), ep.socket, args)
+	defer os.Remove(ep.Socket)
+	socketInfo, _ := os.Stat(ep.Socket)
+	logger.Printf("incant %s (build %s) daemon pid %d on %s, args %q", version, build(), os.Getpid(), ep.Socket, args)
 
 	e := newEngine(logger)
 	e.daemon, e.args, e.started = true, args, time.Now()
@@ -191,7 +141,7 @@ func runDaemon(args []string) int {
 		} else if time.Since(idleSince) > *idle {
 			return fmt.Sprintf("no client for %v, exiting", *idle)
 		}
-		if info, err := os.Stat(ep.socket); err != nil || !os.SameFile(info, socketInfo) {
+		if info, err := os.Stat(ep.Socket); err != nil || !os.SameFile(info, socketInfo) {
 			return "the socket is gone (the session ended), exiting"
 		}
 		return ""
@@ -214,46 +164,6 @@ func waitTimeout(wg *sync.WaitGroup, d time.Duration) {
 	case <-done:
 	case <-time.After(d):
 	}
-}
-
-// takeLock holds the daemon's lock file, failing when another daemon
-// holds it.
-func takeLock(ep endpoint, wait time.Duration) (*os.File, error) {
-	f, err := os.OpenFile(ep.lock, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	// A daemon exiting holds the lock after its socket is gone: wait
-	// for it, but not for one that answers.
-	for end := time.Now().Add(wait); syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; {
-		if c, err := net.Dial("unix", ep.socket); err == nil {
-			c.Close()
-			f.Close()
-			return nil, errors.New("another daemon runs")
-		}
-		if time.Now().After(end) {
-			f.Close()
-			return nil, errors.New("another daemon holds the lock and does not answer")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	f.Truncate(0)
-	fmt.Fprintf(f, "%d\n", os.Getpid())
-	return f, nil
-}
-
-// lockFree says no daemon holds the lock.
-func lockFree(path string) bool {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		return false
-	}
-	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return true
 }
 
 // accept takes each connection, refusing another user's, and reads it

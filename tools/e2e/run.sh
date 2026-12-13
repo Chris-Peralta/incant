@@ -4,9 +4,10 @@
 # helper and the command set's client, through file input and through a
 # PulseAudio null-sink virtual microphone. DIR/tools/e2e-session.sh is
 # the client's driver: `prepare` once, then `run` for each session, with
-# INCANT_SESSION (the rendered session), INCANT_INPUT (file or mic),
-# INCANT_SINK and INCANT_HELPER_ARGS set; it prints a result line and
-# fails when the session does.
+# INCANT_PROGRAM (the helper built here), INCANT_SESSION (the rendered
+# session), INCANT_INPUT (file or mic), INCANT_SINK and
+# INCANT_HELPER_ARGS set; it prints a result line and fails when the
+# session does.
 set -uo pipefail
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then echo "usage: $0 DIR" >&2; exit 2; fi
 commands=$(cd "$1" && pwd)
@@ -48,7 +49,7 @@ fi
 run_input() {
   local input=$1 fail=0 log=/tmp/incant-e2e-$$-$1.log
   for s in "$sessions"/*.json; do
-    out=$(INCANT_SESSION=$s INCANT_INPUT=$input INCANT_SINK=$sink INCANT_HELPER_ARGS="$helper_args" \
+    out=$(INCANT_PROGRAM=$PWD/dist/incant INCANT_SESSION=$s INCANT_INPUT=$input INCANT_SINK=$sink INCANT_HELPER_ARGS="$helper_args" \
           "$commands/tools/e2e-session.sh" run 2>"$log")
     status=$?
     echo "$out"
