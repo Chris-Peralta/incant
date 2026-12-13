@@ -19,7 +19,7 @@ import (
 	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
-var version = "0.0.3"
+var version = "0.0.4"
 
 const defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 
