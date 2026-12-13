@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Set the version
         run: |
-          sed -i "s/^var version = \".*\"/var version = \"$VERSION\"/" cmd/incant/main.go
+          perl -pi -e 's/^var version = ".*"/var version = "$ENV{VERSION}"/' cmd/incant/main.go
           grep -qxF "var version = \"$VERSION\"" cmd/incant/main.go
       - uses: actions/setup-go@v5
         with:
@@ -112,7 +112,7 @@ jobs:
       - name: Set the version
         working-directory: src
         run: |
-          sed -i "s/^var version = \".*\"/var version = \"$VERSION\"/" cmd/incant/main.go
+          perl -pi -e 's/^var version = ".*"/var version = "$ENV{VERSION}"/' cmd/incant/main.go
           grep -qxF "var version = \"$VERSION\"" cmd/incant/main.go
       - name: Commit, tag and push
         working-directory: src
