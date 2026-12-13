@@ -1,0 +1,195 @@
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// The models chosen when the config names none, if installed: the
+// command model the Phase 0 gate chose, and the dictation model.
+const (
+	defaultModel     = "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"
+	defaultMode      = "ctc"
+	defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+	vadName          = "silero_vad.onnx"
+)
+
+// offlineChecked are the offline mode's checked models, which its
+// compatibility checks decode with.
+var offlineChecked = []string{
+	"sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
+	"sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27",
+}
+
+// commandModes are the modes a user may set a command model to run.
+var commandModes = []string{"ctc", "hotwords", "offline"}
+
+// model is a directory in a models directory, or the VAD's file.
+type model struct {
+	name, path string
+	// layout is what its files are: ctc, transducer, moonshine, kws,
+	// vad or unknown.
+	layout string
+	// modes are those its layout may run; mode the one its name picks,
+	// if it does.
+	modes []string
+	mode  string
+	size  int64
+}
+
+// layoutFiles name what a layout needs, for a refusal.
+var layoutFiles = map[string]string{
+	"ctc":        "model*.onnx and tokens.txt",
+	"transducer": "encoder*.onnx, decoder*.onnx, joiner*.onnx and tokens.txt",
+	"moonshine":  "preprocess*.onnx, encode*.onnx, uncached_decode*.onnx, cached_decode*.onnx and tokens.txt, or encoder_model.ort, decoder_model_merged.ort and tokens.txt",
+}
+
+func readModel(path string) model {
+	m := model{name: filepath.Base(path), path: path, layout: "unknown"}
+	info, err := os.Stat(path)
+	if err != nil {
+		return m
+	}
+	m.size = diskSize(path)
+	if !info.IsDir() {
+		if m.name == vadName {
+			m.layout = "vad"
+		}
+		return m
+	}
+	has := func(prefix string) bool {
+		all, _ := filepath.Glob(filepath.Join(path, prefix+"*.onnx"))
+		return len(all) > 0
+	}
+	file := func(name string) bool { return exists(filepath.Join(path, name)) }
+	lower := strings.ToLower(m.name)
+	switch {
+	case !file("tokens.txt") || file("voices.bin"): // a TTS model has voices
+	case strings.Contains(lower, "kws"):
+		m.layout, m.modes = "kws", []string{"kws"}
+	case has("encoder") && has("decoder") && has("joiner"):
+		m.layout, m.modes = "transducer", []string{"hotwords", "offline", "dictation"}
+	case has("preprocess") && has("encode") && has("uncached_decode") && has("cached_decode"),
+		file("encoder_model.ort") && file("decoder_model_merged.ort"):
+		m.layout, m.modes = "moonshine", []string{"offline", "dictation"}
+	case has("model"):
+		m.layout, m.modes = "ctc", []string{"ctc"}
+	}
+	switch {
+	case len(m.modes) == 1:
+		m.mode = m.modes[0]
+	case slices.Contains(offlineChecked, m.name):
+		m.mode = "offline"
+	case m.layout == "transducer" && strings.Contains(lower, "parakeet"):
+		m.mode = "dictation"
+	case m.layout == "transducer" && strings.Contains(lower, "streaming") && !strings.Contains(lower, "non-streaming"):
+		m.mode = "hotwords"
+	}
+	return m
+}
+
+func diskSize(path string) int64 {
+	var n int64
+	filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+		}
+		return nil
+	})
+	return n
+}
+
+// commandMode is the mode m runs as a command model: mode when given,
+// else the one its name or layout picks.
+func (m model) commandMode(mode string) (string, error) {
+	if m.layout == "unknown" || m.layout == "vad" {
+		return "", fmt.Errorf("incant %s has no mode for %s, which a newer Incant may run: a command model has %s; a transducer (%s) or Moonshine (%s)",
+			version, m.path, layoutFiles["ctc"], layoutFiles["transducer"], layoutFiles["moonshine"])
+	}
+	can := slices.DeleteFunc(slices.Clone(m.modes), func(s string) bool { return !slices.Contains(commandModes, s) })
+	switch {
+	case mode != "" && !slices.Contains(can, mode):
+		if len(can) == 0 {
+			return "", fmt.Errorf("%s cannot be a command model", m.name)
+		}
+		return "", fmt.Errorf("%s cannot run the %s mode, only %s", m.name, mode, strings.Join(can, " or "))
+	case mode != "":
+		return mode, nil
+	case slices.Contains(can, m.mode):
+		return m.mode, nil
+	case len(can) == 1:
+		return can[0], nil
+	case len(can) == 0:
+		return "", fmt.Errorf("%s cannot be a command model", m.name)
+	}
+	return "", fmt.Errorf("%s may run %s: choose with -mode", m.name, strings.Join(can, " or "))
+}
+
+// fitsDictation says why m cannot be the dictation model, or nil.
+func (m model) fitsDictation() error {
+	if !slices.Contains(m.modes, "dictation") {
+		return fmt.Errorf("%s cannot be the dictation model: it is a transducer (%s) or Moonshine (%s)",
+			m.name, layoutFiles["transducer"], layoutFiles["moonshine"])
+	}
+	return nil
+}
+
+// installedModels are the models in each models directory, the one
+// beside the binary first.
+func installedModels() map[string][]model {
+	out := map[string][]model{}
+	for _, dir := range modelsDirs() {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") || (!e.IsDir() && e.Name() != vadName) {
+				continue
+			}
+			out[dir] = append(out[dir], readModel(filepath.Join(dir, e.Name())))
+		}
+	}
+	return out
+}
+
+// installed is the model named in a models directory, or false.
+func installed(name string) (model, bool) {
+	p := modelPath(name)
+	if !exists(p) {
+		return model{}, false
+	}
+	return readModel(p), true
+}
+
+// choice is what the config chooses, or the defaults where it names
+// none: the command model, its mode, and the dictation model, empty
+// when none is set or installed.
+type choice struct{ model, mode, dictation string }
+
+func (c config) chosen() choice {
+	ch := choice{model: c.Model, mode: c.Mode, dictation: c.Dictation}
+	if ch.model == "" {
+		ch.model, ch.mode = defaultModel, defaultMode
+	}
+	if ch.dictation == "" && exists(modelPath(defaultDictation)) {
+		ch.dictation = defaultDictation
+	}
+	return ch
+}
+
+// pinned are the SHA-256s of the files the README has users add, which
+// no release or mirror can change.
+var pinned = map[string]string{
+	defaultModel + ".tar.bz2":     "065bd64116b3dc82574a60b08d57e4f14a8c16300098215f284f72046c3f5dff",
+	defaultDictation + ".tar.bz2": "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+	vadName:                       "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+}
+
+// noModel is the error of a command model not installed.
+func noModel(name string) error {
+	return fmt.Errorf("the command model %s is not installed: run incant model add %s", name, name)
+}

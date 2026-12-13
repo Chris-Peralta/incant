@@ -125,7 +125,13 @@ type relayed struct {
 // as parent's child when parent is given.
 func (h *home) connect(exe string, parent ...string) *relayed {
 	h.t.Helper()
-	cmd := h.command(exe, parent, "connect", "-parse-only", "-detach=setsid", "-hung-after=1s")
+	return h.relay(exe, parent, "-parse-only", "-hung-after=1s")
+}
+
+// relay starts a client's relay, the daemon it starts taking flags.
+func (h *home) relay(exe string, parent []string, flags ...string) *relayed {
+	h.t.Helper()
+	cmd := h.command(exe, parent, append([]string{"connect", "-detach=setsid"}, flags...)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()

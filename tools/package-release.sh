@@ -2,8 +2,8 @@
 # Packs dist/ for a GitHub release, into $OUT (default out/):
 #   incant-<os>-<arch>.tar.gz  incant and its libraries; on macOS
 #                                      Incant.app, which holds both
-# It unpacks into incant/. The models are not in it: incant setup
-# downloads them, each checked against a SHA-256 pinned in the binary.
+# It unpacks into incant/. The models are not in it: incant model add
+# downloads them, each checked against its release's checksum.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 os=$(uname -s | tr A-Z a-z) arch=$(uname -m)

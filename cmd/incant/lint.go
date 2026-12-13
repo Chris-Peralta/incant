@@ -42,7 +42,7 @@ func lint(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("lint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, lintUsage); fs.PrintDefaults() }
-	model := fs.String("model", "", "model directory whose tokens to compare (default the ctc mode's, when downloaded; none for spellings only)")
+	model := fs.String("model", "", "model directory whose tokens to compare (default the command model chosen, when installed; none for spellings only)")
 	vocab := fs.String("vocabulary", "", "check this vocabulary of a vocabulary file")
 	templates := fs.String("templates", "", "check only these templates, by id, separated by commas")
 	change := fs.String("base", "", "a client's change to the base, as setBase carries it, in JSON")
@@ -148,14 +148,15 @@ func lintGrammar(path, vocab string, b grammar.Base, stdin io.Reader) (grammar.G
 	return g, nil, nil
 }
 
-// lintEncoder is the tokenizer of the model in dir, of the ctc mode's
-// downloaded model when dir is empty, or nil.
+// lintEncoder is the tokenizer of the model in dir, of the command
+// model chosen when dir is empty, or nil.
 func lintEncoder(dir string) (grammar.Encoder, error) {
 	switch dir {
 	case "none":
 		return nil, nil
 	case "":
-		dir = modelPath(defaultModels["ctc"])
+		c, _ := loadConfig()
+		dir = modelPath(c.chosen().model)
 		if !exists(dir) {
 			return nil, nil
 		}

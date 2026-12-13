@@ -38,6 +38,7 @@ type fakeRecognizer struct {
 	refuse    bool   // fails every build
 	poison    string // fails a build of any list holding this word
 	quiet     bool   // the poisoned build's error names no grammar
+	closed    bool
 }
 
 // refuses is the error a build of v fails with, naming the grammar as
@@ -138,7 +139,18 @@ func (f *fakeRecognizer) Accept(s []float32) ([]recognizer.Result, error) {
 	return out, nil
 }
 
-func (f *fakeRecognizer) Close() error { return nil }
+func (f *fakeRecognizer) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	return nil
+}
+
+func (f *fakeRecognizer) isClosed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closed
+}
 
 func (f *fakeRecognizer) current() recognizer.Vocabulary { return f.listening[len(f.listening)-1] }
 

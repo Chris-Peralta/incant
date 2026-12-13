@@ -23,10 +23,17 @@ type loop struct {
 	logger *log.Logger
 	load   chan loaded
 	queued []event // what waits for the models
-	// fetch has a daemon download the models missing before loading,
-	// reporting progress on progress.
-	fetch    bool
-	progress chan string
+	// open loads a recognizer: recognizer.New, unless a test's.
+	open func(recognizer.Config) (recognizer.Recognizer, error)
+	// swaps receives the models the config chose since start, loaded;
+	// swapping counts the loads asked for, and reswap says the config
+	// changed while the first load ran.
+	swaps    chan swapped
+	swapping int
+	reswap   bool
+	// failed is why the daemon could not load its models at start: it
+	// tells each client and loads them again once the config changes.
+	failed error
 	// onTick runs every second, for the daemon's own checks; it returns
 	// a reason to exit, or "".
 	onTick func() string
@@ -37,31 +44,102 @@ type loaded struct {
 	err error
 }
 
+// swapped is a recognizer loaded to replace the one hearing.
+type swapped struct {
+	rec  recognizer.Recognizer
+	caps protocol.Capabilities
+	dir  string
+	n    int // which load it is
+	err  error
+}
+
 // start loads the models off the loop, unless the engine only parses.
 func (l *loop) start(o *options) error {
 	l.o = o
+	if l.open == nil {
+		l.open = recognizer.New
+	}
+	l.swaps = make(chan swapped, 1)
 	if o.parseOnly {
 		l.e.caps = protocol.Capabilities{ParseOnly: true}
 		return nil
 	}
-	cfg, caps := o.recognizerConfig(l.logger)
-	l.e.caps = caps
 	l.load = make(chan loaded, 1)
-	l.progress = make(chan string, 16)
-	// incant setup fetches the ctc mode's models only.
-	fetch := l.fetch && o.mode == "ctc" && o.modelDir == "" && o.vadModel == "" && len(missing(false)) > 0
+	cfg, caps, err := o.recognizerConfig(l.e.config, l.logger)
+	if err != nil {
+		l.load <- loaded{err: err}
+		return nil
+	}
+	l.e.caps, l.e.modelDir = caps, cfg.ModelDir
 	go func() {
-		if fetch {
-			if err := setup(false, "", func(msg string) { l.progress <- msg }); err != nil {
-				l.load <- loaded{err: fmt.Errorf("downloading the models (incant setup): %v", err)}
-				return
-			}
-			cfg, _ = o.recognizerConfig(l.logger)
-		}
-		rec, err := recognizer.New(cfg)
+		rec, err := l.open(cfg)
 		l.load <- loaded{rec, err}
 	}()
 	return nil
+}
+
+// swapModels loads the models the config chooses now, off the loop,
+// and builds what the engine hears on them; the models loaded hear
+// until then. Flags choosing a model win over the config.
+func (l *loop) swapModels() {
+	e, o := l.e, l.o
+	switch {
+	case o == nil || o.parseOnly:
+		return
+	case o.flagsChooseModels():
+		e.log("info", "model_flags", "the config chooses other models, but this daemon's flags %q keep its own until it restarts", e.args)
+		return
+	case l.failed != nil:
+		l.failed = nil
+		l.start(o)
+		return
+	case l.load != nil:
+		l.reswap = true
+		return
+	}
+	cfg, caps, err := o.recognizerConfig(e.config, l.logger)
+	if err != nil {
+		e.log("error", "model_unavailable", "%v; still hearing with %s", err, e.modelDir)
+		return
+	}
+	l.swapping++
+	n := l.swapping
+	e.log("info", "model", "loading %s (%s mode)", cfg.ModelDir, cfg.Mode)
+	vocabularies := []recognizer.Vocabulary{{Asleep: true, Base: e.base}}
+	if names := e.heardNames(); len(names) > 0 {
+		vocabularies = append(vocabularies, e.vocabulary(names))
+	}
+	go func() {
+		rec, err := l.open(cfg)
+		if b, ok := rec.(recognizer.Builder); ok && err == nil {
+			for _, v := range vocabularies {
+				if _, err = b.Build(v); err != nil {
+					err = fmt.Errorf("it cannot hear the grammars: %v", err)
+					rec.Close()
+					rec = nil
+					break
+				}
+			}
+		}
+		l.swaps <- swapped{rec: rec, caps: caps, dir: cfg.ModelDir, n: n, err: err}
+	}()
+}
+
+// swapped takes a recognizer loaded by swapModels, unless a later load
+// was asked for.
+func (l *loop) swapped(sw swapped) {
+	e := l.e
+	switch {
+	case sw.n != l.swapping:
+		if sw.rec != nil {
+			sw.rec.Close()
+		}
+	case sw.err != nil:
+		e.log("error", "model_unavailable", "loading %s: %v; still hearing with %s", sw.dir, sw.err, e.modelDir)
+	default:
+		e.log("info", "model", "hearing with %s (%s mode)", sw.dir, sw.caps.Mode)
+		e.swapRecognizer(sw.rec, sw.caps, sw.dir)
+	}
 }
 
 // ready takes the models loaded, opens the input and answers what
@@ -126,7 +204,7 @@ func (l *loop) ready(ld loaded) bool {
 // waitsForModels says a message waits until the models are loaded:
 // all but what is answered without them.
 func (l *loop) waitsForModels(m protocol.Message) bool {
-	return l.load != nil && (m.IsRequest() || m.IsNotification()) && !answeredFirst(m)
+	return (l.load != nil || l.failed != nil) && (m.IsRequest() || m.IsNotification()) && !answeredFirst(m)
 }
 
 func (l *loop) stop() {
@@ -166,13 +244,25 @@ func (l *loop) run(closed func(event) bool) int {
 				l.queued = append(l.queued, ev)
 			default:
 				e.handle(ev.s, ev.m)
+				if l.failed != nil && ev.m.Method == "initialize" {
+					e.send(ev.s, "log", protocol.Log{Level: "error", Code: "model_unavailable", Message: l.failed.Error()})
+				}
 			}
-		case msg := <-l.progress:
-			e.log("info", "setup", "%s", msg)
 		case ld := <-l.load:
+			if ld.err != nil && e.daemon {
+				l.load, l.failed = nil, ld.err
+				e.log("error", "model_unavailable", "%v", ld.err)
+				continue
+			}
 			if !l.ready(ld) {
 				return 1
 			}
+			if l.reswap {
+				l.reswap = false
+				l.swapModels()
+			}
+		case sw := <-l.swaps:
+			l.swapped(sw)
 		case r := <-e.builds:
 			e.finished(r)
 		case r := <-e.overlapsFound:

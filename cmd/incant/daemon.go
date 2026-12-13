@@ -112,6 +112,7 @@ func runDaemon(args []string) int {
 	e.daemon, e.args, e.started = true, args, time.Now()
 	e.silence, e.hungAfter = o.silence, o.hungAfter
 	stamp := ""
+	var l *loop
 	reload := func() {
 		now := configStamp()
 		if now == stamp {
@@ -123,7 +124,9 @@ func runDaemon(args []string) int {
 			logger.Printf("reading the config: %v", err)
 			return
 		}
-		e.configChanged(c)
+		if e.configChanged(c) && l != nil {
+			l.swapModels()
+		}
 	}
 	reload()
 
@@ -131,7 +134,7 @@ func runDaemon(args []string) int {
 	var sessions sync.WaitGroup
 	go accept(ln, e, logger, events, &sessions)
 
-	l := &loop{e: e, events: events, logger: logger, fetch: true}
+	l = &loop{e: e, events: events, logger: logger}
 	l.start(&o)
 	idleSince := time.Now()
 	l.onTick = func() string {
@@ -250,9 +253,11 @@ func (q *queueWriter) close() {
 }
 
 // configChanged takes Incant's config as read again: approvals, debug,
-// limits, the order of global grammars and the user's base.
-func (e *engine) configChanged(c config) {
+// limits, the order of global grammars, the user's base and the models
+// chosen, saying whether those changed.
+func (e *engine) configChanged(c config) (models bool) {
 	old := e.config
+	e.config.Model, e.config.Mode, e.config.Dictation = c.Model, c.Mode, c.Dictation
 	e.config.Approved, e.config.Debug, e.config.Limits, e.config.GlobalOrder = c.Approved, c.Debug, c.Limits, c.GlobalOrder
 	e.logWords = c.Debug
 	if !slices.Equal(old.Approved, c.Approved) {
@@ -271,6 +276,9 @@ func (e *engine) configChanged(c config) {
 		}
 		e.submit(ch)
 	}
+	// The config's fields, not chosen(): a default added since the daemon
+	// started is on disk for both.
+	return old.Model != c.Model || old.Mode != c.Mode || old.Dictation != c.Dictation
 }
 
 func sameChange(a, b grammar.BaseChange) bool {

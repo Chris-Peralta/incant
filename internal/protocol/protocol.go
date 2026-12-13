@@ -365,6 +365,9 @@ type State struct {
 	Sensitive      bool     `json:"sensitive"`
 	Focused        bool     `json:"focused"`
 	Changed        []string `json:"changed,omitempty"`
+	// Capabilities are the engine's new ones, only when Changed names
+	// them: a daemon swapped its model.
+	Capabilities *Capabilities `json:"capabilities,omitempty"`
 }
 
 // Status is what status answers any connection, before initialize: the

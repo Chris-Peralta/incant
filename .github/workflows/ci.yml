@@ -20,6 +20,7 @@ jobs:
       - run: tools/check.sh
       - run: tools/build-dist.sh
       - run: tools/smoke-dist.sh
+      - run: tools/model-dist.sh
       # Incant's own measurement directory, rendered clean and scored
       # against its gates by the tools a command set measures with.
       - run: tools/measure.sh testdata/minimal commands
@@ -40,7 +41,8 @@ jobs:
       - run: go vet ./internal/daemon ./internal/protocol ./internal/peer
       - run: go test -count=1 ./internal/daemon ./internal/protocol ./internal/peer
   # macOS: Incant builds, finds its libraries from a copied directory,
-  # decodes a clip from a file, and Incant.app starts as the daemon.
+  # decodes a clip from a file, Incant.app starts as the daemon, and
+  # incant model lists and adds from a mirror.
   # Runners have no microphone to grant.
   macos:
     strategy:
@@ -69,3 +71,4 @@ jobs:
           trap 'mv "$RUNNER_TEMP/hidden" "$lib"' EXIT
           tools/smoke-dist.sh
           tools/macos/check-app.sh
+          tools/model-dist.sh

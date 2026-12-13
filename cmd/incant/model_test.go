@@ -1,0 +1,696 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/daemon"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
+)
+
+// store is a user's models, config and cache, and a mirror of the
+// release to add from.
+type store struct {
+	t                    *testing.T
+	models, mirror, conf string
+}
+
+func newStore(t *testing.T) *store {
+	data := t.TempDir()
+	s := &store{t: t, models: filepath.Join(data, "models"), mirror: t.TempDir(), conf: t.TempDir()}
+	os.Mkdir(s.models, 0o755)
+	t.Setenv("INCANT_DATA_DIR", data)
+	t.Setenv("INCANT_CONFIG_DIR", s.conf)
+	t.Setenv("INCANT_CACHE_DIR", t.TempDir())
+	t.Setenv(daemon.RuntimeVar, t.TempDir()) // no daemon of the user's answers
+	checked, pins := checkModel, pinned
+	checkModel = func(recognizer.Config) error { return nil }
+	pinned = map[string]string{}
+	t.Cleanup(func() { checkModel, pinned = checked, pins })
+	return s
+}
+
+// model makes a model's directory, of files with these names, in dir.
+func (s *store) model(dir, name string, files ...string) string {
+	p := filepath.Join(dir, name)
+	for _, f := range files {
+		os.MkdirAll(filepath.Dir(filepath.Join(p, f)), 0o755)
+		os.WriteFile(filepath.Join(p, f), []byte(f), 0o644)
+	}
+	return p
+}
+
+var (
+	ctcFiles        = []string{"model.onnx", "tokens.txt"}
+	transducerFiles = []string{"encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"}
+	moonshineFiles  = []string{"encoder_model.ort", "decoder_model_merged.ort", "tokens.txt"}
+)
+
+// publish puts a model's archive in the mirror, its files under its
+// name, and lists every file of the mirror in checksum.txt.
+func (s *store) publish(name string, files ...string) {
+	s.t.Helper()
+	if _, err := exec.LookPath("bzip2"); err != nil {
+		s.t.Skip("no bzip2 to make an archive with")
+	}
+	src := s.t.TempDir()
+	s.model(src, name, files...)
+	archive := filepath.Join(s.mirror, name+".tar.bz2")
+	if out, err := exec.Command("tar", "cjf", archive, "-C", src, name).CombinedOutput(); err != nil {
+		s.t.Fatalf("%v: %s", err, out)
+	}
+	s.sums()
+}
+
+func (s *store) publishVAD() {
+	os.WriteFile(filepath.Join(s.mirror, vadName), []byte("vad"), 0o644)
+	s.sums()
+}
+
+func (s *store) sums() {
+	var b strings.Builder
+	entries, _ := os.ReadDir(s.mirror)
+	for _, e := range entries {
+		if e.Name() != "checksum.txt" {
+			data, _ := os.ReadFile(filepath.Join(s.mirror, e.Name()))
+			h := sha256.Sum256(data)
+			fmt.Fprintf(&b, "%s\t%s\n", e.Name(), hex.EncodeToString(h[:]))
+		}
+	}
+	os.WriteFile(filepath.Join(s.mirror, "checksum.txt"), []byte(b.String()), 0o644)
+}
+
+// incant runs incant model with args, answering its questions from in.
+func (s *store) incant(in string, args ...string) (string, error) {
+	var out, errs bytes.Buffer
+	m := modelIO{in: bufio.NewReader(strings.NewReader(in)), out: &out, err: &errs}
+	code := m.run(args[0], args[1:])
+	var err error
+	if code != 0 {
+		err = fmt.Errorf("exit %d: %s", code, errs.String())
+	}
+	return out.String() + errs.String(), err
+}
+
+func (s *store) config() config {
+	c, err := loadConfig()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return c
+}
+
+// files are the names in the user's models directory, but the lock.
+func (s *store) files() []string {
+	entries, _ := os.ReadDir(s.models)
+	var out []string
+	for _, e := range entries {
+		if e.Name() != ".add.lock" {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+func TestListShowsEachModelWithItsModeAndTheChosenOnes(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-streaming-ctc", ctcFiles...)
+	s.model(s.models, "a-streaming-zipformer", transducerFiles...)
+	s.model(s.models, "some-transducer", transducerFiles...)
+	s.model(s.models, "parakeet-big", transducerFiles...)
+	s.model(s.models, "notes", "README.md")
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	updateConfig(func(c *config) { c.Model, c.Mode, c.Dictation = "a-streaming-ctc", "ctc", "parakeet-big" })
+	out, err := s.incant("", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][]string{
+		{"*", "a-streaming-ctc", "ctc", "command model, ctc mode"},
+		{"a-streaming-zipformer", "hotwords"},
+		{"some-transducer", "hotwords/offline/dictation"},
+		{"*", "parakeet-big", "dictation", "dictation model"},
+		{"notes", "unknown (no mode in incant " + version + ")"},
+		{vadName, "vad"},
+	} {
+		if !slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
+			return !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(l, w) })
+		}) {
+			t.Errorf("no line with %q in:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "*") != 2 {
+		t.Errorf("marked other than the two chosen:\n%s", out)
+	}
+}
+
+func TestListWithNothingInstalledPrintsTheAddCommands(t *testing.T) {
+	s := newStore(t)
+	out, err := s.incant("", "list")
+	if err != nil || !strings.Contains(out, "incant model add "+defaultModel) || !strings.Contains(out, "incant model add "+defaultDictation) {
+		t.Errorf("%v:\n%s", err, out)
+	}
+}
+
+func TestTheOfflineModesCheckedModelsAreSetWithIt(t *testing.T) {
+	s := newStore(t)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	s.model(s.models, offlineChecked[0], transducerFiles...)
+	s.model(s.models, offlineChecked[1], moonshineFiles...)
+	for _, name := range offlineChecked {
+		if out, err := s.incant("", "set", name); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if c := s.config(); c.Model != name || c.Mode != "offline" {
+			t.Errorf("set %s: %+v", name, c)
+		}
+	}
+}
+
+func TestSetRefusesWhatCannotHear(t *testing.T) {
+	s := newStore(t)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	s.model(s.models, "a-transducer", transducerFiles...)
+	s.model(s.models, "notes", "README.md")
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"set", "absent"}, "incant model add absent"},
+		{[]string{"set", "notes"}, "a newer Incant may run"},
+		{[]string{"set", "a-transducer"}, "-mode"},
+		{[]string{"set", "-mode", "ctc", "a-transducer"}, "only hotwords or offline"},
+		{[]string{"set", "-dictation", "a-ctc"}, "encoder*.onnx"},
+	} {
+		if out, err := s.incant("", c.args...); err == nil || !strings.Contains(out, c.says) {
+			t.Errorf("%v: %v, %s", c.args, err, out)
+		}
+	}
+	checkModel = func(recognizer.Config) error { return fmt.Errorf("the tokens cannot spell %q", "wake") }
+	if out, err := s.incant("", "set", "a-ctc"); err == nil || !strings.Contains(out, "cannot spell") {
+		t.Errorf("a model that fails to load: %v, %s", err, out)
+	}
+	if c := s.config(); c.Model != "" {
+		t.Errorf("saved %+v", c)
+	}
+}
+
+func TestAnsweringNoInstallsNothing(t *testing.T) {
+	s := newStore(t)
+	s.publish("a-streaming-ctc", ctcFiles...)
+	out, err := s.incant("n\n", "add", "-mirror", s.mirror, "a-streaming-ctc")
+	if err != nil || !strings.Contains(out, filepath.Join(s.mirror, "a-streaming-ctc.tar.bz2")) {
+		t.Errorf("%v: %s", err, out)
+	}
+	if got := s.files(); len(got) != 0 {
+		t.Errorf("installed %v", got)
+	}
+}
+
+func TestTheFirstCommandModelBringsTheVADAndIsSet(t *testing.T) {
+	s := newStore(t)
+	s.publish("a-streaming-ctc", append(ctcFiles, "test_wavs/0.wav")...)
+	s.publishVAD()
+	out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, "a-streaming-ctc")
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !strings.Contains(out, filepath.Join(s.mirror, vadName)) {
+		t.Errorf("did not say it fetches the VAD:\n%s", out)
+	}
+	if got := s.files(); !slices.Equal(got, []string{"a-streaming-ctc", vadName}) {
+		t.Errorf("installed %v", got)
+	}
+	if !exists(filepath.Join(s.models, "a-streaming-ctc", "test_wavs", "0.wav")) {
+		t.Error("an archive's file was left out")
+	}
+	if c := s.config(); c.Model != "a-streaming-ctc" || c.Mode != "ctc" {
+		t.Errorf("not set: %+v", c)
+	}
+	if strings.Contains(out, "\r") {
+		t.Errorf("redrew a line without a terminal:\n%q", out)
+	}
+	s.publish("another-streaming-ctc", ctcFiles...)
+	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, "another-streaming-ctc"); err != nil ||
+		strings.Contains(out, vadName) || s.config().Model != "a-streaming-ctc" {
+		t.Errorf("a second model: %v, %+v\n%s", err, s.config(), out)
+	}
+}
+
+func TestADictationModelIsSetForDictation(t *testing.T) {
+	s := newStore(t)
+	s.publish("a-parakeet", transducerFiles...)
+	s.publishVAD()
+	out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, "a-parakeet")
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if c := s.config(); c.Dictation != "a-parakeet" || c.Model != "" {
+		t.Errorf("%+v", c)
+	}
+}
+
+func TestADownloadThatDoesNotMatchItsSumIsNotInstalled(t *testing.T) {
+	s := newStore(t)
+	s.publish("a-streaming-ctc", ctcFiles...)
+	s.publishVAD()
+	os.WriteFile(filepath.Join(s.mirror, "a-streaming-ctc.tar.bz2"), []byte("cut off"), 0o644)
+	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, "a-streaming-ctc"); err == nil || !strings.Contains(out, "SHA-256") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if got := s.files(); len(got) != 0 {
+		t.Errorf("left %v", got)
+	}
+}
+
+func TestAModelOfflineModeRunsBringsTheVAD(t *testing.T) {
+	s := newStore(t)
+	name := offlineChecked[0]
+	s.publish(name, transducerFiles...)
+	s.publishVAD()
+	out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, name)
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if c := s.config(); c.Model != name || c.Mode != "offline" || !exists(filepath.Join(s.models, vadName)) {
+		t.Errorf("%+v, %v: %s", c, s.files(), out)
+	}
+}
+
+func TestAPinnedFileTheReleaseChangedIsNotInstalled(t *testing.T) {
+	s := newStore(t)
+	s.publishVAD()
+	pinned[vadName] = strings.Repeat("0", 64)
+	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, vadName); err == nil || !strings.Contains(out, "pins") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if got := s.files(); len(got) != 0 {
+		t.Errorf("left %v", got)
+	}
+}
+
+func TestAMirrorOverPlainHTTPIsRefused(t *testing.T) {
+	s := newStore(t)
+	if out, err := s.incant("", "add", "-yes", "-mirror", "http://mirror.invalid/", vadName); err == nil || !strings.Contains(out, "https") {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// server serves the mirror, counting the requests for each file.
+func (s *store) server() (*httptest.Server, func(string) int) {
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[strings.TrimPrefix(r.URL.Path, "/")]++
+		mu.Unlock()
+		http.FileServer(http.Dir(s.mirror)).ServeHTTP(w, r)
+	}))
+	s.t.Cleanup(srv.Close)
+	return srv, func(f string) int { mu.Lock(); defer mu.Unlock(); return asked[f] }
+}
+
+func TestANameMissingFromTheChecksumsIsRefusedBeforeDownloading(t *testing.T) {
+	s := newStore(t)
+	s.publish("a-streaming-ctc", ctcFiles...)
+	os.WriteFile(filepath.Join(s.mirror, "checksum.txt"), nil, 0o644)
+	srv, asked := s.server()
+	if out, err := s.incant("", "add", "-yes", "-mirror", srv.URL, "a-streaming-ctc"); err == nil || !strings.Contains(out, "not in") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if n := asked("a-streaming-ctc.tar.bz2"); n != 0 {
+		t.Errorf("fetched the archive %d times", n)
+	}
+}
+
+func TestASecondAddWaitsForTheFirstAndDownloadsNothing(t *testing.T) {
+	s := newStore(t)
+	s.publishVAD()
+	var requests atomic.Int32
+	started, release := make(chan bool, 2), make(chan bool)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/"+vadName {
+			requests.Add(1)
+			started <- true
+			<-release
+		}
+		http.FileServer(http.Dir(s.mirror)).ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	var wg sync.WaitGroup
+	run := func() {
+		defer wg.Done()
+		if out, err := s.incant("", "add", "-yes", "-mirror", srv.URL, vadName); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+	}
+	wg.Add(2)
+	go run()
+	<-started
+	go run()
+	time.Sleep(200 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if n := requests.Load(); n != 1 {
+		t.Errorf("downloaded %d times", n)
+	}
+}
+
+func TestAddRemovesWhatAStoppedAddLeft(t *testing.T) {
+	s := newStore(t)
+	s.publishVAD()
+	os.MkdirAll(filepath.Join(s.models, ".unpack-1", "model"), 0o755)
+	os.WriteFile(filepath.Join(s.models, ".download-2"), []byte("half"), 0o644)
+	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, vadName); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got := s.files(); !slices.Equal(got, []string{vadName}) {
+		t.Errorf("left %v", got)
+	}
+}
+
+func TestRemoveRefusesTheChosenModelsAndTheVADTheyNeed(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	s.model(s.models, "spare", ctcFiles...)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	updateConfig(func(c *config) { c.Model, c.Mode = "a-ctc", "ctc" })
+	for _, name := range []string{"a-ctc", vadName} {
+		if out, err := s.incant("", "remove", name); err == nil {
+			t.Errorf("removed %s: %s", name, out)
+		}
+	}
+	if out, err := s.incant("", "remove", "spare"); err != nil || exists(filepath.Join(s.models, "spare")) {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+func TestAModeTheChosenModelCannotRunIsRefused(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, defaultModel, ctcFiles...)
+	l := &loop{e: newEngine(discard), logger: discard}
+	l.start(&options{mode: "hotwords"})
+	if ld := <-l.load; ld.err == nil || !strings.Contains(ld.err.Error(), "-model") {
+		t.Errorf("%v", ld.err)
+	}
+}
+
+func TestADictationModelNoLongerInstalledLeavesCommandsHeard(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	e := newEngine(discard)
+	e.configChanged(config{Model: "a-ctc", Mode: "ctc", Dictation: "gone"})
+	var opened recognizer.Config
+	l := &loop{e: e, logger: discard, open: func(c recognizer.Config) (recognizer.Recognizer, error) {
+		opened = c
+		return &fakeRecognizer{built: map[string]bool{}}, nil
+	}}
+	l.start(&options{})
+	if ld := <-l.load; ld.err != nil || opened.DictationModel != "" || e.caps.Dictation {
+		t.Errorf("%v, %+v", ld.err, opened)
+	}
+}
+
+func TestADaemonWithNoModelSaysHowToAddIt(t *testing.T) {
+	newStore(t)
+	o := &options{}
+	l := &loop{e: newEngine(discard), logger: discard}
+	l.start(o)
+	if ld := <-l.load; ld.err == nil || !strings.Contains(ld.err.Error(), "incant model add "+defaultModel) {
+		t.Errorf("%v", ld.err)
+	}
+}
+
+func TestSearchFiltersAndGuessesFromTheName(t *testing.T) {
+	s := newStore(t)
+	assets := []asset{
+		{"sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms.tar.bz2", 432e6},
+		{"sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2", 128e6},
+		{"sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", 482e6},
+		{"sherpa-onnx-zipformer-en-2023-04-01.tar.bz2", 300e6},
+		{"sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2", 80e6},
+		{"sherpa-onnx-non-streaming-ctc-en.tar.bz2", 80e6},
+		{"sherpa-onnx-rk3588-streaming-zipformer-en.tar.bz2", 90e6},
+		{"sherpa-onnx-streaming-ctc-en-qnn.tar.bz2", 90e6},
+		{vadName, 643854},
+		{"checksum.txt", 9000},
+		{"model.onnx", 9000},
+	}
+	data, _ := json.Marshal(assets)
+	os.WriteFile(filepath.Join(s.mirror, "assets.json"), data, 0o644)
+	srv, asked := s.server()
+	s.model(s.models, "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17", transducerFiles...)
+	out, err := s.incant("", "search", "-mirror", srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(name, g string) bool {
+		return slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
+			f := strings.Fields(strings.TrimPrefix(l, "*"))
+			return len(f) > 1 && f[0] == name && f[1] == g
+		})
+	}
+	for name, g := range map[string]string{
+		"sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms": "ctc",
+		"sherpa-onnx-streaming-zipformer-en-20M-2023-02-17":      "hotwords",
+		"sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8":             "dictation",
+		"sherpa-onnx-zipformer-en-2023-04-01":                    "dictation",
+		vadName:                                                  "vad",
+	} {
+		if !row(name, g) {
+			t.Errorf("no %s guessed %s:\n%s", name, g, out)
+		}
+	}
+	for _, hidden := range []string{"conformer-small", "non-streaming", "rk3588", "qnn", "checksum", "model.onnx"} {
+		if strings.Contains(out, hidden) {
+			t.Errorf("shows %s:\n%s", hidden, out)
+		}
+	}
+	if !strings.Contains(out, "2 more") || !strings.Contains(out, "* sherpa-onnx-streaming-zipformer-en-20M") {
+		t.Errorf("the hidden count or the installed mark:\n%s", out)
+	}
+	out, _ = s.incant("", "search", "-mirror", srv.URL, "-all", "CTC")
+	if !strings.Contains(out, "conformer-small") || strings.Contains(out, "zipformer") || strings.Contains(out, "qnn") {
+		t.Errorf("-all and a query:\n%s", out)
+	}
+	if n := asked("assets.json"); n != 1 {
+		t.Errorf("asked for the index %d times within a day", n)
+	}
+}
+
+// swapping is a loop whose engine hears with first, and which loads
+// the models the config chooses next as given.
+func swapping(t *testing.T, o *options, next recognizer.Recognizer, err error) (*client, *loop) {
+	return swappingTo(t, config{Model: "second", Mode: "ctc"}, o, next, err)
+}
+
+// swappingTo is swapping, the config choosing to.
+func swappingTo(t *testing.T, to config, o *options, next recognizer.Recognizer, err error) (*client, *loop) {
+	s := newStore(t)
+	for _, name := range []string{"first", "second"} {
+		s.model(s.models, name, ctcFiles...)
+	}
+	s.model(s.models, "dictation", transducerFiles...)
+	first := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, first)
+	c.e.caps = protocol.Capabilities{Recognizer: "sherpa", Mode: "ctc"}
+	c.e.configChanged(config{Model: "first", Mode: "ctc"})
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}}, nil)
+	l := &loop{e: c.e, logger: discard, o: o, swaps: make(chan swapped, 1),
+		open: func(recognizer.Config) (recognizer.Recognizer, error) { return next, err }}
+	if c.e.configChanged(to) {
+		l.swapModels()
+	}
+	return c, l
+}
+
+// capabilitiesTold are the capabilities each state c received carried.
+func capabilitiesTold(t *testing.T, c *client) []protocol.Capabilities {
+	var out []protocol.Capabilities
+	for _, m := range c.received() {
+		if m.Method != "state" {
+			continue
+		}
+		st := params[protocol.State](t, m)
+		if slices.Contains(st.Changed, "capabilities") && st.Capabilities != nil {
+			out = append(out, *st.Capabilities)
+		}
+	}
+	return out
+}
+
+func TestASwapThatChangesTheCapabilitiesTellsTheClients(t *testing.T) {
+	c, l := swappingTo(t, config{Model: "second", Mode: "ctc", Dictation: "dictation"}, &options{},
+		&fakeRecognizer{built: map[string]bool{}}, nil)
+	c.received()
+	l.swapped(<-l.swaps)
+	c.settle()
+	if told := capabilitiesTold(t, c); len(told) != 1 || !told[0].Dictation || told[0].Mode != "ctc" || len(told[0].Extensions) == 0 {
+		t.Errorf("told %+v", told)
+	}
+}
+
+func TestASwapThatChangesNoCapabilitySaysNothingOfThem(t *testing.T) {
+	c, l := swapping(t, &options{}, &fakeRecognizer{built: map[string]bool{}}, nil)
+	c.received()
+	l.swapped(<-l.swaps)
+	c.settle()
+	if told := capabilitiesTold(t, c); len(told) != 0 {
+		t.Errorf("told %+v", told)
+	}
+}
+
+func TestADaemonHearsWithTheModelChosenWithoutItsClientsLeaving(t *testing.T) {
+	second := &fakeRecognizer{built: map[string]bool{}}
+	c, l := swapping(t, &options{}, second, nil)
+	first := c.e.rec.(*fakeRecognizer)
+	if ms := methods(c.heard(first, "close tab", false)); !slices.Contains(ms, "phrase") {
+		t.Errorf("the model before did not hear while the next loaded: %v", ms)
+	}
+	l.swapped(<-l.swaps)
+	c.settle()
+	if ms := methods(c.heard(second, "close tab", false)); !slices.Contains(ms, "phrase") {
+		t.Errorf("the model chosen did not hear the client's grammar: %v", ms)
+	}
+	for start := time.Now(); !first.isClosed(); time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the model before was not closed")
+		}
+	}
+}
+
+func TestAModelThatFailsToLoadLeavesTheOneHearing(t *testing.T) {
+	c, l := swapping(t, &options{}, nil, fmt.Errorf("out of memory"))
+	l.swapped(<-l.swaps)
+	if !strings.Contains(c.log.String(), "out of memory") && !slices.ContainsFunc(c.received(), func(m protocol.Message) bool {
+		return m.Method == "log" && strings.Contains(params[protocol.Log](t, m).Message, "out of memory")
+	}) {
+		t.Error("did not say why")
+	}
+	if ms := methods(c.heard(c.e.rec.(*fakeRecognizer), "close tab", false)); !slices.Contains(ms, "phrase") {
+		t.Errorf("the model before stopped hearing: %v", ms)
+	}
+}
+
+func TestADaemonWhoseFlagsChooseItsModelKeepsIt(t *testing.T) {
+	c, l := swapping(t, &options{modelDir: "/a/model"}, &fakeRecognizer{built: map[string]bool{}}, nil)
+	select {
+	case <-l.swaps:
+		t.Error("loaded the config's model")
+	default:
+	}
+	if ms := methods(c.heard(c.e.rec.(*fakeRecognizer), "close tab", false)); !slices.Contains(ms, "phrase") {
+		t.Errorf("%v", ms)
+	}
+}
+
+func TestSetSaysWhenTheDaemonsFlagsKeepItsModel(t *testing.T) {
+	h := newHome(t)
+	for _, kv := range h.env() {
+		if k, v, _ := strings.Cut(kv, "="); k == daemon.RuntimeVar || strings.HasPrefix(k, "INCANT_") {
+			t.Setenv(k, v)
+		}
+	}
+	cmd := h.command(h.exe, nil, "connect", "-parse-only", "-detach=setsid", "-model=/a/model")
+	in, _ := cmd.StdinPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { in.Close(); cmd.Wait() }()
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := daemonStatus(); err == nil {
+			break
+		}
+		if time.Since(start) > 30*time.Second {
+			t.Fatal("no daemon")
+		}
+	}
+	var out bytes.Buffer
+	modelIO{out: &out}.tellDaemon()
+	if !strings.Contains(out.String(), "-model=/a/model") || !strings.Contains(out.String(), "keeps them") {
+		t.Errorf("%s", out.String())
+	}
+}
+
+func TestADaemonWithNoModelTellsItsClientsAndStaysUp(t *testing.T) {
+	h := newHome(t)
+	r := h.relay(h.exe, nil)
+	r.send(protocol.Message{ID: json.RawMessage("1"), Method: "initialize", Params: json.RawMessage(`{}`)})
+	for m := r.next(30 * time.Second); ; m = r.next(30 * time.Second) {
+		if m.Method == "log" && strings.Contains(params[protocol.Log](t, m).Message, "incant model add") {
+			break
+		}
+	}
+	time.Sleep(2 * time.Second)
+	if _, err := h.incant("status"); err != nil {
+		t.Errorf("the daemon exited: %v\n%s", err, h.log())
+	}
+}
+
+func TestADictationModelAddedWhileTheDaemonRunsIsLoaded(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "first", ctcFiles...)
+	c := newClient(t, &fakeRecognizer{built: map[string]bool{}})
+	c.e.caps = protocol.Capabilities{Recognizer: "sherpa", Mode: "ctc"}
+	c.e.configChanged(config{Model: "first", Mode: "ctc"})
+	c.initialize(protocol.InitializeParams{})
+	l := &loop{e: c.e, logger: discard, o: &options{}, swaps: make(chan swapped, 1),
+		open: func(recognizer.Config) (recognizer.Recognizer, error) {
+			return &fakeRecognizer{built: map[string]bool{}}, nil
+		}}
+	s.model(s.models, defaultDictation, transducerFiles...)
+	if c.e.configChanged(config{Model: "first", Mode: "ctc", Dictation: defaultDictation}) {
+		l.swapModels()
+	}
+	select {
+	case sw := <-l.swaps:
+		l.swapped(sw)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no model was loaded")
+	}
+	c.settle()
+	if told := capabilitiesTold(t, c); len(told) != 1 || !told[0].Dictation {
+		t.Errorf("told %+v", told)
+	}
+}
+
+func TestACommandSaidWhileASwappedModelBuildsIsHeardOnceItIsBuilt(t *testing.T) {
+	second := &fakeRecognizer{built: map[string]bool{}}
+	c, l := swapping(t, &options{}, second, nil)
+	sw := <-l.swaps
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs", "apps"}})
+	c.settle()
+	second.hold = make(chan struct{})
+	l.swapped(sw)
+	second.heard = []recognizer.Result{{Text: "close tab", Final: true, Seq: c.e.seq + 1}}
+	c.received()
+	c.e.audio(make([]float32, 160))
+	if slices.Contains(methods(c.received()), "phrase") {
+		t.Fatal("heard before the build")
+	}
+	close(second.hold)
+	c.settle()
+	if ms := methods(c.received()); !slices.Contains(ms, "phrase") {
+		t.Errorf("the command said during the build was lost: %v", ms)
+	}
+}

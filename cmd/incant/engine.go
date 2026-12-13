@@ -29,6 +29,10 @@ type engine struct {
 	logger *log.Logger
 	rec    recognizer.Recognizer
 	caps   protocol.Capabilities
+	// modelDir is the command model rec hears with; next a recognizer
+	// loaded to replace rec once no build runs on it.
+	modelDir string
+	next     *nextRecognizer
 
 	sessions  []*session
 	args      []string // the daemon's flags, which a relay compares with its own
@@ -207,7 +211,17 @@ func (e *engine) state(s *session, changed ...string) protocol.State {
 	if e.mic != nil {
 		st.Microphone = e.mic.Chosen()
 	}
+	if slices.Contains(changed, "capabilities") {
+		caps := e.capabilities()
+		st.Capabilities = &caps
+	}
 	return st
+}
+
+func (e *engine) capabilities() protocol.Capabilities {
+	caps := e.caps
+	caps.Extensions = grammar.Registered()
+	return caps
 }
 
 // changed tells every client which fields changed, and each whether it
@@ -556,10 +570,8 @@ func (e *engine) initialize(s *session, p protocol.InitializeParams) (any, *prot
 		e.answerWaiting()
 		e.syncInput()
 	}
-	caps := e.caps
-	caps.Extensions = grammar.Registered()
 	return protocol.InitializeResult{EngineVersion: version, ProtocolVersion: protocol.Version,
-		SchemaVersion: grammar.SchemaVersion, Capabilities: caps, State: e.state(s)}, nil
+		SchemaVersion: grammar.SchemaVersion, Capabilities: e.capabilities(), State: e.state(s)}, nil
 }
 
 // takeOver replaces an owner of the same client as s: an editor
@@ -820,6 +832,10 @@ func (e *engine) startBuild(b recognizer.Builder, v recognizer.Vocabulary, key s
 // takes back the changes it held.
 func (e *engine) finished(r buildResult) {
 	e.building = false
+	if n := e.next; n != nil {
+		e.next = nil
+		e.swapRecognizer(n.rec, n.caps, n.dir)
+	}
 	var held []*change
 	for _, c := range e.waiting {
 		if c.seq <= r.upTo {
@@ -845,6 +861,40 @@ func (e *engine) finished(r buildResult) {
 	}
 	e.answerWaiting()
 	e.drain()
+}
+
+// nextRecognizer is a recognizer waiting to replace the engine's.
+type nextRecognizer struct {
+	rec  recognizer.Recognizer
+	caps protocol.Capabilities
+	dir  string
+}
+
+// swapRecognizer hears with rec in place of the recognizer hearing,
+// which it closes, once no build runs on that one. What the clients
+// hear stays: rec is given the engine's vocabulary.
+func (e *engine) swapRecognizer(rec recognizer.Recognizer, caps protocol.Capabilities, dir string) {
+	if e.building {
+		if e.next != nil {
+			e.next.rec.Close()
+		}
+		e.next = &nextRecognizer{rec, caps, dir}
+		return
+	}
+	old := e.rec
+	e.rec, e.modelDir = rec, dir
+	if e.caps.Mode != caps.Mode || e.caps.Dictation != caps.Dictation {
+		e.caps.Mode, e.caps.Dictation = caps.Mode, caps.Dictation
+		e.changed("capabilities")
+	}
+	// Nothing is heard until the new recognizer is switched to: awake,
+	// audio is held meanwhile.
+	e.listening, e.listened, e.heardListen = false, "", nil
+	if err := e.relisten(); err != nil {
+		e.badVocabulary(err)
+	}
+	// Closing waits for its warming builds, which the loop need not.
+	go old.Close()
 }
 
 // switchTo listens with what the state says, unless it does already.

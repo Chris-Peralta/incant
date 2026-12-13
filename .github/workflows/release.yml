@@ -1,6 +1,6 @@
 # Run by hand on main to release, choosing patch, minor or major: the
 # version in cmd/incant/main.go goes up by that part, and per platform
-# incant is built with its libraries (incant setup downloads the
+# incant is built with its libraries (incant model add downloads the
 # models). Once every build passes, the release job commits the version,
 # tags v<version>, and publishes the archives with SHA256SUMS, which
 # names the release on its first line and is signed (ssh-keygen,

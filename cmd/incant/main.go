@@ -21,17 +21,8 @@ import (
 
 var version = "0.0.4"
 
-const defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
-
 // levelSeconds is how much audio an input level report covers.
 const levelSeconds = 5
-
-var defaultModels = map[string]string{
-	"kws":      "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
-	"hotwords": "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17",
-	"ctc":      "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
-	"offline":  "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
-}
 
 // options are the engine's flags, which stdio and the daemon take, and
 // connect passes to a daemon it starts.
@@ -45,8 +36,8 @@ type options struct {
 }
 
 func (o *options) flags(fs *flag.FlagSet) {
-	fs.StringVar(&o.mode, "mode", "ctc", "recognizer mode: ctc, kws, hotwords or offline")
-	fs.StringVar(&o.modelDir, "model", "", "model directory (default: <default model for mode> in the models directory)")
+	fs.StringVar(&o.mode, "mode", "", "recognizer mode for this run: ctc, kws, hotwords or offline (default: the one incant model set chose)")
+	fs.StringVar(&o.modelDir, "model", "", "model directory for this run (default: the one incant model set chose, else "+defaultModel+")")
 	fs.StringVar(&o.bpe, "bpe-model", "", "sentencepiece model, if the model directory lacks bpe.model")
 	fs.StringVar(&o.vadModel, "vad-model", "", "Silero VAD model for the hotwords, ctc and offline modes (default: silero_vad.onnx in the models directory)")
 	fs.IntVar(&o.threads, "threads", 2, "recognizer threads")
@@ -55,7 +46,7 @@ func (o *options) flags(fs *flag.FlagSet) {
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
 	fs.Float64Var(&o.margin, "switch-margin", 0.05, "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest")
-	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words (default: "+defaultDictation+" in the models directory, if present; none: use the command graph)")
+	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words, for this run (default: the one incant model set chose, else "+defaultDictation+" if installed; none: use the command graph)")
 	fs.StringVar(&o.graphCache, "graph-cache", "", "directory keeping built graphs across runs (default: incant/graphs in the user's cache directory; none: keep none)")
 	fs.BoolVar(&o.parseOnly, "parse-only", false, "load no model and open no microphone: only take grammars and answer parse requests")
 	fs.DurationVar(&o.hungAfter, "hung-after", 30*time.Second, "how long an owner may answer nothing, a ping included, while a phrase waits, before it gets no more and Incant sleeps; 0 never")
@@ -82,7 +73,7 @@ Commands:
   base        show the base vocabulary, or change it: incant base [wake <words> | rename <word> <to> | reset]
   conformance check a grammar's parses against cases: incant conformance [VOCABULARY] CASES
   lint        warn of a grammar's words and templates before measuring: incant lint GRAMMAR
-  setup       download the models into Incant's data directory
+  model       find, add, list, set and remove models: incant model -h
   endpoint    print the daemon's socket, starting the daemon if none answers
   stdio       run the engine on this process's stdin and stdout, without a daemon
   daemon      run the daemon (connect starts it)
@@ -127,8 +118,8 @@ func main() {
 		code = runConformance(args)
 	case "lint":
 		code = runLint(args)
-	case "setup":
-		code = runSetup(args)
+	case "model":
+		code = runModel(args)
 	case "version", "-version", "--version":
 		fmt.Printf("incant %s, protocol %d\n", version, protocol.Version)
 	case "help", "-h", "-help", "--help":
@@ -224,7 +215,7 @@ func selfExe() (string, error) {
 
 // modelsDirs are where models are looked for: next to the binary, or
 // to its app bundle on macOS, as a development build keeps them, then
-// Incant's data directory, where incant setup puts them.
+// Incant's data directory, where incant model add puts them.
 func modelsDirs() []string {
 	exe, _ := selfExe()
 	beside := filepath.Dir(exe)
@@ -250,23 +241,39 @@ func modelPath(name string) string {
 	return filepath.Join(dirs[len(dirs)-1], name)
 }
 
-// recognizerConfig is what the engine loads, from the flags.
-func (o *options) recognizerConfig(logger *log.Logger) (recognizer.Config, protocol.Capabilities) {
-	dir := o.modelDir
-	if dir == "" {
-		dir = modelPath(defaultModels[o.mode])
+// recognizerConfig is what the engine loads: the flags, else what c
+// chooses.
+func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Config, protocol.Capabilities, error) {
+	ch := c.chosen()
+	mode, dir := o.mode, o.modelDir
+	switch {
+	case dir != "" && mode == "":
+		if mode, _ = readModel(dir).commandMode(""); mode == "" {
+			mode = defaultMode
+		}
+	case dir == "":
+		dir = modelPath(ch.model)
+		if !exists(dir) {
+			return recognizer.Config{}, protocol.Capabilities{}, noModel(ch.model)
+		}
+		if mode == "" {
+			mode = ch.mode
+		} else if _, err := readModel(dir).commandMode(mode); err != nil {
+			return recognizer.Config{}, protocol.Capabilities{}, fmt.Errorf("-mode %s needs -model: %v", mode, err)
+		}
 	}
 	vad := o.vadModel
 	if vad == "" {
-		vad = modelPath("silero_vad.onnx")
+		vad = modelPath(vadName)
 	}
 	dict := o.dict
 	switch {
 	case dict == "none":
 		dict = ""
-	case dict == "":
-		if p := modelPath(defaultDictation); exists(p) {
-			dict = p
+	case dict == "" && ch.dictation != "":
+		if dict = modelPath(ch.dictation); !exists(dict) {
+			logger.Printf("the dictation model %s is not installed: hearing without dictation", ch.dictation)
+			dict = ""
 		}
 	}
 	if dict != "" {
@@ -282,10 +289,16 @@ func (o *options) recognizerConfig(logger *log.Logger) (recognizer.Config, proto
 		}
 	}
 	return recognizer.Config{
-		Mode: o.mode, ModelDir: dir, BPEModel: o.bpe, VADModel: vad, Int8: true, Threads: o.threads,
+		Mode: mode, ModelDir: dir, BPEModel: o.bpe, VADModel: vad, Int8: true, Threads: o.threads,
 		TrailingSilence: float32(o.silence), Threshold: float32(o.thresh), KeywordsScore: float32(o.score),
 		SwitchMargin: float32(o.margin), DictationModel: dict, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
-	}, protocol.Capabilities{Recognizer: "sherpa", Mode: o.mode, FrontEnd: o.frontEnd, Dictation: dict != ""}
+	}, protocol.Capabilities{Recognizer: "sherpa", Mode: mode, FrontEnd: o.frontEnd, Dictation: dict != ""}, nil
+}
+
+// flagsChooseModels says the flags choose a model or mode, which win
+// over the config.
+func (o *options) flagsChooseModels() bool {
+	return o.mode != "" || o.modelDir != "" || o.dict != ""
 }
 
 func exists(path string) bool {

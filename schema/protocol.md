@@ -382,7 +382,7 @@ error, the client's to keep.
 | `phrase` | notification to the client of `incant stdio -vocabulary` before its `initialize` | as to an owner |
 | `rejected` | notification | `text`, `startMs`, `endMs` |
 | `partial` | notification | `text` |
-| `state` | notification | `asleep`, `muted`, `pushToTalk`, `held`, `microphone`, `microphoneOpen`, `approved`, `owner`, `sensitive`, `focused`, `changed` |
+| `state` | notification | `asleep`, `muted`, `pushToTalk`, `held`, `microphone`, `microphoneOpen`, `approved`, `owner`, `sensitive`, `focused`, `changed`; `capabilities` when `changed` names them |
 | `audioLevel` | notification | `peakDb`, `speechDb`, `noiseDb`, `clipped`, `problems`, `requested` |
 | `log` | notification | `level` (`info`, `warning` or `error`), `code`, `message` |
 | `ping` | request to an owner | none; any reply |
@@ -411,7 +411,10 @@ heard once the wait ends. The speech is held, not dropped.
 
 `changed` lists the fields that changed, to read their new values from
 the same message, and `base` when the base did; `initialize`'s `state`
-has none. `microphone` is the device chosen. `microphoneOpen` is false
+has none. When it names `capabilities`, the message carries the
+engine's new ones, as `initialize` gives them: a daemon whose model
+the user swapped (`incant model set`) may have gained or lost its
+dictation model, or run another mode. `microphone` is the device chosen. `microphoneOpen` is false
 while muted, with no microphone (`-parse-only`, `-input`), and in a
 daemon with no approved owner connected.
 
@@ -427,14 +430,22 @@ hears is compiled.
 the five seconds after a `checkAudio` (`requested`). Its `problems` are
 among `clipping`, `quiet`, `noisy` and `no_speech`.
 
+A daemon that cannot load its models at start stays up: it answers
+`initialize`, then sends that client a `model_unavailable` log, and
+holds the client's other messages until the user's config chooses
+models it can load.
+
 `log` codes include `mic_unavailable`, `mic_silent` (only digital
 silence for 3 s), `input_unavailable`, `model_unavailable`,
 `bad_vocabulary`, `recognizer_failed`, `record_failed`, `config`,
-`client_hung`, `overlap`, and two `info` codes:
+`client_hung`, `overlap`, and three `info` codes:
 
 - `input_finished`: an engine reading a file (`-input`) has heard it to
   its end;
-- `setup`: a daemon is downloading models missing at its first start.
+- `model`: a daemon is loading the model the user chose, or hears with
+  it now;
+- `model_flags`: the user chose another model, which this daemon's flags
+  keep it from loading.
 
 ## Examples
 

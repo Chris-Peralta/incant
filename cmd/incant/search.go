@@ -1,0 +1,166 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// releaseAPI is the GitHub API's asr-models release.
+const releaseAPI = "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/asr-models"
+
+// asset is a file of the release.
+type asset struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// index is the release's assets, as cached.
+type index struct {
+	Fetched time.Time `json:"fetched"`
+	Assets  []asset   `json:"assets"`
+}
+
+// npuBuild matches the archives built for an NPU, which cannot load
+// here: Rockchip's are named by their chip, rk3588 say.
+var npuBuild = regexp.MustCompile(`rknn|rk3\d|ascend|qnn|axera`)
+
+// guess is the mode a release file's name suggests, leaning towards
+// showing it: "" for a file that cannot load, "?" for none.
+func guess(file string) string {
+	if file == vadName {
+		return "vad"
+	}
+	name, ok := strings.CutSuffix(strings.ToLower(file), ".tar.bz2")
+	if !ok || npuBuild.MatchString(name) {
+		return ""
+	}
+	streaming := strings.Contains(name, "streaming") && !strings.Contains(name, "non-streaming")
+	switch {
+	case streaming && strings.Contains(name, "ctc"):
+		return "ctc"
+	case streaming && strings.Contains(name, "zipformer"):
+		return "hotwords"
+	case strings.Contains(name, "transducer"), strings.Contains(name, "parakeet"),
+		!streaming && strings.Contains(name, "zipformer"):
+		return "dictation"
+	}
+	return "?"
+}
+
+func (m modelIO) search(args []string) error {
+	fs := flag.NewFlagSet("search", flag.ContinueOnError)
+	all := fs.Bool("all", false, "also list the archives whose name suggests no mode")
+	refresh := fs.Bool("refresh", false, "fetch the release's index again, though the cached one is under a day old")
+	mirror := fs.String("mirror", "", "read the index from this URL or directory's assets.json instead of GitHub's API")
+	query, err := m.flags(fs, args, "incant model search [-all] [-refresh] [query]")
+	if err != nil {
+		return err
+	}
+	idx, err := m.index(source(*mirror), *refresh)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for _, models := range installedModels() {
+		for _, md := range models {
+			have[md.name] = true
+		}
+	}
+	hidden := 0
+	for _, a := range idx.Assets {
+		g := guess(a.Name)
+		name := strings.TrimSuffix(a.Name, ".tar.bz2")
+		if g == "" || !strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
+			continue
+		}
+		if g == "?" && !*all {
+			hidden++
+			continue
+		}
+		mark := " "
+		if have[name] {
+			mark = "*"
+		}
+		fmt.Fprintf(m.out, "%s %-78s %-9s %8s\n", mark, name, g, mb(a.Size))
+	}
+	if hidden > 0 {
+		fmt.Fprintf(m.out, "%d more whose name suggests no mode: incant model search -all\n", hidden)
+	}
+	fmt.Fprintf(m.out, "* installed. Index of %s; add one with incant model add <name>\n", idx.Fetched.Local().Format("2006-01-02 15:04"))
+	return nil
+}
+
+// index is the release's assets: the cache when under a day old, else
+// fetched, else the cache however old.
+func (m modelIO) index(src source, refresh bool) (index, error) {
+	var cached index
+	p := ""
+	if d, err := cacheDir(); err == nil {
+		p = filepath.Join(d, "asr-models.json")
+		if data, err := os.ReadFile(p); err == nil {
+			json.Unmarshal(data, &cached)
+		}
+	}
+	if !refresh && len(cached.Assets) > 0 && time.Since(cached.Fetched) < 24*time.Hour {
+		return cached, nil
+	}
+	fresh, err := fetchIndex(src)
+	if err != nil {
+		if len(cached.Assets) > 0 {
+			fmt.Fprintf(m.err, "incant model search: %v; using the index of %s\n", err, cached.Fetched.Local().Format("2006-01-02"))
+			return cached, nil
+		}
+		return index{}, err
+	}
+	if p != "" {
+		if data, err := json.Marshal(fresh); err == nil && os.MkdirAll(filepath.Dir(p), 0o700) == nil {
+			os.WriteFile(p, data, 0o600)
+		}
+	}
+	return fresh, nil
+}
+
+// fetchIndex reads the release's assets, 100 a page, or a mirror's
+// assets.json.
+func fetchIndex(src source) (index, error) {
+	idx := index{Fetched: time.Now()}
+	if src != "" {
+		r, _, err := src.open("assets.json")
+		if err != nil {
+			return idx, err
+		}
+		defer r.Close()
+		return idx, json.NewDecoder(r).Decode(&idx.Assets)
+	}
+	var release struct {
+		AssetsURL string `json:"assets_url"`
+	}
+	if err := getJSON(releaseAPI, &release); err != nil {
+		return idx, err
+	}
+	for page := 1; ; page++ {
+		var assets []asset
+		if err := getJSON(fmt.Sprintf("%s?per_page=100&page=%d", release.AssetsURL, page), &assets); err != nil {
+			return idx, err
+		}
+		idx.Assets = append(idx.Assets, assets...)
+		if len(assets) < 100 {
+			return idx, nil
+		}
+	}
+}
+
+func getJSON(url string, v any) error {
+	resp, err := httpGet(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(resp.Body).Decode(v)
+}
