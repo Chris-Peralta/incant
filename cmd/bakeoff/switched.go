@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 // switched compares two runs of the same clips: A with a graph of the

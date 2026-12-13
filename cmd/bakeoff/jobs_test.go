@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 func TestCISetDecodesEachClipWithItsVocabulary(t *testing.T) {

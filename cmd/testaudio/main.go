@@ -21,8 +21,8 @@ import (
 	"slices"
 	"strings"
 
-	"voxmacs/helper/testset"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/testset"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 var (

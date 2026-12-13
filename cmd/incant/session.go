@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"voxmacs/helper/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
 // session is one client's connection to the engine.

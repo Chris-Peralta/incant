@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/internal/fixture"
+	"github.com/Chris-Peralta/incant/internal/fixture"
 )
 
 // accepts is whether g takes words from state s.

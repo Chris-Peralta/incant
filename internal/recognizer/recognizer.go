@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 const Rate = 16000

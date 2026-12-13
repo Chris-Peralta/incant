@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/fixture"
-	_ "voxmacs/helper/meanings" // registers meanings/1
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/fixture"
+	_ "github.com/Chris-Peralta/incant/meanings" // registers meanings/1
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 // core is a grammar of the core schema alone, from JSON as a client in

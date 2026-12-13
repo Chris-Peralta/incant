@@ -6,7 +6,7 @@ import (
 	"io"
 	"time"
 
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 const (

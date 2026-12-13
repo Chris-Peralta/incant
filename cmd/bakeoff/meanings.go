@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 // meaningScore scores runs by the commands their emissions parse into,

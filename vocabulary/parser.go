@@ -1,8 +1,8 @@
 package vocabulary
 
 import (
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/meanings"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/meanings"
 )
 
 // Parser names the command of a phrase in one vocabulary of a

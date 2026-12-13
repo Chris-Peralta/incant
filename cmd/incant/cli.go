@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/protocol"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
 // daemonStatus asks a running daemon its status, starting none.

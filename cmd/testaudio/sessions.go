@@ -13,7 +13,7 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 // Session is a hand-written end-to-end scenario in testdata/sessions.
@@ -24,7 +24,7 @@ type Session struct {
 	Hats        [][]any         `json:"hats"`
 	Steps       []SessionStep   `json:"steps"`
 	Expect      json.RawMessage `json:"expect"`
-	// Setup is Elisp the end-to-end run evaluates before voxmacs starts.
+	// Setup is Elisp the end-to-end run evaluates before the client starts listening.
 	Setup string `json:"setup,omitempty"`
 	// Filled in when rendered.
 	Wake  string        `json:"wake,omitempty"`

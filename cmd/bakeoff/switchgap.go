@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math/rand"
 
-	"voxmacs/helper/internal/wav"
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/internal/wav"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 var gaps = []int{150, 300}

@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/meanings"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/meanings"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 const conformanceUsage = `usage: incant conformance [-sent FILE] [VOCABULARY] CASES

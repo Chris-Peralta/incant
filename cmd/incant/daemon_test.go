@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/protocol"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
 // The test binary is incant too, run as a client's relay and as the

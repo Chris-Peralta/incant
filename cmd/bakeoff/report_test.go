@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"voxmacs/helper/internal/fixture"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/internal/fixture"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 func TestPoissonUpperBound(t *testing.T) {

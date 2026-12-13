@@ -1,16 +1,17 @@
 package grammar_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 func lint(t *testing.T, g grammar.Grammar, enc grammar.Encoder) []string {
 	t.Helper()
-	ws, err := grammar.Lint(base.Default(), g, enc)
+	ws, err := grammar.Lint(base.Default(), g, grammar.LintOptions{Encoder: enc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,5 +88,37 @@ func TestLintComparesTokensWhenItHasAModel(t *testing.T) {
 	}
 	if got := lint(t, g, nil); has(got, "short:") {
 		t.Errorf("short words without a model: %q", got)
+	}
+}
+
+func TestLintOfSomeTemplatesFindsOnlyTheirs(t *testing.T) {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion,
+		Templates: grammar.Templates(grammar.ChainAlone, "take <hat>", "<action> <hat>", "chuck <hat>", "chuck air", "fetch <empty>"),
+		Lists: map[string][]grammar.Entry{"hat": grammar.Words("bomb", "air"), "action": grammar.Words("take", "chuck"),
+			"empty": nil}}
+	ws, err := grammar.Lint(base.Default(), g, grammar.LintOptions{Templates: []string{"take <hat>", "fetch <empty>"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, w := range ws {
+		got = append(got, w.Kind+" "+w.Phrase+" "+strings.Join(w.Templates, "|"))
+	}
+	want := []string{"unheard  fetch <empty>", "shared take air take <hat>|<action> <hat>"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestLintFindsWhatATemplateIdLikeTheBasesShares(t *testing.T) {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion,
+		Templates: []grammar.Template{{ID: grammar.SleepID, Text: "pick <hat>"}, {ID: "arch", Text: "pick air"}},
+		Lists:     map[string][]grammar.Entry{"hat": grammar.Words("bomb", "air")}}
+	ws, err := grammar.Lint(base.Default(), g, grammar.LintOptions{Templates: []string{"arch"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ws) != 1 || ws[0].Phrase != "pick air" {
+		t.Errorf("got %+v", ws)
 	}
 }

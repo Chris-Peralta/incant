@@ -8,7 +8,7 @@ import (
 	_ "embed"
 	"encoding/json"
 
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 //go:embed base.json

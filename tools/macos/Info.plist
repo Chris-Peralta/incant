@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>org.voxmacs.incant</string>
+	<string>io.github.chris-peralta.incant</string>
 	<key>CFBundleName</key>
 	<string>Incant</string>
 	<key>CFBundleDisplayName</key>

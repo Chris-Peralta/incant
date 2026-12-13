@@ -4,8 +4,8 @@ import (
 	"math"
 	"slices"
 
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 // Level measures how loud the input is over a stretch of audio, in dB

@@ -8,7 +8,7 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/internal/tokens"
+	"github.com/Chris-Peralta/incant/internal/tokens"
 )
 
 // pick returns the one file in dir matching prefix*.onnx, preferring the

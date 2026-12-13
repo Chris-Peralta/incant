@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 // frontEnd cleans up input before the ring buffer and VAD, so endpointing

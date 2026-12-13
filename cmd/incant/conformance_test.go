@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/internal/fixture"
+	"github.com/Chris-Peralta/incant/internal/fixture"
 )
 
 func runConformanceArgs(t *testing.T, args ...string) (int, string) {

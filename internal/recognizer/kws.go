@@ -6,8 +6,8 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/tokens"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/tokens"
 )
 
 // kws spots the vocabulary's templates expanded into whole phrases, so each

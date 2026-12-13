@@ -171,7 +171,7 @@ func (b Base) Names() []string {
 
 // BaseChange is the user's change to the base: another wake phrase, and
 // words said in place of others (Rename), as in Emacs's
-// voxmacs-spoken-forms. A renamed entry keeps its value.
+// incant-spoken-forms. A renamed entry keeps its value.
 type BaseChange struct {
 	Wake   string            `json:"wake,omitempty"`
 	Rename map[string]string `json:"rename,omitempty"`

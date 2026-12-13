@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/peer"
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/peer"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
 // runtimeDir is the directory of Incant's endpoint: the user's own

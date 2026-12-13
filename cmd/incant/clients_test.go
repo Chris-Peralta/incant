@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
 // The reference client in Go: a made-up computer client, sending only

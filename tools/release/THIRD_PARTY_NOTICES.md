@@ -1,6 +1,6 @@
 # Third-party notices
 
-voxmacs, including `incant`, is AGPL-3.0-or-later; see `LICENSE`.
+Incant (`incant`) is AGPL-3.0-or-later; see `LICENSE`.
 
 This archive contains, `incant` is built from, or `incant setup`
 downloads the projects below. Their full license texts are in

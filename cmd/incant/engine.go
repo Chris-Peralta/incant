@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/audio"
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/audio"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 // engine answers its clients' requests and reports what it hears to

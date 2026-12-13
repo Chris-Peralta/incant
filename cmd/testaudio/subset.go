@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"voxmacs/helper/internal/wav"
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/internal/wav"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 // subsetSpec is DIR/testdata/ci/subset.json: how many commands to copy

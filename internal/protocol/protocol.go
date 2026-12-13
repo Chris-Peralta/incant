@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 // Version is the protocol's, versioned apart from the grammar schema.

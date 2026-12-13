@@ -4,8 +4,8 @@
 # helper and the command set's client, through file input and through a
 # PulseAudio null-sink virtual microphone. DIR/tools/e2e-session.sh is
 # the client's driver: `prepare` once, then `run` for each session, with
-# VOXMACS_SESSION (the rendered session), VOXMACS_INPUT (file or mic),
-# VOXMACS_SINK and VOXMACS_HELPER_ARGS set; it prints a result line and
+# INCANT_SESSION (the rendered session), INCANT_INPUT (file or mic),
+# INCANT_SINK and INCANT_HELPER_ARGS set; it prints a result line and
 # fails when the session does.
 set -uo pipefail
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then echo "usage: $0 DIR" >&2; exit 2; fi
@@ -23,13 +23,13 @@ for spec in "$commands"/testdata/sessions/*.json; do
     break
   fi
 done
-helper_args=${VOXMACS_HELPER_ARGS:-$(cat tools/e2e/helper-args)}
-inputs=${VOXMACS_E2E_INPUTS:-"file mic"}
+helper_args=${INCANT_HELPER_ARGS:-$(cat tools/e2e/helper-args)}
+inputs=${INCANT_E2E_INPUTS:-"file mic"}
 
 # Incant reads no config of the user's.
 INCANT_CONFIG_DIR=$(mktemp -d)
 export INCANT_CONFIG_DIR
-sink=voxmacs_e2e_$$
+sink=incant_e2e_$$
 module=
 trap 'rm -rf "$INCANT_CONFIG_DIR"; [ -n "$module" ] && pactl unload-module $module' EXIT
 if [[ $inputs == *mic* ]]; then
@@ -43,12 +43,12 @@ fi
 # Each input runs its sessions in turn, and the inputs run side by side:
 # the machine is idle while sessions play, so two helpers at once keep
 # the timing of one. Not on a small machine with an empty graph cache,
-# such as CI's: VOXMACS_E2E_SERIAL=1 runs them one after the other, so
+# such as CI's: INCANT_E2E_SERIAL=1 runs them one after the other, so
 # the first builds the graphs the next one loads.
 run_input() {
-  local input=$1 fail=0 log=/tmp/voxmacs-e2e-$$-$1.log
+  local input=$1 fail=0 log=/tmp/incant-e2e-$$-$1.log
   for s in "$sessions"/*.json; do
-    out=$(VOXMACS_SESSION=$s VOXMACS_INPUT=$input VOXMACS_SINK=$sink VOXMACS_HELPER_ARGS="$helper_args" \
+    out=$(INCANT_SESSION=$s INCANT_INPUT=$input INCANT_SINK=$sink INCANT_HELPER_ARGS="$helper_args" \
           "$commands/tools/e2e-session.sh" run 2>"$log")
     status=$?
     echo "$out"
@@ -64,15 +64,15 @@ run_input() {
 fail=0
 pids=()
 for input in $inputs; do
-  if [ -n "${VOXMACS_E2E_SERIAL:-}" ]; then
-    run_input "$input" >"/tmp/voxmacs-e2e-$$-$input.out" || fail=1
+  if [ -n "${INCANT_E2E_SERIAL:-}" ]; then
+    run_input "$input" >"/tmp/incant-e2e-$$-$input.out" || fail=1
   else
-    run_input "$input" >"/tmp/voxmacs-e2e-$$-$input.out" & pids+=($!)
+    run_input "$input" >"/tmp/incant-e2e-$$-$input.out" & pids+=($!)
   fi
 done
 for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
 for input in $inputs; do
-  cat "/tmp/voxmacs-e2e-$$-$input.out"
-  rm -f "/tmp/voxmacs-e2e-$$-$input.out"
+  cat "/tmp/incant-e2e-$$-$input.out"
+  rm -f "/tmp/incant-e2e-$$-$input.out"
 done
 exit $fail

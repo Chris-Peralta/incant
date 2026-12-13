@@ -10,8 +10,8 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/tokens"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/tokens"
 )
 
 // engineFactory builds a streaming recognizer specialised to a vocabulary.

@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"voxmacs/helper/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/protocol"
 )
 
 // daemonFlags parses a relay's args: the engine's flags, passed to a

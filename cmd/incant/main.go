@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
 var version = "0.0.3"

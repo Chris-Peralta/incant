@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 func frame(body string) string {

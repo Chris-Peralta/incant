@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"testing"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/fixture"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/fixture"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 // TestSameGraphFindsADifference checks the comparison is not vacuous.

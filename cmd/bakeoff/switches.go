@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/recognizer"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
 // switches measures what a second client's grammars cost the command

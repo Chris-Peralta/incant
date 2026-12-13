@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
 // clientStore is one client's grammars, named within it and kept across

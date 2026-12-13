@@ -12,10 +12,10 @@ import (
 	"sort"
 	"strings"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/testset"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/testset"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 var (

@@ -10,13 +10,13 @@ import (
 	"slices"
 	"strings"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/tokens"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/tokens"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
-const lintUsage = `usage: incant lint [-model DIR] [-vocabulary NAME] GRAMMAR
+const lintUsage = `usage: incant lint [-model DIR] [-vocabulary NAME] [-templates IDS] [-base CHANGE] [-json] GRAMMAR
 
 Checks a grammar, as a client would send it, before anything is
 measured: templates that can never be heard (a list left empty), a
@@ -24,20 +24,29 @@ phrase two templates take alike, words of the grammar and the base that
 differ by a letter or that the model's tokens cannot tell apart, and
 short words of one token. With -vocabulary, GRAMMAR is a vocabulary
 file and NAME the vocabulary of it to check; its empty slots, which the
-client fills at runtime, count as filled. Prints each warning; it
-fails only on a grammar Incant refuses, since only measurement decides.
+client fills at runtime, count as filled. With -templates, a comma
+separated list of ids, only those templates are checked: whether each
+can be heard and the phrases it shares with any other template. The
+base is the shipped one with the change in Incant's config (incant
+base), then CHANGE, a client's change as setBase carries it, in JSON.
+GRAMMAR "-" is read from standard input. Prints each warning, or with -json a
+JSON array of them; it fails only on a grammar Incant refuses, since
+only measurement decides.
 `
 
 func runLint(args []string) int {
-	return lint(args, os.Stdout, os.Stderr)
+	return lint(args, os.Stdin, os.Stdout, os.Stderr)
 }
 
-func lint(args []string, stdout, stderr io.Writer) int {
+func lint(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("lint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, lintUsage); fs.PrintDefaults() }
 	model := fs.String("model", "", "model directory whose tokens to compare (default the ctc mode's, when downloaded; none for spellings only)")
 	vocab := fs.String("vocabulary", "", "check this vocabulary of a vocabulary file")
+	templates := fs.String("templates", "", "check only these templates, by id, separated by commas")
+	change := fs.String("base", "", "a client's change to the base, as setBase carries it, in JSON")
+	asJSON := fs.Bool("json", false, "print the warnings as a JSON array")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -45,27 +54,42 @@ func lint(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	b := base.Default()
-	g, runtime, err := lintGrammar(fs.Arg(0), *vocab, b)
+	b, err := lintBase(*change)
 	if err != nil {
 		fmt.Fprintln(stderr, "incant lint:", err)
 		return 1
 	}
-	enc, err := lintEncoder(*model)
+	g, runtime, err := lintGrammar(fs.Arg(0), *vocab, b, stdin)
 	if err != nil {
 		fmt.Fprintln(stderr, "incant lint:", err)
 		return 1
 	}
-	if enc == nil {
-		fmt.Fprintln(stderr, "incant lint: no model: comparing spellings only")
+	o := grammar.LintOptions{Runtime: runtime}
+	if *templates != "" {
+		o.Templates = strings.Split(*templates, ",")
+	} else {
+		if o.Encoder, err = lintEncoder(*model); err != nil {
+			fmt.Fprintln(stderr, "incant lint:", err)
+			return 1
+		}
+		if o.Encoder == nil {
+			fmt.Fprintln(stderr, "incant lint: no model: comparing spellings only")
+		}
 	}
 	if len(runtime) > 0 {
 		fmt.Fprintln(stderr, "incant lint: slots filled at runtime, not checked:", strings.Join(runtime, ", "))
 	}
-	warnings, err := grammar.Lint(b, g, enc, runtime...)
+	warnings, err := grammar.Lint(b, g, o)
 	if err != nil {
 		fmt.Fprintln(stderr, "incant lint:", err)
 		return 1
+	}
+	if *asJSON {
+		if warnings == nil {
+			warnings = []grammar.Warning{}
+		}
+		json.NewEncoder(stdout).Encode(warnings)
+		return 0
 	}
 	for _, w := range warnings {
 		fmt.Fprintf(stdout, "%s: %s\n", w.Kind, w.Message)
@@ -73,9 +97,25 @@ func lint(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// lintBase is the base a daemon would hear with a client's change, in
+// JSON: the shipped one with the user's change, then the client's.
+func lintBase(change string) (grammar.Base, error) {
+	c, err := loadConfig()
+	if err != nil {
+		return grammar.Base{}, err
+	}
+	var client grammar.BaseChange
+	if change != "" {
+		if err := json.Unmarshal([]byte(change), &client); err != nil {
+			return grammar.Base{}, fmt.Errorf("-base: %w", err)
+		}
+	}
+	return base.Default().Changed(c.Base).Changed(client), nil
+}
+
 // lintGrammar reads the grammar at path, or its vocabulary vocab when
 // set, with the slots that vocabulary leaves for the client to fill.
-func lintGrammar(path, vocab string, b grammar.Base) (grammar.Grammar, []string, error) {
+func lintGrammar(path, vocab string, b grammar.Base, stdin io.Reader) (grammar.Grammar, []string, error) {
 	if vocab != "" {
 		f, err := vocabulary.Load(path)
 		if err != nil {
@@ -92,7 +132,13 @@ func lintGrammar(path, vocab string, b grammar.Base) (grammar.Grammar, []string,
 		return g, runtime, nil
 	}
 	var g grammar.Grammar
-	data, err := os.ReadFile(path)
+	var data []byte
+	var err error
+	if path == "-" {
+		data, err = io.ReadAll(stdin)
+	} else {
+		data, err = os.ReadFile(path)
+	}
 	if err != nil {
 		return g, nil, err
 	}

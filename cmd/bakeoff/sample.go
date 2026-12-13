@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 // sampleClips keeps the given fraction of each directory's clips (one per

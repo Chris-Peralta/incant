@@ -13,8 +13,8 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"voxmacs/helper/internal/wav"
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/internal/wav"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 const (

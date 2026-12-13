@@ -8,10 +8,10 @@ import (
 	"syscall"
 	"time"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/audio"
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/audio"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
 // loop runs an engine: its clients' messages, its builds, its input and

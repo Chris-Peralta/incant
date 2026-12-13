@@ -1,4 +1,4 @@
-module voxmacs/helper
+module github.com/Chris-Peralta/incant
 
 go 1.27
 

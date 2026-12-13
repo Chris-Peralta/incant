@@ -10,7 +10,7 @@ import (
 
 	"github.com/gen2brain/malgo"
 
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 // Mic captures an input device, by default the system's, through

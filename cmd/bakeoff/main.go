@@ -25,11 +25,11 @@ import (
 	"syscall"
 	"time"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/internal/wav"
-	"voxmacs/helper/testset"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
+	"github.com/Chris-Peralta/incant/internal/wav"
+	"github.com/Chris-Peralta/incant/testset"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 var (

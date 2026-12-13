@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 func clipsFrom(counts map[string]int) []testset.Clip {

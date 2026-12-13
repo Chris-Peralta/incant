@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"voxmacs/helper/internal/wav"
+	"github.com/Chris-Peralta/incant/internal/wav"
 )
 
 // decode reads any audio file ffmpeg understands as 16 kHz mono.

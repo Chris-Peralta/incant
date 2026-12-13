@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 // measured is a command set's directory with gates and a baseline, and a

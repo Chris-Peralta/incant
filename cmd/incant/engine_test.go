@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/audio"
-	"voxmacs/helper/internal/fixture"
-	"voxmacs/helper/internal/protocol"
-	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/audio"
+	"github.com/Chris-Peralta/incant/internal/fixture"
+	"github.com/Chris-Peralta/incant/internal/protocol"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 // fakeRecognizer hears what a test says it heard, and counts what it

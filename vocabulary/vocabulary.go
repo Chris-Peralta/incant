@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 // File is a vocabulary file. An empty slot is one the client fills at

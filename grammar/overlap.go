@@ -1,6 +1,8 @@
 package grammar
 
 import (
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -70,7 +72,8 @@ func tiedOverlap(a, b *Matcher, phrase string) (Overlap, bool) {
 const inFree = -1
 
 // sharedPhrases are up to limit phrases both graphs, built without
-// chaining, take: one for each pair of states they end in together.
+// chaining, take: one for each pair of states they end in together,
+// the same for the same graphs.
 func sharedPhrases(a, b *Graph, limit int) []string {
 	type pair struct{ a, b int }
 	type step struct {
@@ -103,10 +106,7 @@ func sharedPhrases(a, b *Graph, limit int) []string {
 		if s == inFree {
 			return nil
 		}
-		var out []string
-		for w := range g.Next[s] {
-			out = append(out, w)
-		}
+		out := slices.Sorted(maps.Keys(g.Next[s]))
 		if g.Free[s] {
 			out = append(out, someWord)
 		}

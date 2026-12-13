@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/recognizer"
-	"voxmacs/helper/vocabulary"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/recognizer"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 // buildCase is a vocabulary to build, as the engine would hear it.

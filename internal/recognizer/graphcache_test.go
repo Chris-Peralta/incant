@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"voxmacs/helper/base"
-	"voxmacs/helper/grammar"
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
 )
 
 func cachedVocabulary(names ...string) Vocabulary {

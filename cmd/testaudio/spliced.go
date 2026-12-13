@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"voxmacs/helper/internal/wav"
-	"voxmacs/helper/testset"
+	"github.com/Chris-Peralta/incant/internal/wav"
+	"github.com/Chris-Peralta/incant/testset"
 )
 
 type occurrence struct {

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"voxmacs/helper/grammar"
-	"voxmacs/helper/internal/tokens"
+	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/internal/tokens"
 )
 
 func ctcTokens(t *testing.T) *tokens.Vocab {
