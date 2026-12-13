@@ -1,23 +1,51 @@
-# Publishes a release when the author pushes a tag v* whose version is
-# already in cmd/incant/main.go: per platform, incant with its
-# libraries; incant setup downloads the models. SHA256SUMS names the
-# release on its first line and is signed with Incant's release key
-# (ssh-keygen, namespace incant-release), whose public key is
-# tools/release/allowed_signers; it is checked against that before
-# anything is published, since a release cannot be replaced.
+# Run by hand on main to release, choosing patch, minor or major: the
+# version in cmd/incant/main.go goes up by that part, and per platform
+# incant is built with its libraries (incant setup downloads the
+# models). Once every build passes, the release job commits the version,
+# tags v<version>, and publishes the archives with SHA256SUMS, which
+# names the release on its first line and is signed (ssh-keygen,
+# namespace incant-release). The signature is checked against
+# tools/release/allowed_signers before anything is pushed, since a
+# release cannot be replaced.
 #
-# The key is the secret INCANT_RELEASE_KEY of the `release` environment,
-# which requires the author's approval and deploys only v* tags; a tag
-# ruleset lets only the author create v* tags, and releases are
-# immutable. Nothing here pushes a tag, so the ruleset needs no bypass.
+# Incant's release key, the secret INCANT_RELEASE_KEY of the `release`
+# environment (main only), both signs and pushes: it is the repository's
+# one deploy key, and deploy keys alone may create v* tags (a tag
+# ruleset). Releases are immutable. If main moved since the run
+# started, the push fails and nothing is published.
 name: release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to increment
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: next
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          old=$(sed -n 's/^var version = "\(.*\)"/\1/p' cmd/incant/main.go)
+          IFS=. read -r major minor patch <<< "$old"
+          case $BUMP in
+            major) new=$((major + 1)).0.0 ;;
+            minor) new=$major.$((minor + 1)).0 ;;
+            patch) new=$major.$minor.$((patch + 1)) ;;
+          esac
+          echo "version=$new" >> "$GITHUB_OUTPUT"
   build:
+    needs: version
     env:
-      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
     strategy:
       matrix:
         # 22.04 for an older glibc, so the Linux build runs on more distros.
@@ -25,12 +53,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: refs/tags/${{ env.TAG }}
-      - name: The tag matches the version
+      - name: Set the version
         run: |
-          version=$(sed -n 's/^var version = "\(.*\)"/\1/p' cmd/incant/main.go)
-          [ "$TAG" = "v$version" ] || { echo "tag $TAG but cmd/incant/main.go says $version"; exit 1; }
+          sed -i "s/^var version = \".*\"/var version = \"$VERSION\"/" cmd/incant/main.go
+          grep -qxF "var version = \"$VERSION\"" cmd/incant/main.go
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
@@ -52,9 +78,10 @@ jobs:
           name: release-${{ matrix.runner }}
           path: out/*.tar.gz
   publish:
-    needs: build
+    needs: [version, build]
     env:
-      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: v${{ needs.version.outputs.version }}
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -63,6 +90,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: src
+          ssh-key: ${{ secrets.INCANT_RELEASE_KEY }}
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -81,6 +109,19 @@ jobs:
         run: |
           ssh-keygen -Y verify -f src/tools/release/allowed_signers -I incant-release \
             -n incant-release -s out/SHA256SUMS.sig < out/SHA256SUMS
+      - name: Set the version
+        working-directory: src
+        run: |
+          sed -i "s/^var version = \".*\"/var version = \"$VERSION\"/" cmd/incant/main.go
+          grep -qxF "var version = \"$VERSION\"" cmd/incant/main.go
+      - name: Commit, tag and push
+        working-directory: src
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qam "Release $TAG"
+          git tag "$TAG"
+          git push --atomic origin HEAD:main "$TAG"
       - run: gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

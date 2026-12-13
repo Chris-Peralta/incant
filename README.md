@@ -99,8 +99,10 @@ command set's measurement directory (`tools/measurement.md`):
 
 ## Releases
 
-Set the version in `cmd/incant/main.go`, commit, and push the tag
-`v<version>`: the release workflow builds and publishes it. Each archive is
+Releases are made only by running the release workflow on main,
+choosing patch, minor or major: it raises the version in
+`cmd/incant/main.go`, builds every platform, and once all pass commits
+the version, tags `v<version>` and publishes. Each archive is
 `incant-OS-ARCH.tar.gz`, unpacking into `incant/`;
 `tools/package-release.sh` builds the same archive locally, and
 `tools/smoke-dist.sh` checks that `dist/` or an unpacked archive decodes
@@ -108,7 +110,7 @@ a clip on its own. `SHA256SUMS` names the release on its first line and
 is signed with Incant's release key (`ssh-keygen -Y sign -n
 incant-release`), the secret `INCANT_RELEASE_KEY` of the `release`
 environment. Its public key is `tools/release/allowed_signers`, which
-the workflow checks the signature against before publishing. To check a
+the workflow checks the signature against before tagging. To check a
 release by hand, with that file:
 
 ```
