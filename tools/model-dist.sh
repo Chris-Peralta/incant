@@ -20,8 +20,8 @@ cp testdata/external/models/silero_vad.onnx "$mirror/"
 sum=$( (sha256sum "$mirror/silero_vad.onnx" 2>/dev/null || shasum -a 256 "$mirror/silero_vad.onnx") | cut -d' ' -f1)
 printf 'silero_vad.onnx\t%s\n' "$sum" >"$mirror/checksum.txt"
 
-"$incant" model list | grep -q "incant model add" || { echo "FAIL: list with nothing installed"; exit 1; }
+grep -q "incant model add" <<<"$("$incant" model list)" || { echo "FAIL: list with nothing installed"; exit 1; }
 "$incant" model add -yes -mirror "$mirror" silero_vad.onnx
 [ -f "$INCANT_DATA_DIR/models/silero_vad.onnx" ] || { echo "FAIL: add installed nothing"; exit 1; }
-"$incant" model list | grep -q "silero_vad.onnx *vad" || { echo "FAIL: list does not show the VAD"; exit 1; }
+grep -q "silero_vad.onnx *vad" <<<"$("$incant" model list)" || { echo "FAIL: list does not show the VAD"; exit 1; }
 echo "incant model works on $(uname -s)/$(uname -m)"
