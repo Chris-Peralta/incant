@@ -14,7 +14,7 @@ fetch() {
   mkdir -p "$dir"
   if [ ! -f "$dir/$file" ] || ! echo "$sum  $dir/$file" | sha256 -c --quiet - 2>/dev/null; then
     echo "fetching $file"
-    curl -sSfL -o "$dir/$file.part" "$url"
+    curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o "$dir/$file.part" "$url"
     echo "$sum  $dir/$file.part" | sha256 -c --quiet -
     mv "$dir/$file.part" "$dir/$file"
   fi
