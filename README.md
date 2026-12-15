@@ -18,7 +18,6 @@ Example clients:
 ### Linux:
 
 ```bash
-# After cloning
 platform=linux-x86_64
 mkdir incant-download && cd incant-download
 for f in SHA256SUMS SHA256SUMS.sig incant-$platform.tar.gz; do
