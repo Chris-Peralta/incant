@@ -3,9 +3,14 @@
 A extensible speech recognition engine for voice commands. It:
 
 - Receives a command grammar from client applications
-- Listens to the mic for commands setup by client applications
+- Listens to the mic for client application commands
 - Sends the parsed commands to the client applications
+- The client applications invoke the command
 - Provides a CLI for managing itself
+
+In other words, it's a speech recognition engine built for other programs to use. Something like [Cursorless](https://www.cursorless.org/) could package Incant into its VS Code extension, start it with stdio, and have the full VS Code voice control with no other dependencies. 
+
+If Incant is running as a daemon, then an OS application could use it for OS-level voice control while a browser is simultaneously using it for browsing by voice.
 
 It uses [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) models for
 speech to text.
