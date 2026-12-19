@@ -156,7 +156,7 @@ func (s *offlineSegment) end(skip, silent int64) func() hypothesis {
 		st.AcceptWaveform(Rate, audio)
 		rec.Decode(st)
 		res := st.GetResult()
-		return hypothesis{text: clean(res.Text), times: res.Timestamps}
+		return hypothesis{text: grammar.Normalize(res.Text), times: res.Timestamps}
 	}
 }
 

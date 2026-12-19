@@ -122,3 +122,32 @@ func TestLintFindsWhatATemplateIdLikeTheBasesShares(t *testing.T) {
 		t.Errorf("got %+v", ws)
 	}
 }
+
+func TestLintFindsEntriesOfAListHeardAlike(t *testing.T) {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion,
+		Templates: grammar.Templates(grammar.ChainAlone, "say <term>"),
+		Lists:     map[string][]grammar.Entry{"term": grammar.Words("pseudo-device", "Kripke frame", "pseudo device", "kripke frame")}}
+	got := lint(t, g, nil)
+	if !has(got, `same: list "term": "pseudo-device" and "pseudo device" are both heard "pseudo device"; the first takes it`) ||
+		!has(got, `"Kripke frame" and "kripke frame"`) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestLintFindsAListEntryWithNoWords(t *testing.T) {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion,
+		Templates: grammar.Templates(grammar.ChainAlone, "say <term>"),
+		Lists:     map[string][]grammar.Entry{"term": grammar.Words("++", "mail")}}
+	if got := lint(t, g, nil); !has(got, `unheard: list "term": "++" is never heard: it has no letters or digits`) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestLintLetsAListRepeatAnEntry(t *testing.T) {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion,
+		Templates: grammar.Templates(grammar.ChainAlone, "say <term>"),
+		Lists:     map[string][]grammar.Entry{"term": grammar.Words("pseudo-device", "pseudo-device")}}
+	if got := lint(t, g, nil); has(got, "same:") {
+		t.Errorf("got %q", got)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
@@ -28,6 +27,8 @@ type asrEngine struct {
 	early bool
 	built Build
 }
+
+func (e *asrEngine) reused() Build { return Build{Reused: true, Unspelled: e.built.Unspelled} }
 
 // asr segments audio into utterances for a decoder: the hotwords, ctc
 // and offline modes share it. It keeps the front end, the audio ring,
@@ -121,7 +122,7 @@ func newASR(cfg Config, factory engineFactory, release func()) (*asr, error) {
 func (a *asr) engine(v Vocabulary) (*asrEngine, Build, error) {
 	k := v.key()
 	if e, ok := a.built(k); ok {
-		return e, Build{Reused: true}, nil
+		return e, e.reused(), nil
 	}
 	e, err := a.build(v, false)
 	if err != nil {
@@ -132,12 +133,12 @@ func (a *asr) engine(v Vocabulary) (*asrEngine, Build, error) {
 	if old, ok := a.engines.get(k); ok {
 		// Built meanwhile on another goroutine.
 		closeEngine(e)
-		return old, Build{Reused: true}, nil
+		return old, old.reused(), nil
 	}
 	if old, ok := a.warmed.take(k); ok {
 		closeEngine(e)
 		a.engines.put(k, old)
-		return old, Build{Reused: true}, nil
+		return old, old.reused(), nil
 	}
 	a.engines.put(k, e)
 	return e, e.built, nil
@@ -190,6 +191,14 @@ func (a *asr) Ready(v Vocabulary) bool {
 
 // build builds v's engine, at a lower priority when ahead of use.
 func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
+	var tv *tokens.Vocab
+	if a.cfg.Mode == "ctc" {
+		tv = a.tv
+	}
+	v, unspelled, err := v.spelled(tv)
+	if err != nil {
+		return nil, err
+	}
 	m, err := v.matcher()
 	if err != nil {
 		return nil, err
@@ -206,7 +215,7 @@ func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 		return nil, err
 	}
 	return &asrEngine{dec: dec, matcher: m, dir: dir, early: v.literalOnly(),
-		built: Build{GraphCached: cached, Took: time.Since(start)}}, nil
+		built: Build{GraphCached: cached, Took: time.Since(start), Unspelled: unspelled}}, nil
 }
 
 // Warm queues building the recognizer for v in the background, unless it
@@ -579,19 +588,4 @@ func (a *asr) Restart() {
 	a.dither = newDitherer()
 	a.phraseEnd = 0
 	a.vad.reset()
-}
-
-// clean lowercases recognizer text and drops punctuation, keeping
-// apostrophes inside words.
-func clean(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'':
-			b.WriteRune(r)
-		default:
-			b.WriteRune(' ')
-		}
-	}
-	return grammar.Normalize(b.String())
 }

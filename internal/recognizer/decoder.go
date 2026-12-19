@@ -1,6 +1,9 @@
 package recognizer
 
-import sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+import (
+	"github.com/Chris-Peralta/incant/grammar"
+	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+)
 
 // decoder is a model built for one vocabulary: it turns the audio of a
 // segment into words.
@@ -56,7 +59,7 @@ func (o *onlineSegment) accept(samples []float32) {
 
 func (o *onlineSegment) heard() hypothesis {
 	res := o.rec.GetResult(o.s)
-	return hypothesis{text: clean(res.Text), times: res.Timestamps}
+	return hypothesis{text: grammar.Normalize(res.Text), times: res.Timestamps}
 }
 
 func (o *onlineSegment) end(_, _ int64) func() hypothesis {

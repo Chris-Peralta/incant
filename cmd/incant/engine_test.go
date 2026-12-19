@@ -34,10 +34,12 @@ type fakeRecognizer struct {
 	hold      chan struct{} // when set, awake builds wait for it to close
 	listening []recognizer.Vocabulary
 	heard     []recognizer.Result
-	fed       int    // samples accepted
-	refuse    bool   // fails every build
-	poison    string // fails a build of any list holding this word
-	quiet     bool   // the poisoned build's error names no grammar
+	fed       int                               // samples accepted
+	refuse    bool                              // fails every build
+	poison    string                            // fails a build of any list holding this word
+	quiet     bool                              // the poisoned build's error names no grammar
+	unspelled []string                          // list words the model cannot spell, left out with a warning
+	left      map[string][]recognizer.Unspelled // each built vocabulary's words left out
 	closed    bool
 }
 
@@ -84,7 +86,9 @@ func (f *fakeRecognizer) key(v recognizer.Vocabulary) string {
 
 func (f *fakeRecognizer) Build(v recognizer.Vocabulary) (recognizer.Build, error) {
 	if f.Ready(v) {
-		return recognizer.Build{Reused: true}, nil
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return recognizer.Build{Reused: true, Unspelled: f.left[f.key(v)]}, nil
 	}
 	if f.hold != nil && !v.Asleep {
 		<-f.hold
@@ -96,7 +100,21 @@ func (f *fakeRecognizer) Build(v recognizer.Vocabulary) (recognizer.Build, error
 	}
 	f.built[f.key(v)] = true
 	f.builds++
-	return recognizer.Build{}, nil
+	var b recognizer.Build
+	for _, n := range v.Listen {
+		for name, entries := range v.Client[n].Lists {
+			for _, e := range entries {
+				if slices.Contains(f.unspelled, e.Words) {
+					b.Unspelled = append(b.Unspelled, recognizer.Unspelled{Grammar: n, List: name, Entry: e.Words, Why: "the model cannot spell it"})
+				}
+			}
+		}
+	}
+	if f.left == nil {
+		f.left = map[string][]recognizer.Unspelled{}
+	}
+	f.left[f.key(v)] = b.Unspelled
+	return b, nil
 }
 
 func (f *fakeRecognizer) Ready(v recognizer.Vocabulary) bool {
@@ -1922,5 +1940,39 @@ func TestPhrasesDecodedTogetherWaitForTheFirstsAnswer(t *testing.T) {
 	got := c.received()
 	if len(got) != 1 || params[protocol.Phrase](t, got[0]).Text != "take air" {
 		t.Errorf("after the answer: %+v", got)
+	}
+}
+
+func TestNamingARefusedGrammarSaysWhyItWasRefused(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	if r := c.request("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("poison")}); r.Error == nil {
+		t.Fatal("a grammar the recognizer refused was taken")
+	}
+	want := `no grammar "apps": it was refused: grammar "apps": "poison" cannot be built`
+	if r := c.request("setContext", protocol.SetContextParams{Grammars: []string{"apps"}}); r.Error == nil || r.Error.Message != want {
+		t.Errorf("%+v, want %q", r.Error, want)
+	}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+	if r := c.request("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}}); r.Error == nil || strings.Contains(r.Error.Message, "refused") {
+		t.Errorf("a grammar never sent: %+v", r.Error)
+	}
+}
+
+func TestRefusalsAClientIsToldOfAreBoundedAsItsGrammarsAre(t *testing.T) {
+	c := newClient(t, &fakeRecognizer{built: map[string]bool{}})
+	c.e.config.Limits.Grammars = 2
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	for i := range 50 {
+		c.request("setGrammar", protocol.SetGrammarParams{Name: fmt.Sprintf("apps%d", i), Grammar: appGrammar("mail")})
+	}
+	r := c.request("setContext", protocol.SetContextParams{Grammars: []string{"apps49"}})
+	if r.Error == nil || !strings.Contains(r.Error.Message, "it was refused: over the limit of 2 grammars") {
+		t.Errorf("the last refusal: %+v", r.Error)
+	}
+	if n := len(c.s.store.refused); n > 2 {
+		t.Errorf("%d refusals kept for a client of 2 grammars", n)
 	}
 }

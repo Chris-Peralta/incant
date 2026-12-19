@@ -135,9 +135,7 @@ client learns before `setGrammar` whether its grammar's are known.
 ### Grammars and contexts
 
 `setGrammar` keeps a grammar under a name of the client's own (see
-`grammar.md` for the schema). A grammar that cannot be heard with those
-it `uses` is refused with the reason. A client with one grammar needs
-nothing more: the first grammar sent is heard until a `setContext`.
+`grammar.md` for the schema). An invalid grammar is rejected.
 
 Another client's grammars are never named to a client: not by name,
 not in a `phrase`, a `parse`'s `closest`, an overlap warning or an
@@ -437,8 +435,9 @@ models it can load.
 
 `log` codes include `mic_unavailable`, `mic_silent` (only digital
 silence for 3 s), `input_unavailable`, `model_unavailable`,
-`bad_vocabulary`, `recognizer_failed`, `record_failed`, `config`,
-`client_hung`, `overlap`, and three `info` codes:
+`bad_vocabulary`, `unspellable` (a warning), `recognizer_failed`,
+`record_failed`, `config`, `client_hung`, `overlap`, and three `info`
+codes:
 
 - `input_finished`: an engine reading a file (`-input`) has heard it to
   its end;

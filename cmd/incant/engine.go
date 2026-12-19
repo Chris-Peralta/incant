@@ -32,7 +32,11 @@ type engine struct {
 	// modelDir is the command model rec hears with; next a recognizer
 	// loaded to replace rec once no build runs on it.
 	modelDir string
-	next     *nextRecognizer
+	// unspelled are the list entries the vocabulary heard leaves out,
+	// unspelledIn its grammars.
+	unspelled   []recognizer.Unspelled
+	unspelledIn []string
+	next        *nextRecognizer
 
 	sessions  []*session
 	args      []string // the daemon's flags, which a relay compares with its own
@@ -190,6 +194,65 @@ func (e *engine) badVocabulary(err *protocol.Error) {
 	}
 }
 
+// warnUnspelled logs the list entries a build left out, which could
+// never be heard, and tells their clients.
+func (e *engine) warnUnspelled(left []recognizer.Unspelled, names []string) {
+	for _, w := range unspelledMessages(left) {
+		e.logger.Print(w)
+	}
+	e.unspelled, e.unspelledIn = left, names
+	e.sendUnspelled()
+}
+
+// keptUnspelled bounds the entries left out a client is remembered to
+// have been told of.
+const keptUnspelled = 1024
+
+// sendUnspelled tells each client, in its own names, of the entries of
+// its grammars the vocabulary heard leaves out that it was not told of.
+func (e *engine) sendUnspelled() {
+	for _, s := range e.sessions {
+		st := s.store
+		if st == nil || !s.hears() {
+			continue
+		}
+		var told []recognizer.Unspelled
+		for _, u := range e.unspelled {
+			key := u.Grammar + "\x00" + u.List + "\x00" + u.Entry
+			if owner := qualified.FindStringSubmatch(fmt.Sprintf("grammar %q", u.Grammar)); owner != nil && owner[1] != strconv.Itoa(st.id) || st.unspelled[key] {
+				continue
+			}
+			if len(st.unspelled) >= keptUnspelled {
+				clear(st.unspelled)
+			}
+			st.unspelled[key] = true
+			told = append(told, u)
+		}
+		for _, w := range unspelledMessages(told) {
+			err := &protocol.Error{Message: w, Grammars: e.unspelledIn}
+			e.send(s, "log", protocol.Log{Level: "warning", Code: "unspellable", Message: toClient(s, err).Message})
+		}
+	}
+}
+
+// unspelledMessages says which entries of each list were left out and
+// why, one message a list.
+func unspelledMessages(left []recognizer.Unspelled) []string {
+	var out []string
+	for i := 0; i < len(left); {
+		u, why := left[i], []string{}
+		for ; i < len(left) && left[i].Grammar == u.Grammar && left[i].List == u.List; i++ {
+			why = append(why, fmt.Sprintf("%q: %s", left[i].Entry, left[i].Why))
+		}
+		where := "the grammar"
+		if u.Grammar != "" {
+			where = fmt.Sprintf("grammar %q", u.Grammar)
+		}
+		out = append(out, fmt.Sprintf("%s: list %q: entries left out, never heard: %s", where, u.List, strings.Join(why, "; ")))
+	}
+	return out
+}
+
 // vocabularyError is err from a vocabulary of the grammars names.
 func vocabularyError(err error, names []string) *protocol.Error {
 	return &protocol.Error{Code: protocol.Failed, Message: err.Error(), Grammars: append([]string{}, names...)}
@@ -333,7 +396,7 @@ func (e *engine) start(c *change) {
 	c.seq = e.changes
 	before := e.vocabularyKey(e.vocabulary(e.heardNames()))
 	if err := c.apply(); err != nil {
-		c.reply(nil, err)
+		e.refuse(c, err)
 		return
 	}
 	pending := slices.ContainsFunc(e.waiting, func(w *change) bool { return c.grammar != "" && w.grammar == c.grammar })
@@ -346,7 +409,7 @@ func (e *engine) start(c *change) {
 	}
 	if err := e.relisten(); err != nil {
 		c.undo()
-		c.reply(nil, err)
+		e.refuse(c, err)
 		return
 	}
 	c.build = recognizer.Build{Reused: true}
@@ -384,6 +447,29 @@ func (e *engine) reply(c *change) {
 	c.reply(result, nil)
 }
 
+// refuse answers c with err, keeping why for a grammar it would have
+// added, so a request naming that grammar says why it is missing.
+func (e *engine) refuse(c *change, err *protocol.Error) {
+	if st := c.store; st != nil && c.name != "" {
+		if _, ok := st.grammars[c.name]; !ok {
+			if _, ok := st.refused[c.name]; !ok && len(st.refused) >= e.config.Limits.withDefaults().Grammars {
+				clear(st.refused)
+			}
+			st.refused[c.name] = toStore(st, err).Message
+		}
+	}
+	c.reply(nil, err)
+}
+
+// noGrammar is the error for a grammar st has not, saying why when it
+// was refused.
+func noGrammar(st *clientStore, n string) *protocol.Error {
+	if why, ok := st.refused[n]; ok {
+		return protocol.Errorf("no grammar %q: it was refused: %s", n, why)
+	}
+	return protocol.Errorf("no grammar %q: send it with setGrammar first", n)
+}
+
 // takeBack refuses every change waiting, undoing them latest first:
 // those the failed build held with its error, later ones as taken back,
 // to be sent again. A grammar one of them changed must then be sent
@@ -400,9 +486,9 @@ func (e *engine) takeBack(upTo int64, err *protocol.Error) {
 			c.store.stale[c.name] = true
 		}
 		if c.seq <= upTo {
-			c.reply(nil, err)
+			e.refuse(c, err)
 		} else {
-			c.reply(nil, later)
+			e.refuse(c, later)
 		}
 	}
 }
@@ -479,7 +565,7 @@ func (e *engine) dispatch(s *session, method string, params json.RawMessage) (an
 		for _, c := range p.Contexts {
 			for _, n := range c {
 				if _, ok := s.store.grammars[n]; !ok {
-					return nil, protocol.Errorf("no grammar %q", n)
+					return nil, noGrammar(s.store, n)
 				}
 			}
 		}
@@ -606,6 +692,7 @@ func (e *engine) setGrammar(st *clientStore, p protocol.SetGrammarParams) (any, 
 	if st.hashes[p.Name] == hash && st.global[p.Name] == p.Global && e.listening && !e.unheard &&
 		!st.stale[p.Name] && slices.Contains(e.heardNames(), qual(st, p.Name)) {
 		e.logger.Printf("grammar %s: heard already, nothing compiled (%v)", p.Name, time.Since(start))
+		e.sendUnspelled()
 		return protocol.SetGrammarResult{}, nil
 	}
 	return e.replace(st, p.Name, *p.Grammar, p.Global, nil, start), nil
@@ -642,6 +729,7 @@ func (e *engine) replace(st *clientStore, name string, g grammar.Grammar, global
 				return protocol.Errorf("%v", err)
 			}
 			old, had = st.grammars[name]
+			delete(st.refused, name)
 			oldHash, wasStale, wasGlobal = st.hashes[name], st.stale[name], st.global[name]
 			st.grammars, st.hashes[name] = client, hash
 			delete(st.stale, name)
@@ -715,7 +803,7 @@ func (e *engine) updateGrammar(st *clientStore, p protocol.UpdateGrammarParams) 
 	g, ok := st.grammars[p.Name]
 	switch {
 	case !ok:
-		return nil, protocol.Errorf("no grammar %q: send it with setGrammar first", p.Name)
+		return nil, noGrammar(st, p.Name)
 	case p.Lists == nil && p.Off == nil:
 		return nil, &protocol.Error{Code: protocol.InvalidParams, Message: "updateGrammar: give lists, off or both"}
 	}
@@ -745,7 +833,7 @@ func (e *engine) setContext(st *clientStore, names []string) (any, *protocol.Err
 	}
 	for _, n := range names {
 		if _, ok := st.grammars[n]; !ok {
-			return nil, protocol.Errorf("no grammar %q", n)
+			return nil, noGrammar(st, n)
 		}
 	}
 	var old []string
@@ -753,7 +841,7 @@ func (e *engine) setContext(st *clientStore, names []string) (any, *protocol.Err
 		apply: func() *protocol.Error {
 			for _, n := range names {
 				if _, ok := st.grammars[n]; !ok {
-					return protocol.Errorf("no grammar %q", n)
+					return noGrammar(st, n)
 				}
 			}
 			old, st.context = st.context, slices.Clone(names)
@@ -844,6 +932,7 @@ func (e *engine) finished(r buildResult) {
 	}
 	switch {
 	case r.err == nil:
+		e.warnUnspelled(r.build.Unspelled, r.names)
 		for _, c := range held {
 			c.build = r.build
 		}
@@ -914,10 +1003,14 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 			if b, err = br.Build(v); err != nil {
 				return b, vocabularyError(err, v.Listen)
 			}
+			e.warnUnspelled(b.Unspelled, v.Listen)
 		}
 		v.Seq = e.seq + 1
 		if err := e.rec.SetVocabulary(v); err != nil {
 			return b, vocabularyError(err, v.Listen)
+		}
+		if sp, ok := e.rec.(recognizer.Speller); ok {
+			e.warnUnspelled(sp.Unspelled(), v.Listen)
 		}
 	}
 	e.seq++
@@ -967,7 +1060,7 @@ func (e *engine) parse(s *session, p protocol.ParseParams) (any, *protocol.Error
 	if st := s.store; st != nil {
 		for _, n := range p.Grammars {
 			if _, ok := st.grammars[n]; !ok {
-				return nil, protocol.Errorf("no grammar %q", n)
+				return nil, noGrammar(st, n)
 			}
 		}
 		if names = p.Grammars; len(names) == 0 {

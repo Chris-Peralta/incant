@@ -408,3 +408,48 @@ func TestCoreConformance(t *testing.T) {
 		}
 	}
 }
+
+func TestAListEntryIsHeardAsItsWordsAndValuedAsWritten(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+		"templates": [{"id": "say", "text": "say <term>"}],
+		"lists": {"term": ["Pseudo-Device", "Kripke frame", {"words": "big-endian", "value": "BE"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]string{
+		"say pseudo device": "pseudo-device",
+		"say kripke frame":  "kripke frame", "say big endian": "BE",
+	} {
+		if got := value(t, m, text, "term"); got != want {
+			t.Errorf("%q: %v, want %q", text, got, want)
+		}
+	}
+}
+
+func TestAListEntryWithNoWordsIsNeverHeard(t *testing.T) {
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+		"templates": [{"id": "say", "text": "say <term>"}],
+		"lists": {"term": ["++", "mail"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := m.Parse("say"); ok {
+		t.Errorf("heard %v with nothing said for the entry", got)
+	}
+	if got := value(t, m, "say mail", "term"); got != "mail" {
+		t.Errorf("say mail: %v", got)
+	}
+}
+
+func TestATemplateWordTheRecognizerNeverWritesIsRefusedSayingHowToWriteIt(t *testing.T) {
+	for g, want := range map[string]string{
+		`"templates": [{"id": "t", "text": "open pseudo-device"}]`:                         `template "open pseudo-device": "pseudo-device" is never heard: a word is letters, digits and apostrophes; write "pseudo device"`,
+		`"templates": [{"id": "t", "text": "run {c-compiler}"}]`:                           `write "c compiler"`,
+		`"templates": [{"id": "t", "text": "send <kind>"}], "rules": {"kind": ["e-mail"]}`: `rule kind "e-mail": "e-mail" is never heard`,
+	} {
+		_, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, `+g+`}`))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want it to say %s", g, err, want)
+		}
+	}
+}

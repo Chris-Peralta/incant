@@ -32,6 +32,10 @@
     {"template": "take <color", "error": "bad reference"},
     {"template": "say <text:words>", "error": "takes no capture name"},
     {"template": "take <nothing>", "error": "not defined"},
+    {"template": "open pseudo-device", "error": "is never heard"},
+    {"template": "run {c-compiler}", "error": "is never heard"},
+    {"template": "say <term>", "lists": {"term": ["Pseudo-Device", "x.org"]},
+     "accepts": ["say pseudo device", "say x org"], "rejects": ["say pseudo"]},
     {"template": "<a>", "rules": {"a": ["x <b>"], "b": ["y [<a>]"]}, "error": "refers to itself"}
   ]
 }

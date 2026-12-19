@@ -3,6 +3,8 @@ package recognizer
 import (
 	"fmt"
 
+	"github.com/Chris-Peralta/incant/grammar"
+
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 )
 
@@ -38,7 +40,7 @@ func (d *dictation) transcribe(samples []float32) string {
 	defer sherpa.DeleteOfflineStream(s)
 	s.AcceptWaveform(Rate, samples)
 	d.rec.Decode(s)
-	return clean(s.GetResult().Text)
+	return grammar.Normalize(s.GetResult().Text)
 }
 
 func (d *dictation) close() { sherpa.DeleteOfflineRecognizer(d.rec) }

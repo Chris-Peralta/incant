@@ -19,7 +19,7 @@ type Near struct {
 // the earlier one on a tie, or false when none takes one. It walks
 // every template, so it costs more than a parse.
 func (m *Matcher) Closest(text string) (Near, bool) {
-	words := strings.Fields(Normalize(text))
+	words := strings.Fields(lowerWords(text))
 	best, found := Near{}, false
 	for _, t := range m.templates {
 		if t.off {

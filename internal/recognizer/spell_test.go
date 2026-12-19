@@ -1,0 +1,110 @@
+package recognizer
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Chris-Peralta/incant/base"
+	"github.com/Chris-Peralta/incant/grammar"
+)
+
+func ctcBuilder(t *testing.T) Builder {
+	models := filepath.Join("..", "..", "testdata", "external", "models")
+	dir := filepath.Join(models, "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skip("model not downloaded:", err)
+	}
+	r, err := New(Config{Mode: "ctc", ModelDir: dir, VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	return r.(Builder)
+}
+
+func TestListEntriesTheModelCannotSpellAreLeftOutNamingEach(t *testing.T) {
+	b := ctcBuilder(t)
+	g := grammar.Grammar{Schema: grammar.SchemaVersion, Templates: grammar.Templates("", "say <term>"),
+		Lists: map[string][]grammar.Entry{"term": grammar.Words("café", "pseudo-device", "x11", "++")}}
+	built, err := b.Build(Vocabulary{Client: map[string]grammar.Grammar{"7:words": g}, Listen: []string{"7:words"}, Base: base.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Unspelled{
+		{"7:words", "term", "café", "the model's tokens have no 'é'"},
+		{"7:words", "term", "x11", "the model's tokens have no '1'"},
+		{"7:words", "term", "++", "it has no letters or digits"},
+	}
+	if !slices.Equal(built.Unspelled, want) {
+		t.Errorf("left out %q, want %q", built.Unspelled, want)
+	}
+}
+
+func TestKeywordSpottingTellsTheListEntriesItLeftOut(t *testing.T) {
+	dir := filepath.Join("..", "..", "testdata", "external", "models", "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skip("model not downloaded:", err)
+	}
+	r, err := New(Config{Mode: "kws", ModelDir: dir, Threads: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	g := grammar.Grammar{Schema: grammar.SchemaVersion, Templates: grammar.Templates("", "say <term>"),
+		Lists: map[string][]grammar.Entry{"term": grammar.Words("mail", "café", "++")}}
+	if err := r.SetVocabulary(Vocabulary{Client: map[string]grammar.Grammar{"7:words": g}, Listen: []string{"7:words"}, Base: base.Default()}); err != nil {
+		t.Fatal(err)
+	}
+	var entries []string
+	for _, u := range r.(Speller).Unspelled() {
+		entries = append(entries, u.Entry)
+	}
+	if !slices.Equal(entries, []string{"café", "++"}) {
+		t.Errorf("left out %q", entries)
+	}
+}
+
+func TestAnEntryWithNoWordsIsLeftOutInEveryMode(t *testing.T) {
+	models := filepath.Join("..", "..", "testdata", "external", "models")
+	dir := filepath.Join(models, "sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skip("model not downloaded:", err)
+	}
+	r, err := New(Config{Mode: "offline", ModelDir: dir, VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	g := grammar.Grammar{Schema: grammar.SchemaVersion, Templates: grammar.Templates("", "say <term>"),
+		Lists: map[string][]grammar.Entry{"term": grammar.Words("mail", "++")}}
+	built, err := r.(Builder).Build(Vocabulary{Client: map[string]grammar.Grammar{"7:words": g}, Listen: []string{"7:words"}, Base: base.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Unspelled{{"7:words", "term", "++", "it has no letters or digits"}}
+	if !slices.Equal(built.Unspelled, want) {
+		t.Errorf("left out %q, want %q", built.Unspelled, want)
+	}
+}
+
+func TestATemplateWordTheModelCannotSpellIsRefusedNamingTheTemplate(t *testing.T) {
+	b := ctcBuilder(t)
+	g := grammar.Grammar{Schema: grammar.SchemaVersion, Templates: grammar.Templates("", "open café")}
+	_, err := b.Build(Vocabulary{Client: map[string]grammar.Grammar{"7:words": g}, Listen: []string{"7:words"}, Base: base.Default()})
+	want := `grammar "7:words": template "open café": "café": the model's tokens have no 'é'`
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("%v, want %s", err, want)
+	}
+}
+
+func TestAWakePhraseTheModelCannotSpellIsRefusedNamingIt(t *testing.T) {
+	b := ctcBuilder(t)
+	_, err := b.Build(Vocabulary{Asleep: true, Base: base.Default().Changed(grammar.BaseChange{Wake: "hey café"})})
+	want := `the base's wake phrase: "café": the model's tokens have no 'é'`
+	if err == nil || err.Error() != want {
+		t.Errorf("%v, want %s", err, want)
+	}
+}

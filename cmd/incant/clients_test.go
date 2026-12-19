@@ -726,3 +726,51 @@ func TestAnErrorNamesAGrammarAsTheClientSentIt(t *testing.T) {
 		}
 	}
 }
+
+func TestAListEntryTheModelCannotSpellIsWarnedOfOnceToItsClientAlone(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	rec.unspelled = []string{"café", "x11"}
+	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("café", "mail"), Global: true}, nil)
+	want := []string{`grammar "apps": list "app": entries left out, never heard: "café": the model cannot spell it`}
+	if got := logsOf(t, computer, "unspellable"); !slices.Equal(got, want) {
+		t.Errorf("the grammar's client was told %q, want %q", got, want)
+	}
+	if got := logsOf(t, emacs, "unspellable"); got != nil {
+		t.Errorf("another client was told %q", got)
+	}
+	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("café", "chat"), Global: true}, nil)
+	if got := logsOf(t, computer, "unspellable"); got != nil {
+		t.Errorf("told again: %q", got)
+	}
+	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("café", "x11", "chat"), Global: true}, nil)
+	want = []string{`grammar "apps": list "app": entries left out, never heard: "x11": the model cannot spell it`}
+	if got := logsOf(t, computer, "unspellable"); !slices.Equal(got, want) {
+		t.Errorf("told of another entry %q, want only it, %q", got, want)
+	}
+}
+
+func TestAClientConnectingAgainIsWarnedAgainOfAnEntryTheModelCannotSpell(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	rec.unspelled = []string{"café", "x11"}
+	computer.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("café", "mail"), Global: true}, nil)
+	computer.received()
+	emacs.e.left(computer.s)
+	emacs.settle()
+	again := emacs.another("/usr/bin/computer")
+	again.initialize(protocol.InitializeParams{ClientName: "computer"})
+	again.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("café", "mail"), Global: true}, nil)
+	want := []string{`grammar "apps": list "app": entries left out, never heard: "café": the model cannot spell it`}
+	if got := logsOf(t, again, "unspellable"); !slices.Equal(got, want) {
+		t.Errorf("told %q, want %q", got, want)
+	}
+}
+
+func logsOf(t *testing.T, c *client, code string) []string {
+	var out []string
+	for _, m := range c.received() {
+		if l := params[protocol.Log](t, m); m.Method == "log" && l.Code == code {
+			out = append(out, l.Message)
+		}
+	}
+	return out
+}

@@ -23,6 +23,7 @@ type Vocab struct {
 	ids       map[string]int
 	pieces    []string // by id
 	scores    map[string]float64
+	chars     map[rune]bool // in some piece
 	maxLen    int
 	uppercase bool
 	Exact     bool // scores came from a sentencepiece model
@@ -58,11 +59,13 @@ func Load(tokensPath, spm string) (*Vocab, error) {
 		}
 	}
 	upper, lower := 0, 0
+	v.chars = map[rune]bool{}
 	for p := range v.scores {
 		if n := len([]rune(p)); n > v.maxLen {
 			v.maxLen = n
 		}
 		for _, r := range p {
+			v.chars[r] = true
 			if unicode.IsUpper(r) {
 				upper++
 			} else if unicode.IsLower(r) {
@@ -218,7 +221,12 @@ func (v *Vocab) encodeWord(rs []rune) ([]string, error) {
 		}
 	}
 	if math.IsInf(best[n], -1) {
-		return nil, fmt.Errorf("cannot be encoded")
+		for _, r := range rs {
+			if !v.chars[r] {
+				return nil, fmt.Errorf("the model's tokens have no %q", r)
+			}
+		}
+		return nil, fmt.Errorf("the model's tokens cannot spell it")
 	}
 	var pieces []string
 	for i := n; i > 0; i = from[i] {

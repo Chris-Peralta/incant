@@ -137,9 +137,18 @@ type chain struct {
 	Separator, Ender, Drop string
 }
 
+// Normalize is text as the recognizer writes what it hears: lower case,
+// in words of letters, digits and apostrophes, any other character
+// ending a word.
 func Normalize(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), notInWord), " ")
 }
+
+func notInWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' }
+
+// lowerWords is s in lower case with its white space one space: typed
+// text, whose free words keep what punctuation it has.
+func lowerWords(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
 
 // NewMatcher matches the commands of one grammar.
 func NewMatcher(b Base, g Grammar) (*Matcher, error) {
@@ -314,8 +323,16 @@ func (r *resolver) define(n string, g Grammar) error {
 		r.m.slots[k] = [][]string{}
 		r.m.values[k] = nil
 		for _, e := range entries {
-			r.m.slots[k] = append(r.m.slots[k], strings.Fields(strings.ToLower(e.Words)))
-			r.m.values[k] = append(r.m.values[k], e.Value)
+			said := Normalize(e.Words)
+			if said == "" {
+				continue
+			}
+			value := e.Value
+			if value == nil && said != lowerWords(e.Words) {
+				value, _ = json.Marshal(lowerWords(e.Words))
+			}
+			r.m.slots[k] = append(r.m.slots[k], strings.Fields(said))
+			r.m.values[k] = append(r.m.values[k], value)
 		}
 	}
 	for name, alts := range g.Rules {
@@ -465,7 +482,7 @@ func (m *Matcher) checkRules() error {
 // one with them, among those the one with the fewest free words, and then
 // the one with the fewest commands.
 func (m *Matcher) Match(text string) (Match, bool) {
-	text = Normalize(text)
+	text = lowerWords(text)
 	p := m.utterance(strings.Fields(text))
 	if p.commands == 0 {
 		return Match{}, false
@@ -989,6 +1006,19 @@ func Tokens(t string) []string {
 	return toks
 }
 
+// heardWord refuses a template's word that the recognizer never writes,
+// saying how to write it.
+func heardWord(w string) error {
+	if !strings.ContainsFunc(w, notInWord) {
+		return nil
+	}
+	said := Normalize(w)
+	if said == "" {
+		return fmt.Errorf("%q is invalid write it as:", w)
+	}
+	return fmt.Errorf("%q is invalid write it as: %q", w, said)
+}
+
 var literalRE = regexp.MustCompile(`\{[^{}]*\}|[^{]+`)
 
 func parseSeq(toks []string) (seq, []string, error) {
@@ -1013,6 +1043,11 @@ func parseSeq(toks []string) (seq, []string, error) {
 			if len(words) == 0 {
 				return nil, nil, fmt.Errorf("empty {}")
 			}
+			for _, w := range words {
+				if err := heardWord(w); err != nil {
+					return nil, nil, err
+				}
+			}
 			s = append(s, node{literal: words})
 			toks = toks[1:]
 		default:
@@ -1031,6 +1066,8 @@ func parseSeq(toks []string) (seq, []string, error) {
 				s = append(s, node{slot: ref, capture: capture, repeat: repeat})
 			} else if strings.ContainsAny(word, "<>") {
 				return nil, nil, fmt.Errorf("bad reference %q", word)
+			} else if err := heardWord(word); err != nil {
+				return nil, nil, err
 			} else {
 				s = append(s, node{word: word, repeat: repeat})
 			}

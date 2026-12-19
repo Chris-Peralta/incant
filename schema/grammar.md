@@ -18,7 +18,11 @@ All a client needs:
   (it ends a chain).
 - `lists`: words, each optionally with the value it stands for, any JSON
   value: `"chrome"`, or `{"words": "browser", "value": {"bundle":
-  "com.google.Chrome"}}`.
+  "com.google.Chrome"}}`. An entry is heard as the recognizer writes
+  it: lower case, any character but letters, digits and apostrophes
+  ending a word, so `pseudo-device` is heard as `pseudo device`. An
+  entry the model cannot spell is left out with a warning
+  (`../docs/normalizing-vocabulary.md`).
 - `rules`: named alternatives, each optionally with an `id`.
 
 Several commands may be said in one utterance, joined by the base's
@@ -53,7 +57,9 @@ with the words it took:
 - `values` holds each capture's value by its name: the list or rule's
   name, or the name given as `<target:destination>`. A name captured
   more than once at one level is numbered: `target_1`, `target_2`.
-- A list's value is its entry's value, or its words when it has none.
+- A list's value is its entry's value, or its words when it has none:
+  as written, in lower case, when the words heard differ from them
+  (`"pseudo-device"`, heard as `pseudo device`).
   A rule's is the alternative said (`alt`, from 0, and its `id` when it
   has one) with its own `parts` and `values`. Of the base: a letter is
   its letter (`"a"`), an ordinal and the parts of a number their number,

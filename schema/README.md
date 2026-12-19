@@ -19,3 +19,5 @@ protocol are versioned apart.
 - `core-conformance.json`: a grammar and the commands its phrases parse
   into.
 - `clients/`: how to write a client, and an example one in Python.
+- `../docs/normalizing-vocabulary.md`: the words Incant can hear, and
+  how a client prepares its grammars' words.

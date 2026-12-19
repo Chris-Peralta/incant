@@ -21,7 +21,8 @@ const lintUsage = `usage: incant lint [-model DIR] [-vocabulary NAME] [-template
 Checks a grammar, as a client would send it, before anything is
 measured: templates that can never be heard (a list left empty), a
 phrase two templates take alike, words of the grammar and the base that
-differ by a letter or that the model's tokens cannot tell apart, and
+differ by a letter or that the model's tokens cannot tell apart,
+entries of one list heard as the same words (the first takes them), and
 short words of one token. With -vocabulary, GRAMMAR is a vocabulary
 file and NAME the vocabulary of it to check; its empty slots, which the
 client fills at runtime, count as filled. With -templates, a comma

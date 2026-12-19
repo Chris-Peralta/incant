@@ -18,6 +18,7 @@ type kws struct {
 	tv      *tokens.Vocab
 	spotter *sherpa.KeywordSpotter
 	words   map[string]string // vocabulary key -> keywords string
+	left    []Unspelled       // the entries the vocabulary set last left out
 	matcher *grammar.Matcher
 	seq     int64
 	stream  *sherpa.OnlineStream
@@ -87,7 +88,13 @@ func (k *kws) keywords(v Vocabulary, m *grammar.Matcher) (string, error) {
 	return s, nil
 }
 
+func (k *kws) Unspelled() []Unspelled { return k.left }
+
 func (k *kws) SetVocabulary(v Vocabulary) error {
+	v, left, err := v.spelled(k.tv)
+	if err != nil {
+		return err
+	}
 	m, err := v.matcher()
 	if err != nil {
 		return err
@@ -103,7 +110,7 @@ func (k *kws) SetVocabulary(v Vocabulary) error {
 	if k.stream == nil {
 		return fmt.Errorf("cannot create keyword stream for vocabulary %q", v.Name)
 	}
-	k.matcher, k.seq = m, v.Seq
+	k.matcher, k.seq, k.left = m, v.Seq, left
 	from := k.ring.total
 	if k.phraseEnd > 0 && k.phraseEnd < from {
 		from = k.phraseEnd

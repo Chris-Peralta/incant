@@ -29,12 +29,16 @@ type clientStore struct {
 	trusted  bool
 
 	grammars map[string]grammar.Grammar
-	hashes   map[string]string   // each grammar's grammarHash, so one sent again unchanged compiles nothing
+	hashes   map[string]string   // each grammar's hash
 	context  []string            // the grammars listened with while focused; nil: the first one set
 	sent     []string            // the names in the order first set
 	stale    map[string]bool     // grammars a refused change changed: sent whole before their lists
-	global   map[string]bool     // grammars heard whatever client has focus
+	global   map[string]bool     // global grammars, which are heard even when not focused
 	off      map[string][]string // each grammar's templates switched off
+	refused  map[string]string   // why each grammar it was last refused
+	// unspelled are the warnings of list entries the model cannot spell
+	// it was sent.
+	unspelled map[string]bool
 
 	focusAt int64 // when it last said it has focus; 0 when it has not, or took it back
 
@@ -58,12 +62,13 @@ func (e *engine) attach(s *session) {
 		e.storeSeq++
 		st = &clientStore{id: e.storeSeq, key: key, identity: s.identity, trusted: s.trusted,
 			grammars: map[string]grammar.Grammar{}, hashes: map[string]string{},
-			stale: map[string]bool{}, global: map[string]bool{}, off: map[string][]string{}}
+			stale: map[string]bool{}, global: map[string]bool{}, off: map[string][]string{}, refused: map[string]string{},
+			unspelled: map[string]bool{}}
 		e.stores[key] = st
 	}
 	st.name, st.left = s.name, time.Time{}
 	s.store = st
-	// A client connecting again is warned of its overlaps again.
+	clear(st.unspelled)
 	clear(e.overlapsSeen)
 	clear(e.overlapsSent)
 	e.forgetLeft()
@@ -191,13 +196,18 @@ var qualified = regexp.MustCompile(`grammar "(\d+):((?:[^"\\]|\\.)*)"`)
 // client's. One naming no grammar may quote any of them, so only a
 // client whose grammars alone were heard reads it.
 func toClient(s *session, err *protocol.Error) *protocol.Error {
+	return toStore(s.store, err)
+}
+
+// toStore is err as the client of st, nil for none, may read it.
+func toStore(st *clientStore, err *protocol.Error) *protocol.Error {
 	if err == nil || err.Grammars == nil {
 		return err
 	}
 	own, other := false, false
 	msg := qualified.ReplaceAllStringFunc(err.Message, func(m string) string {
 		g := qualified.FindStringSubmatch(m)
-		if s.store == nil || g[1] != strconv.Itoa(s.store.id) {
+		if st == nil || g[1] != strconv.Itoa(st.id) {
 			other = true
 		} else {
 			own = true
@@ -208,7 +218,7 @@ func toClient(s *session, err *protocol.Error) *protocol.Error {
 	case other:
 		msg = "another client's grammar cannot be heard"
 	case !own && slices.ContainsFunc(err.Grammars, func(q string) bool {
-		return s.store == nil || !strings.HasPrefix(q, qual(s.store, ""))
+		return st == nil || !strings.HasPrefix(q, qual(st, ""))
 	}):
 		msg = "the grammars heard cannot be built: Incant's log says why"
 	}

@@ -146,11 +146,26 @@ type Builder interface {
 
 // Build is how a vocabulary's recognizer was got: Reused when it was
 // built already; else built in Took, from a graph an earlier process
-// built when GraphCached.
+// built when GraphCached. Unspelled are the list entries left out,
+// which could never be heard.
 type Build struct {
 	Reused      bool
 	GraphCached bool
 	Took        time.Duration
+	Unspelled   []Unspelled
+}
+
+// Unspelled is a list entry left out of a vocabulary and why: it has no
+// words, or the model cannot spell them. Grammar is empty for a
+// vocabulary of one grammar.
+type Unspelled struct {
+	Grammar, List, Entry, Why string
+}
+
+// A Speller is a recognizer that is no Builder and tells the list
+// entries the vocabulary it was last set to left out.
+type Speller interface {
+	Unspelled() []Unspelled
 }
 
 // Idler is implemented by recognizers that can tell when more silence

@@ -20,10 +20,11 @@ type Warning struct {
 
 // The kinds of warning Lint gives.
 const (
-	LintUnheard = "unheard" // a template no phrase can say
+	LintUnheard = "unheard" // a template no phrase can say, or a list entry with no words
 	LintShared  = "shared"  // a phrase two templates take, only their order deciding
 	LintAlike   = "alike"   // two words spelled or tokenized alike
 	LintShort   = "short"   // a word of one short token
+	LintSame    = "same"    // entries of one list heard as the same words
 )
 
 // Encoder splits words into a model's tokens.
@@ -46,7 +47,7 @@ type LintOptions struct {
 // Lint checks a grammar before anything is measured: templates that can
 // never be heard, phrases two templates take alike, words of the
 // grammar or the base that differ by one letter or tokenize the same,
-// and words of one token of at most shortLetters letters. It warns;
+// entries of a list heard alike, and words of one token of at most shortLetters letters. It warns;
 // only measurement decides.
 func Lint(b Base, g Grammar, o LintOptions) ([]Warning, error) {
 	m, err := NewMatcher(b, g)
@@ -87,11 +88,39 @@ func Lint(b Base, g Grammar, o LintOptions) ([]Warning, error) {
 	if o.Templates != nil {
 		return out, nil
 	}
+	out = append(out, listEntries(g)...)
 	words, err := lintWords(b, g, o.Encoder)
 	if err != nil {
 		return nil, err
 	}
 	return append(out, words...), nil
+}
+
+// listEntries are the entries of each list never heard: those with no
+// words, and those heard as an earlier entry's words.
+func listEntries(g Grammar) []Warning {
+	var out []Warning
+	for _, name := range slices.Sorted(maps.Keys(g.Lists)) {
+		first := map[string]Entry{}
+		for _, e := range g.Lists[name] {
+			said := Normalize(e.Words)
+			if said == "" {
+				out = append(out, Warning{Kind: LintUnheard, Message: fmt.Sprintf(
+					"list %q: %q is never heard: it has no letters or digits", name, e.Words)})
+				continue
+			}
+			f, ok := first[said]
+			if !ok {
+				first[said] = e
+				continue
+			}
+			if f.Words != e.Words || string(f.Value) != string(e.Value) {
+				out = append(out, Warning{Kind: LintSame, Message: fmt.Sprintf(
+					"list %q: %q and %q are both heard %q; the first takes it", name, f.Words, e.Words, said)})
+			}
+		}
+	}
+	return out
 }
 
 // sharedTemplates are the phrases two of the templates take with as few
