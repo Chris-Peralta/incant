@@ -443,9 +443,9 @@ func TestAListEntryWithNoWordsIsNeverHeard(t *testing.T) {
 
 func TestATemplateWordTheRecognizerNeverWritesIsRefusedSayingHowToWriteIt(t *testing.T) {
 	for g, want := range map[string]string{
-		`"templates": [{"id": "t", "text": "open pseudo-device"}]`:                         `template "open pseudo-device": "pseudo-device" is never heard: a word is letters, digits and apostrophes; write "pseudo device"`,
-		`"templates": [{"id": "t", "text": "run {c-compiler}"}]`:                           `write "c compiler"`,
-		`"templates": [{"id": "t", "text": "send <kind>"}], "rules": {"kind": ["e-mail"]}`: `rule kind "e-mail": "e-mail" is never heard`,
+		`"templates": [{"id": "t", "text": "open pseudo-device"}]`:                         `template "open pseudo-device": "pseudo-device" is invalid write it as: "pseudo device"`,
+		`"templates": [{"id": "t", "text": "run {c-compiler}"}]`:                           `write it as: "c compiler"`,
+		`"templates": [{"id": "t", "text": "send <kind>"}], "rules": {"kind": ["e-mail"]}`: `rule kind "e-mail": "e-mail" is invalid`,
 	} {
 		_, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, `+g+`}`))
 		if err == nil || !strings.Contains(err.Error(), want) {
