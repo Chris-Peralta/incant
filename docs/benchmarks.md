@@ -29,7 +29,7 @@ quiet and noisy.
 | icefall Zipformer CTC small, int8 | streaming | 94.2% | 75.9% | 1.07 s | 6% |
 | Nemotron 3.5 ASR streaming 0.6B 560 ms, int8 | streaming, hotwords | 68.8% | 52.2% | 1.07 s | 35% |
 
-- Offline just means that it waits until the speaker is total done to decide what it heard.
+- Offline just means that it waits until the speaker is done speaking to decide what it heard.
 - A streaming model hears speech in realtime and can act on the wake
   phrase before the speaker stops.
 
