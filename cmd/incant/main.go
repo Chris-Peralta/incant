@@ -20,7 +20,7 @@ import (
 	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
 
-var version = "0.2.0"
+var version = "0.2.1"
 
 // levelSeconds is how much audio an input level report covers.
 const levelSeconds = 5
