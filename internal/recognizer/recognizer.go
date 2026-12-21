@@ -199,7 +199,9 @@ type Config struct {
 
 	// When the vocabulary switches, audio replays from the end of the
 	// last phrase: where its silence began, and at least SwitchMargin
-	// seconds after its last token.
+	// seconds after its last token. A streaming model stamps a token
+	// after its sound, so a negative margin starts the replay before the
+	// next phrase does.
 	SwitchMargin float32
 
 	// FrontEnd processes input before anything hears it, for the ctc, offline and

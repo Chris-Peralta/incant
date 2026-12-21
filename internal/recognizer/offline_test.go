@@ -18,9 +18,10 @@ import (
 var models = filepath.Join("..", "..", "testdata", "external", "models")
 
 // offlineModels are the small models the offline mode is checked with:
-// a transducer and a model that is not one.
+// a transducer, a CTC model and a model that is neither.
 var offlineModels = []string{
 	"sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
+	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
 	"sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27",
 }
 
@@ -340,5 +341,16 @@ func TestSpeechWithoutEndIsDecodedInParts(t *testing.T) {
 	play(t, r, samples, func(res Result) { heard = append(heard, res) })
 	if len(heard) == 0 || heard[0].StartMs > 1000 {
 		t.Errorf("heard %+v in %d s of speech", heard, len(samples)/Rate)
+	}
+}
+
+func TestACTCModelIsNoDictationModel(t *testing.T) {
+	ctc := "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"
+	need(t, ctc, "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8")
+	r, err := New(Config{Mode: "offline", ModelDir: filepath.Join(models, "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8"),
+		VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1, Int8: true, DictationModel: filepath.Join(models, ctc)})
+	if err == nil {
+		r.Close()
+		t.Error("a CTC dictation model was loaded")
 	}
 }

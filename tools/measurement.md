@@ -1,78 +1,96 @@
 # Measuring a command set
 
 Incant's measurement tools read a command set's words, test sets and
-gates from its measurement directory, named with `-commands DIR` (Go
-tools) or as the first argument (scripts). They name no command set of
-their own. `testdata/minimal/` is the smallest such directory: a
-grammar, one sampled set and a gate, which CI renders and scores.
+gates from the command set's measurement directory. Go tools take the
+directory with `-commands DIR`; scripts take it as the first argument.
+The tools do not name any command set of their own.
+`testdata/minimal/` is the smallest such directory: a grammar, one
+sampled set and a gate. CI renders and scores it.
 
 ## The directory
 
-Required:
+Required files:
 
-- `grammar/vocabulary.json`: the vocabulary file. Named vocabularies
-  (`templates`, by vocabulary name, and `mixes` of them), the lists
-  (`slots`) and rules they use, the wake phrase (`wake.phrase`) and
-  `meanings` (the `meanings/1` extension). A slot left empty is one the
-  client fills at runtime. Commands are said in the vocabulary `awake`
-  unless a script names another.
-- `testdata/sets.json`: the test sets, each `{"name", "covers",
-  "sample"}`. A `sample` writes the set's script from the grammar:
-  `per_entry` phrases for each entry of each list or `{literal}` in
-  `entries` (all a list's entries when its value is empty), in
-  `vocabulary` (default `awake`), with the lists of the JSON file `fill`
-  (under `testdata/`) filled first. A set without a sample has its
-  script written by the command set's own tools.
-- `testdata/NAME-script.json`: each set's script, `{"seed", "commands":
-  [{"id", "text", "vocabulary"}]}`. Commit it once measured: a script
-  stays as it was, so later runs measure the same phrases.
-- `testdata/gates.json`: the gates, each optional:
-  - `min_accuracy`: the least share of command clips heard right;
-  - `max_accuracy_drop`: how far the `ci` set's accuracy may fall under
-    its baseline's;
-  - `max_false_wakes`: the most wake phrases heard in the negatives.
+- `grammar/vocabulary.json`: the vocabulary file. It holds:
+  - named vocabularies (`templates`, by vocabulary name, and `mixes` of
+    them);
+  - the lists (`slots`) and rules they use;
+  - the wake phrase (`wake.phrase`);
+  - `meanings` (the `meanings/1` extension).
 
-  Awake false commands on negatives are reported, never gated.
+  An empty slot is a list the client fills at runtime. Commands are
+  said in the vocabulary `awake`, unless a script names another one.
+- `testdata/sets.json`: the test sets. Each is `{"name", "covers",
+  "sample"}`.
+  - A set with a `sample` gets its script written from the grammar. It
+    writes `per_entry` phrases for each entry of each list (or
+    `{literal}`) named in `entries`. If a list's value in `entries` is
+    empty, all of that list's entries are used.
+  - The phrases use the vocabulary named in `vocabulary` (default
+    `awake`).
+  - The lists in the JSON file named by `fill` (under `testdata/`) are
+    filled first.
+  - A set without a `sample` has its script written by the command
+    set's own tools.
+- `testdata/NAME-script.json`: the script of each set, `{"seed",
+  "commands": [{"id", "text", "vocabulary"}]}`. Commit it once you have
+  measured with it. A script never changes after that, so later runs
+  measure the same phrases.
+- `testdata/gates.json`: the gates. Each one is optional:
+  - `min_accuracy`: the lowest share of command clips that must be
+    heard correctly;
+  - `max_accuracy_drop`: how far the `ci` set's accuracy may fall below
+    its baseline;
+  - `max_false_wakes`: the most wake phrases that may be heard in the
+    negatives.
 
-Optional:
+  False commands on negatives while awake are reported, but never
+  gated.
 
-- `grammar/conformance.json`: cases `incant conformance` checks.
-- `testdata/ci/`: committed clips the regression runs with no TTS:
-  `manifest.jsonl`, the clips, `baseline.json` (`config`, the bake-off
-  config measured with; `fill`, slots filled from files of lines, paths
-  from the directory; `accuracy`) and `subset.json`, which `testaudio
-  subset` copies the clips by (`sets`: `{"set", "clips"}` taken from
-  each rendered set; `wake`: the wake phrases from one; and
-  `negative_seconds` of LibriSpeech).
-- `testdata/sessions/`: end-to-end sessions, and `tools/e2e-session.sh`,
-  the client's driver `tools/e2e/run.sh` runs them with (its usage
-  there).
-- The set named `commands` is the main one: `testaudio spliced`, the
-  `switch-gap` set and the report's worst words draw from it.
+Optional files:
+
+- `grammar/conformance.json`: cases that `incant conformance` checks.
+- `testdata/ci/`: committed clips that the regression runs without TTS.
+  It holds:
+  - `manifest.jsonl` and the clips;
+  - `baseline.json`: `config` (the bake-off config it was measured
+    with), `fill` (slots filled from files of lines, with paths
+    relative to the directory) and `accuracy`;
+  - `subset.json`, which tells `testaudio subset` which clips to copy:
+    `sets` (`{"set", "clips"}`, taken from each rendered set), `wake`
+    (the wake phrases, from one set) and `negative_seconds` (seconds of
+    LibriSpeech).
+- `testdata/sessions/`: end-to-end sessions, and
+  `tools/e2e-session.sh`, the client's driver. `tools/e2e/run.sh` runs
+  the sessions with it (see its usage there).
+- The set named `commands` is the main one. `testaudio spliced`, the
+  `switch-gap` set and the report's worst words all draw from it.
 
 Rendered sets, negatives and bake-off results go in Incant's
 `testdata/external/` (gitignored).
 
 ## From a grammar to a measurement
 
-1. `incant lint GRAMMAR` (or `incant lint -vocabulary awake
-   grammar/vocabulary.json`): words alike, short words, phrases two
-   templates take, templates never heard. A vocabulary file's empty
-   slots count as filled. It warns; measuring decides.
-2. Write `testdata/sets.json` with a sampled set, and
+1. Run `incant lint GRAMMAR` (or `incant lint -vocabulary awake
+   grammar/vocabulary.json`). It finds words that sound alike, short
+   words, phrases that two templates both accept, and templates that
+   can never be heard. Empty slots in a vocabulary file count as
+   filled. Lint only warns; measuring decides.
+2. Write `testdata/sets.json` with a sampled set, and run
    `go run ./cmd/testaudio -commands DIR NAME-script`.
 3. Set a gate in `testdata/gates.json`.
-4. `tools/measure.sh DIR NAME`: renders the set (clean only unless
-   `CONDITIONS` names more, which need the noise datasets), runs it with
-   the baseline's config and fills (else the chosen config), and checks
-   the gates.
-5. For a full measurement: `go run ./cmd/testaudio -commands DIR
+4. Run `tools/measure.sh DIR NAME`. It renders the set (clean only,
+   unless `CONDITIONS` names more; those need the noise datasets). It
+   runs the set with the baseline's config and fills (or the chosen
+   config if there is no baseline), and checks the gates.
+5. For a full measurement, run `go run ./cmd/testaudio -commands DIR
    NAME-tts`, then `go run ./cmd/bakeoff -commands DIR -config CONFIG
-   -set NAME-tts -tag TAG`, `bakeoff ... -report-tag TAG report` and
-   `bakeoff ... gate` with the run's flags. `-fill SLOT=FILE` and
-   `-slots FILE` fill runtime lists; `-templates FILE` adds a user's
-   templates.
-6. To keep a regression: render, `testaudio -commands DIR subset`, and
-   `tools/regression.sh DIR --update` to record the baseline, with the
-   chosen config (write its `fill` first if runtime lists need filling);
-   `tools/regression.sh DIR` then checks the gates on every change.
+   -set NAME-tts -tag TAG`. Then run `bakeoff ... -report-tag TAG
+   report` and `bakeoff ... gate` with the same flags as the run.
+   `-fill SLOT=FILE` and `-slots FILE` fill runtime lists.
+   `-templates FILE` adds a user's templates.
+6. To keep a regression: render, run `testaudio -commands DIR subset`,
+   and run `tools/regression.sh DIR --update` to record the baseline
+   with the chosen config. If runtime lists need filling, write the
+   baseline's `fill` first. After that, `tools/regression.sh DIR` checks
+   the gates on every change.

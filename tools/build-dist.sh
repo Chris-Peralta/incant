@@ -7,11 +7,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mod="$(go env GOMODCACHE)/github.com/k2-fsa"
 case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64) lib=$mod/sherpa-onnx-go-linux@v1.13.8/lib/x86_64-unknown-linux-gnu rpath='$ORIGIN' ext=so ;;
-  Linux/aarch64) lib=$mod/sherpa-onnx-go-linux@v1.13.8/lib/aarch64-unknown-linux-gnu rpath='$ORIGIN' ext=so ;;
+  Linux/x86_64) lib=$mod/sherpa-onnx-go-linux/v2@v2.0.4/lib/x86_64-unknown-linux-gnu rpath='$ORIGIN' ext=so ;;
+  Linux/aarch64) lib=$mod/sherpa-onnx-go-linux/v2@v2.0.4/lib/aarch64-unknown-linux-gnu rpath='$ORIGIN' ext=so ;;
   # The app keeps its libraries in Contents/Frameworks.
-  Darwin/arm64) lib=$mod/sherpa-onnx-go-macos@v1.13.8/lib/aarch64-apple-darwin rpath='@executable_path -Wl,-rpath,@executable_path/../Frameworks' ext=dylib ;;
-  Darwin/x86_64) lib=$mod/sherpa-onnx-go-macos@v1.13.8/lib/x86_64-apple-darwin rpath='@executable_path -Wl,-rpath,@executable_path/../Frameworks' ext=dylib ;;
+  Darwin/arm64) lib=$mod/sherpa-onnx-go-macos/v2@v2.0.4/lib/aarch64-apple-darwin rpath='@executable_path -Wl,-rpath,@executable_path/../Frameworks' ext=dylib ;;
+  Darwin/x86_64) lib=$mod/sherpa-onnx-go-macos/v2@v2.0.4/lib/x86_64-apple-darwin rpath='@executable_path -Wl,-rpath,@executable_path/../Frameworks' ext=dylib ;;
   *) echo "unsupported platform: $(uname -s)/$(uname -m)" >&2; exit 1 ;;
 esac
 mkdir -p dist

@@ -65,7 +65,7 @@ jobs:
       - name: dist runs without the Go module cache
         run: |
           # Go makes module directories read-only, which blocks moving them.
-          lib="$(go env GOMODCACHE)/github.com/k2-fsa/sherpa-onnx-go-macos@v1.13.8"
+          lib="$(go env GOMODCACHE)/github.com/k2-fsa/sherpa-onnx-go-macos/v2@v2.0.4"
           chmod -R u+w "$lib"
           mv "$lib" "$RUNNER_TEMP/hidden"
           trap 'mv "$RUNNER_TEMP/hidden" "$lib"' EXIT

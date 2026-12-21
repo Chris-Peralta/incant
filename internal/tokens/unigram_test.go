@@ -74,3 +74,15 @@ func TestEstimatedScoresAgreeOnVocabulary(t *testing.T) {
 		}
 	}
 }
+
+func TestAnHLGGraphsSymbolsAreNotTokens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.txt")
+	os.WriteFile(path, []byte("<blk> 0\n▁A 1\nB 2\n#0 3\n#1 4\n"), 0o644)
+	v, err := Load(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Size() != 3 || v.Has("#0") {
+		t.Errorf("size %d, has #0 %v: want the model's 3 tokens", v.Size(), v.Has("#0"))
+	}
+}

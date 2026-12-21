@@ -43,7 +43,7 @@ type model struct {
 
 // layoutFiles name what a layout needs, for a refusal.
 var layoutFiles = map[string]string{
-	"ctc":        "model*.onnx and tokens.txt",
+	"ctc":        "model*.onnx or ctc*.onnx, and tokens.txt",
 	"transducer": "encoder*.onnx, decoder*.onnx, joiner*.onnx and tokens.txt",
 	"moonshine":  "preprocess*.onnx, encode*.onnx, uncached_decode*.onnx, cached_decode*.onnx and tokens.txt, or encoder_model.ort, decoder_model_merged.ort and tokens.txt",
 }
@@ -67,6 +67,7 @@ func readModel(path string) model {
 	}
 	file := func(name string) bool { return exists(filepath.Join(path, name)) }
 	lower := strings.ToLower(m.name)
+	streaming := strings.Contains(lower, "streaming") && !strings.Contains(lower, "non-streaming")
 	switch {
 	case !file("tokens.txt") || file("voices.bin"): // a TTS model has voices
 	case strings.Contains(lower, "kws"):
@@ -76,7 +77,9 @@ func readModel(path string) model {
 	case has("preprocess") && has("encode") && has("uncached_decode") && has("cached_decode"),
 		file("encoder_model.ort") && file("decoder_model_merged.ort"):
 		m.layout, m.modes = "moonshine", []string{"offline", "dictation"}
-	case has("model"):
+	case has("model") && !streaming:
+		m.layout, m.modes = "ctc", []string{"ctc", "offline"}
+	case has("model"), has("ctc"): // ctc*.onnx: an icefall Zipformer CTC model
 		m.layout, m.modes = "ctc", []string{"ctc"}
 	}
 	switch {
@@ -86,7 +89,7 @@ func readModel(path string) model {
 		m.mode = "offline"
 	case m.layout == "transducer" && strings.Contains(lower, "parakeet"):
 		m.mode = "dictation"
-	case m.layout == "transducer" && strings.Contains(lower, "streaming") && !strings.Contains(lower, "non-streaming"):
+	case m.layout == "transducer" && streaming:
 		m.mode = "hotwords"
 	}
 	return m

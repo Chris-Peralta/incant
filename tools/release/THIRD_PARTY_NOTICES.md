@@ -2,13 +2,13 @@
 
 Incant (`incant`) is AGPL-3.0-or-later; see `LICENSE`.
 
-This archive contains, or `incant` is built from, the projects below,
-and the default models `incant model add` downloads. Their full license texts are in
-`licenses/`.
+This archive contains the projects below, or `incant` is built from
+them. The table also lists the default models that `incant model add`
+downloads. Their full license texts are in `licenses/`.
 
 | Component | Version | License | Text |
 |---|---|---|---|
-| [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx): `libsherpa-onnx-c-api` and the Go bindings | v1.13.8 | Apache-2.0 | `sherpa-onnx-LICENSE.txt` |
+| [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx): `libsherpa-onnx-c-api` and the Go bindings | v2.0.4 | Apache-2.0 | `sherpa-onnx-LICENSE.txt` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime): `libonnxruntime` | 1.28.2 | MIT | `onnxruntime-LICENSE.txt` |
 | [malgo](https://github.com/gen2brain/malgo): microphone capture in `incant` | v0.11.27 | Unlicense | `malgo-LICENSE.txt` |
 | [golang.org/x/sys](https://github.com/golang/sys): naming a client's process on macOS, in `incant` | v0.51.0 | BSD-3-Clause | `golang-x-sys-LICENSE.txt` |
@@ -16,14 +16,14 @@ and the default models `incant model add` downloads. Their full license texts ar
 | NVIDIA NeMo streaming FastConformer CTC, 480 ms: `sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms`, the default command model, downloaded by `incant model add` | | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2): `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, the default dictation model, downloaded by `incant model add` | v2 | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
 
-Both NVIDIA models are by NVIDIA and were changed by Sherpa-ONNX: exported
-to ONNX and quantized to int8. `incant model add` downloads Sherpa-ONNX's
-releases of them and keeps those exports unchanged, with every file of
-the archive.
+Both NVIDIA models were made by NVIDIA and changed by Sherpa-ONNX,
+which exported them to ONNX and quantized them to int8. `incant model
+add` downloads Sherpa-ONNX's releases of them, with every file of the
+archive, and does not change those exports.
 
-`incant model add` downloads any other model of Sherpa-ONNX's
-`asr-models` release the user names, under that model's own license.
-`incant model set NAME` swaps a running daemon's model with its clients
-connected; a daemon started with `-mode`, `-model` or `-dictation-model`
-keeps its model until every client has disconnected and one connects
-again.
+`incant model add` also downloads any other model from Sherpa-ONNX's
+`asr-models` release that the user names. Each such model is under its
+own license. `incant model set NAME` swaps a running daemon's model
+while its clients stay connected. A daemon started with `-mode`,
+`-model` or `-dictation-model` keeps its model until every client has
+disconnected and a new one connects.

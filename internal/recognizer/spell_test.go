@@ -12,12 +12,16 @@ import (
 )
 
 func ctcBuilder(t *testing.T) Builder {
+	return builder(t, "ctc", "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms")
+}
+
+func builder(t *testing.T, mode, model string) Builder {
 	models := filepath.Join("..", "..", "testdata", "external", "models")
-	dir := filepath.Join(models, "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms")
+	dir := filepath.Join(models, model)
 	if _, err := os.Stat(dir); err != nil {
 		t.Skip("model not downloaded:", err)
 	}
-	r, err := New(Config{Mode: "ctc", ModelDir: dir, VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1})
+	r, err := New(Config{Mode: mode, ModelDir: dir, VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1, Int8: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +30,15 @@ func ctcBuilder(t *testing.T) Builder {
 }
 
 func TestListEntriesTheModelCannotSpellAreLeftOutNamingEach(t *testing.T) {
-	b := ctcBuilder(t)
+	for _, c := range []struct{ mode, model string }{
+		{"ctc", "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"},
+		{"offline", "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"},
+	} {
+		t.Run(c.mode, func(t *testing.T) { leftOut(t, builder(t, c.mode, c.model)) })
+	}
+}
+
+func leftOut(t *testing.T, b Builder) {
 	g := grammar.Grammar{Schema: grammar.SchemaVersion, Templates: grammar.Templates("", "say <term>"),
 		Lists: map[string][]grammar.Entry{"term": grammar.Words("café", "pseudo-device", "x11", "++")}}
 	built, err := b.Build(Vocabulary{Client: map[string]grammar.Grammar{"7:words": g}, Listen: []string{"7:words"}, Base: base.Default()})

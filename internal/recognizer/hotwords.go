@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
 
 	"github.com/Chris-Peralta/incant/grammar"
 	"github.com/Chris-Peralta/incant/internal/tokens"

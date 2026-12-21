@@ -13,6 +13,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/Chris-Peralta/incant/internal/protocol"
@@ -29,10 +30,11 @@ const levelSeconds = 5
 type options struct {
 	input, mode, modelDir, bpe, vadModel, frontEnd, record, dict, vocab, graphCache string
 
-	realtime, fast, parseOnly      bool
-	threads                        int
-	silence, thresh, score, margin float64
-	hungAfter                      time.Duration
+	realtime, fast, parseOnly bool
+	threads                   int
+	silence, thresh, score    float64
+	margin                    *float64 // nil: the mode's default
+	hungAfter                 time.Duration
 }
 
 func (o *options) flags(fs *flag.FlagSet) {
@@ -45,7 +47,11 @@ func (o *options) flags(fs *flag.FlagSet) {
 	fs.Float64Var(&o.silence, "trailing-silence", 0.9, "seconds of silence that end an utterance (hotwords, ctc, offline); must exceed the model lookahead")
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
-	fs.Float64Var(&o.margin, "switch-margin", 0.05, "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest")
+	fs.Func("switch-margin", "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest; negative starts before it, for a model that stamps tokens after their sound (default: -0.5 for a NeMo model in the ctc mode, else 0.05)", func(s string) error {
+		v, err := strconv.ParseFloat(s, 64)
+		o.margin = &v
+		return err
+	})
 	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words, for this run (default: the one incant model set chose, else "+defaultDictation+" if installed; none: use the command graph)")
 	fs.StringVar(&o.graphCache, "graph-cache", "", "directory keeping built graphs across runs (default: incant/graphs in the user's cache directory; none: keep none)")
 	fs.BoolVar(&o.parseOnly, "parse-only", false, "load no model and open no microphone: only take grammars and answer parse requests")
@@ -288,10 +294,19 @@ func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Con
 			}
 		}
 	}
+	// -0.5 is measured on NeMo's streaming CTC, which stamps tokens late.
+	margin := 0.05
+	icefall, _ := filepath.Glob(filepath.Join(dir, "ctc*.onnx"))
+	switch {
+	case o.margin != nil:
+		margin = *o.margin
+	case mode == "ctc" && len(icefall) == 0:
+		margin = -0.5
+	}
 	return recognizer.Config{
 		Mode: mode, ModelDir: dir, BPEModel: o.bpe, VADModel: vad, Int8: true, Threads: o.threads,
 		TrailingSilence: float32(o.silence), Threshold: float32(o.thresh), KeywordsScore: float32(o.score),
-		SwitchMargin: float32(o.margin), DictationModel: dict, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
+		SwitchMargin: float32(margin), DictationModel: dict, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
 	}, protocol.Capabilities{Recognizer: "sherpa", Mode: mode, FrontEnd: o.frontEnd, Dictation: dict != ""}, nil
 }
 

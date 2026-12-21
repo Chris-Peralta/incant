@@ -13,6 +13,7 @@ datasets rirs_noises.zip 3b50cfde915b3984738169b4beb341e9f6b8062ae4c2076146c5db7
 datasets master.zip 805afc618aff80eff0641d51311647871fead5807da68bb18e43a27db47a79ce https://github.com/karolpiczak/ESC-50/archive/master.zip
 datasets speech_commands_v0.02.tar.gz af14739ee7dc311471de98f5f9d2c9191b18aedfe957f4a6ff791c709868ff58 https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz
 models sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2 f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2
+models sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2 17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2
 models sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2 9ec31b342d8fa3240c3b81b8f82e1cf7e3ac467c93ca5a999b741d5887164f8d https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2
 models silero_vad.onnx 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 candidates sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8.tar.bz2 1510194bbf4f10f5551d128e9052cdf2ada586a3763f7debf82388acc8a0645b https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms-int8.tar.bz2
@@ -23,9 +24,13 @@ dictation sherpa-onnx-moonshine-base-en-int8.tar.bz2 21870cecaa2e44e4e2bf63e02d1
 # License texts of the direct dependencies, bundled with releases.
 licenses golang-x-sys-LICENSE.txt 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad https://raw.githubusercontent.com/golang/sys/v0.51.0/LICENSE
 licenses malgo-LICENSE.txt 386cc42a45b1a239d3abbe6f1223626f8359780affc0cc43494e8acc65fd15a4 https://raw.githubusercontent.com/gen2brain/malgo/v0.11.27/LICENSE
-licenses sherpa-onnx-LICENSE.txt cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE
+licenses sherpa-onnx-LICENSE.txt cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.4/LICENSE
 licenses onnxruntime-LICENSE.txt 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE
 licenses silero-vad-LICENSE.txt 2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.3/LICENSE
 licenses cc-by-4.0-legalcode.txt 9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411 https://creativecommons.org/licenses/by/4.0/legalcode.txt
 models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms.tar.bz2 065bd64116b3dc82574a60b08d57e4f14a8c16300098215f284f72046c3f5dff https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms.tar.bz2
 candidates sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms.tar.bz2 d6f92f9705128b48e5813d5ecef846eb613da3da942aa5c891b1c8a2978694a2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-1040ms.tar.bz2
+candidates sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000.tar.bz2 c3305c7f9ca024ede34c091dba69a2970152553af49c68035f72a942bbfbe645 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000.tar.bz2
+candidates sherpa-onnx-nemo-ctc-en-citrinet-512.tar.bz2 0ba4744971a1b74cdfd6a611bf6912d7bbc3d5ae174c4b5bbd84ea3d2c19bfd1 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-ctc-en-citrinet-512.tar.bz2
+candidates sherpa-onnx-streaming-zipformer-ctc-small-2024-03-18.tar.bz2 cd8ed7371b1a0c49e919549a606235c8092f9006425aa06a9e8e6395054126bd https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-ctc-small-2024-03-18.tar.bz2
+candidates sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2 c6bf5e0df765f9d5b43bc9e0536d4b4b3e7d40bdf5ecf13e45f134c51c05ae3a https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2

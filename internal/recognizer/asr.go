@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
 
 	"github.com/Chris-Peralta/incant/grammar"
 	"github.com/Chris-Peralta/incant/internal/tokens"
@@ -39,6 +39,7 @@ type asr struct {
 	factory engineFactory
 	release func() // frees what the factory shares between decoders
 	tv      *tokens.Vocab
+	spells  bool // decodes against a CTC graph, which needs every word spelled
 	dir     string
 	lock    *os.File // held while dir is in use
 
@@ -104,7 +105,7 @@ func newASR(cfg Config, factory engineFactory, release func()) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{front: front, cfg: cfg, factory: factory, release: release, tv: tv, dir: dir, lock: lock, out: newResults(),
+	a := &asr{front: front, cfg: cfg, factory: factory, release: release, tv: tv, spells: cfg.Mode == "ctc", dir: dir, lock: lock, out: newResults(),
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	a.engines = newCache(maxEngines, closeEngine)
@@ -192,7 +193,7 @@ func (a *asr) Ready(v Vocabulary) bool {
 // build builds v's engine, at a lower priority when ahead of use.
 func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 	var tv *tokens.Vocab
-	if a.cfg.Mode == "ctc" {
+	if a.spells {
 		tv = a.tv
 	}
 	v, unspelled, err := v.spelled(tv)
@@ -328,9 +329,8 @@ func (a *asr) feed(samples []float32) {
 	a.partial = h.text
 	if a.cur.early && h.text != "" {
 		if m, ok := a.cur.matcher.Match(h.text); ok {
-			end := u.last(h) + int64(a.cfg.SwitchMargin*Rate)
-			a.out.add(Result{Text: m.Text, Final: true, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(end)})
-			a.phraseEnd = end
+			a.out.add(Result{Text: m.Text, Final: true, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(u.last(h))})
+			a.phraseEnd = u.last(h) + int64(a.cfg.SwitchMargin*Rate)
 			a.reset()
 			return
 		}
@@ -390,8 +390,14 @@ func (a *asr) endpoint(silent int64) {
 func (a *asr) utterance(silent int64) *utterance {
 	u := &utterance{a: a, e: a.cur, seq: a.seq, start: a.streamStart + a.segStart, end: a.streamStart + a.fed, silent: silent}
 	if silent > 0 && a.dict != nil {
-		u.audio = a.ring.since(u.start - int64(utteranceLead*Rate))
-		u.audioStart = a.ring.total - int64(len(u.audio))
+		// From where the VAD first heard speech, not a token's time, which
+		// each model places after its sound by its own delay.
+		from := u.start
+		if since := a.vad.sinceOnset(); since >= 0 {
+			from = a.streamStart + a.fed - since
+		}
+		u.audio = a.ring.since(max(from-int64(speechLead*Rate), u.start))
+		u.audioFrom = a.ring.total - int64(len(u.audio))
 	}
 	return u
 }
@@ -404,8 +410,8 @@ type utterance struct {
 	seq        int64
 	start, end int64
 	silent     int64
-	audio      []float32 // from audioStart, for redictation
-	audioStart int64
+	audio      []float32  // the speech and what led into it, for redictation
+	audioFrom  int64      // where audio starts
 	h          hypothesis // set when carried
 }
 
@@ -461,7 +467,7 @@ func (u *utterance) judge(h hypothesis) ([]Result, func()) {
 	}
 	r.Text = m.Text
 	if len(m.Spans) > 0 && a.dict != nil && u.audio != nil {
-		r.Text, r.Rejected = u.redictate(h, m)
+		r.Text, r.Rejected = u.redictate(m, h)
 	}
 	if r.Rejected {
 		return []Result{r}, none
@@ -507,6 +513,21 @@ const (
 	replayLimit = 4
 )
 
+// tokenDelay is the most seconds a streaming model stamps a phrase's
+// first token after its sound begins.
+const tokenDelay = 1.0
+
+// speech is the audio redictation hears: from where the VAD first heard
+// speech, but no earlier than h's first token allows, so that a sound
+// the model heard as nothing does not lead the transcript.
+func (u *utterance) speech(h hypothesis) []float32 {
+	if len(h.times) == 0 {
+		return u.audio
+	}
+	cut := u.first(h) - int64((tokenDelay+speechLead)*Rate) - u.audioFrom
+	return u.audio[min(max(cut, 0), int64(len(u.audio))):]
+}
+
 // redictate replaces the dictated words of phrase, the graph's guess, by
 // the dictation model's transcription of the whole utterance, where the
 // words around them line up. The model is more accurate given the whole
@@ -517,9 +538,8 @@ const (
 // the whole utterance may be prose, the model's reading wins, even when
 // it heard a command. Awake, it wins only with as many commands as the
 // graph heard, so that dictation the model hears as a chain runs nothing.
-func (u *utterance) redictate(h hypothesis, phrase grammar.Match) (string, bool) {
-	from := max(u.first(h)-int64(utteranceLead*Rate)-u.audioStart, 0)
-	text := u.a.dict.transcribe(u.audio[min(from, int64(len(u.audio))):])
+func (u *utterance) redictate(phrase grammar.Match, h hypothesis) (string, bool) {
+	text := u.a.dict.transcribe(u.speech(h))
 	matcher := u.e.matcher
 	last := phrase.Spans[len(phrase.Spans)-1][1] == len(strings.Fields(phrase.Text))
 	if m, ok := matcher.Match(text); ok && last && (phrase.Spans[0][0] == 0 || len(m.Spans) > 0 && len(m.Commands) == len(phrase.Commands)) {
@@ -531,10 +551,6 @@ func (u *utterance) redictate(h hypothesis, phrase grammar.Match) (string, bool)
 	}
 	return out, false
 }
-
-// utteranceLead is how far before the first token's timestamp dictation
-// audio starts, since a CTC token fires after its sound begins.
-const utteranceLead = 0.3
 
 func (a *asr) Close() error {
 	a.out.close()

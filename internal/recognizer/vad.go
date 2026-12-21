@@ -3,7 +3,7 @@ package recognizer
 import (
 	"fmt"
 
-	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
 )
 
 // vad tracks where speech last occurred, using Silero VAD. Endpointing on

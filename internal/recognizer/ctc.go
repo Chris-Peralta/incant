@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
 
 	"github.com/Chris-Peralta/incant/grammar"
 	"github.com/Chris-Peralta/incant/internal/tokens"
@@ -22,9 +22,24 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 	if err != nil {
 		return nil, false, err
 	}
-	if c.ModelConfig.NemoCtc.Model == "" {
+	if c.ModelConfig.NemoCtc.Model == "" && c.ModelConfig.Zipformer2Ctc.Model == "" {
 		return nil, false, fmt.Errorf("ctc mode needs a CTC model, %s is not one", cfg.ModelDir)
 	}
+	path, cached, err := ctcGraph(cfg, v, m, tv, dir)
+	if err != nil {
+		return nil, false, err
+	}
+	c.CtcFstDecoderConfig = sherpa.OnlineCtcFstDecoderConfig{Graph: path, MaxActive: 3000}
+	rec := sherpa.NewOnlineRecognizer(&c)
+	if rec == nil {
+		return nil, false, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
+	}
+	return online{rec}, cached, nil
+}
+
+// ctcGraph returns the path of v's CTC decoding graph, built unless an
+// earlier build cached it (cached).
+func ctcGraph(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (path string, cached bool, err error) {
 	garbage := cfg.GarbageCost
 	if !v.literalOnly() {
 		// Awake, a false command is cheap and a dropped one is not; asleep,
@@ -37,7 +52,6 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 	}
 	cache := graphCache{dir: cfg.GraphCache, keep: cmp.Or(cfg.GraphCacheKeep, 4)}
 	key := cache.key(cfg, v, garbage, cfg.FreeCost)
-	path, cached := "", false
 	if cfg.GraphCache != "" {
 		path, cached = cache.get(key)
 	}
@@ -63,15 +77,10 @@ func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, d
 			err = write()
 		}
 		if err != nil {
-			return nil, false, err
+			return "", false, err
 		}
 	}
-	c.CtcFstDecoderConfig = sherpa.OnlineCtcFstDecoderConfig{Graph: path, MaxActive: 3000}
-	rec := sherpa.NewOnlineRecognizer(&c)
-	if rec == nil {
-		return nil, false, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
-	}
-	return online{rec}, cached, nil
+	return path, cached, nil
 }
 
 // buildCtcGraph compiles a word graph into a CTC decoding graph. Input

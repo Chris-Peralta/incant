@@ -5,7 +5,7 @@ import (
 
 	"github.com/Chris-Peralta/incant/grammar"
 
-	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
+	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
 )
 
 // dictation transcribes dictated speech with a non-streaming model that,
@@ -17,12 +17,15 @@ type dictation struct {
 // newDictation loads a NeMo transducer (Parakeet) or a Moonshine model
 // from dir, whichever its files are.
 func newDictation(dir string, threads int) (*dictation, error) {
-	m, transducer, err := offlineModel(dir, threads, true)
+	m, kind, err := offlineModel(dir, threads, true)
 	if err != nil {
 		return nil, err
 	}
-	if transducer {
+	switch kind {
+	case offlineTransducer:
 		m.ModelType = "nemo_transducer"
+	case offlineCtc:
+		return nil, fmt.Errorf("%s: a CTC model is not a dictation model", dir)
 	}
 	rec := sherpa.NewOfflineRecognizer(&sherpa.OfflineRecognizerConfig{
 		FeatConfig:     sherpa.FeatureConfig{SampleRate: Rate, FeatureDim: 80},

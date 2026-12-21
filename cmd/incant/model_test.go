@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -134,6 +135,8 @@ func TestListShowsEachModelWithItsModeAndTheChosenOnes(t *testing.T) {
 	s.model(s.models, "a-streaming-ctc", ctcFiles...)
 	s.model(s.models, "a-streaming-zipformer", transducerFiles...)
 	s.model(s.models, "some-transducer", transducerFiles...)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	s.model(s.models, "a-small-zipformer", "ctc-epoch-30.onnx", "tokens.txt")
 	s.model(s.models, "parakeet-big", transducerFiles...)
 	s.model(s.models, "notes", "README.md")
 	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
@@ -146,6 +149,8 @@ func TestListShowsEachModelWithItsModeAndTheChosenOnes(t *testing.T) {
 		{"*", "a-streaming-ctc", "ctc", "command model, ctc mode"},
 		{"a-streaming-zipformer", "hotwords"},
 		{"some-transducer", "hotwords/offline/dictation"},
+		{"a-ctc", "ctc/offline"},
+		{"a-small-zipformer", "ctc"},
 		{"*", "parakeet-big", "dictation", "dictation model"},
 		{"notes", "unknown (no mode in incant " + version + ")"},
 		{vadName, "vad"},
@@ -205,7 +210,7 @@ func TestSetRefusesWhatCannotHear(t *testing.T) {
 		}
 	}
 	checkModel = func(recognizer.Config) error { return fmt.Errorf("the tokens cannot spell %q", "wake") }
-	if out, err := s.incant("", "set", "a-ctc"); err == nil || !strings.Contains(out, "cannot spell") {
+	if out, err := s.incant("", "set", "-mode", "ctc", "a-ctc"); err == nil || !strings.Contains(out, "cannot spell") {
 		t.Errorf("a model that fails to load: %v, %s", err, out)
 	}
 	if c := s.config(); c.Model != "" {
@@ -692,5 +697,32 @@ func TestACommandSaidWhileASwappedModelBuildsIsHeardOnceItIsBuilt(t *testing.T) 
 	c.settle()
 	if ms := methods(c.received()); !slices.Contains(ms, "phrase") {
 		t.Errorf("the command said during the build was lost: %v", ms)
+	}
+}
+
+func TestTheSwitchMarginDefaultsByModeAndModel(t *testing.T) {
+	for _, c := range []struct {
+		model string
+		args  []string
+		want  float32
+	}{
+		{"model.onnx", []string{"-mode", "ctc"}, -0.5},
+		{"ctc-epoch-30.onnx", []string{"-mode", "ctc"}, 0.05},
+		{"model.onnx", []string{"-mode", "offline"}, 0.05},
+		{"encoder.onnx", []string{"-mode", "hotwords"}, 0.05},
+		{"model.onnx", []string{"-mode", "ctc", "-switch-margin", "0.2"}, 0.2},
+	} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, c.model), nil, 0o644)
+		var o options
+		fs := flag.NewFlagSet("stdio", flag.ContinueOnError)
+		o.flags(fs)
+		if err := fs.Parse(append(c.args, "-model", dir, "-dictation-model", "none")); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := o.recognizerConfig(config{}, discard)
+		if err != nil || cfg.SwitchMargin != c.want {
+			t.Errorf("%s %v: margin %v, %v; want %v", c.model, c.args, cfg.SwitchMargin, err, c.want)
+		}
 	}
 }

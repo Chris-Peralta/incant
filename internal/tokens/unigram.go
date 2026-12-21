@@ -103,6 +103,9 @@ func readTokens(path string) (map[string]int, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %q: %w", path, sc.Text(), err)
 		}
+		if disambiguation(fields[0]) {
+			continue
+		}
 		ids[fields[0]] = id
 	}
 	return ids, sc.Err()
@@ -181,6 +184,13 @@ func walkProtoFull(data []byte, fn func(field int, bytes []byte, fixed32 uint32)
 		}
 	}
 	return nil
+}
+
+// disambiguation is an HLG graph's symbol (#0, #1, ...), listed after
+// the model's own tokens though the model never emits it.
+func disambiguation(p string) bool {
+	_, err := strconv.Atoi(strings.TrimPrefix(p, "#"))
+	return strings.HasPrefix(p, "#") && len(p) > 1 && err == nil
 }
 
 func special(p string) bool { return strings.HasPrefix(p, "<") && strings.HasSuffix(p, ">") }
