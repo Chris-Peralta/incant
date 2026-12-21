@@ -53,14 +53,13 @@ func newTTS(engine string) *sherpa.OfflineTts {
 		dir := ext("models", "kokoro-multi-lang-v1_0")
 		cfg.Model.Kokoro = sherpa.OfflineTtsKokoroModelConfig{
 			Model: filepath.Join(dir, "model.onnx"), Voices: filepath.Join(dir, "voices.bin"),
-			Tokens: filepath.Join(dir, "tokens.txt"), DataDir: filepath.Join(dir, "espeak-ng-data"),
-			Lexicon: filepath.Join(dir, "lexicon-us-en.txt"), Lang: "en-us", LengthScale: 1,
+			Tokens: filepath.Join(dir, "tokens.txt"), Lexicon: filepath.Join(dir, "lexicon-us-en.txt"), Lang: "en-us", LengthScale: 1,
 		}
 	case "kitten":
 		dir := ext("models", "kitten-nano-en-v0_8-int8")
 		cfg.Model.Kitten = sherpa.OfflineTtsKittenModelConfig{
 			Model: filepath.Join(dir, "model.int8.onnx"), Voices: filepath.Join(dir, "voices.bin"),
-			Tokens: filepath.Join(dir, "tokens.txt"), DataDir: filepath.Join(dir, "espeak-ng-data"), LengthScale: 1,
+			Tokens: filepath.Join(dir, "tokens.txt"), Lexicon: ext("models", "lexicon-en-us.txt"), LengthScale: 1,
 		}
 	}
 	tts := sherpa.NewOfflineTts(&cfg)
