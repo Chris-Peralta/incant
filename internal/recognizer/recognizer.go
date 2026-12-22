@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -31,9 +32,10 @@ type Vocabulary struct {
 // key identifies the content of a vocabulary, ignoring Seq and every
 // name, so a reused vocabulary reuses its compiled recognizer however
 // its grammars are named: a grammar is known by its place among those
-// heard. JSON writes map keys sorted.
+// heard. Tags change nothing of what is built, so they are left out. JSON
+// writes map keys sorted.
 func (v Vocabulary) key() string {
-	parts := []any{v.Grammar, v.Base}
+	parts := []any{untagged(v.Grammar), v.Base}
 	if v.Asleep {
 		parts = []any{"asleep", v.Base}
 	} else if len(v.Listen) > 0 {
@@ -41,7 +43,7 @@ func (v Vocabulary) key() string {
 		place := func(n string) int { return slices.Index(heard, n) }
 		var grammars []any
 		for _, n := range heard {
-			g := v.Client[n]
+			g := untagged(v.Client[n])
 			uses := make([]int, len(g.Uses))
 			for i, u := range g.Uses {
 				uses[i] = place(u)
@@ -57,6 +59,23 @@ func (v Vocabulary) key() string {
 	}
 	b, _ := json.Marshal(parts)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+// untagged is g without its tags.
+func untagged(g grammar.Grammar) grammar.Grammar {
+	g.Templates = slices.Clone(g.Templates)
+	for i := range g.Templates {
+		g.Templates[i].When = nil
+	}
+	g.Rules = maps.Clone(g.Rules)
+	for name, alts := range g.Rules {
+		alts = slices.Clone(alts)
+		for i := range alts {
+			alts[i].When = nil
+		}
+		g.Rules[name] = alts
+	}
+	return g
 }
 
 // heard are the grammars listened with and those they use, in order.
@@ -86,6 +105,37 @@ func (v Vocabulary) matcher() (*grammar.Matcher, error) {
 		return grammar.NewContext(v.Base, v.Client, v.Listen...)
 	}
 	return grammar.NewMatcher(v.Base, v.Grammar)
+}
+
+// taggedMatcher is the matcher of the vocabulary listened with, on
+// matching only what the tags that are on allow.
+type taggedMatcher struct {
+	every, on *grammar.Matcher
+	tags      map[string][]string // nil until told
+}
+
+func (t *taggedMatcher) set(m *grammar.Matcher) {
+	t.every, t.on = m, m
+	if t.tags != nil {
+		t.on = m.Switched(t.tags)
+	}
+}
+
+func (t *taggedMatcher) setTags(on map[string][]string) {
+	t.tags = on
+	if t.every != nil {
+		t.set(t.every)
+	}
+}
+
+// match is how text matches with the tags on, else with every tag, and
+// the matcher that matched it.
+func (t taggedMatcher) match(text string) (*grammar.Matcher, grammar.Match, bool) {
+	if m, ok := t.on.Match(text); ok {
+		return t.on, m, true
+	}
+	m, ok := t.every.Match(text)
+	return t.every, m, ok
 }
 
 // literalOnly reports whether every template is fixed text, as in the
@@ -133,6 +183,15 @@ type Restarter interface {
 // is immediate.
 type Warmer interface {
 	Warm(v Vocabulary)
+}
+
+// Tagger is implemented by recognizers that prefer what is on, as
+// grammar.Matcher's Switched has it, to what is off: every tag is on
+// until told. What only something off matches is not rejected, as it may
+// be on once its turn comes. It is told on the goroutine that listens,
+// and builds nothing.
+type Tagger interface {
+	SetTags(on map[string][]string)
 }
 
 // Builder is implemented by recognizers that build a vocabulary's

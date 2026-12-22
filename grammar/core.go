@@ -79,7 +79,7 @@ func (m *Matcher) Parse(text string) ([]Spoken, bool) {
 		return nil, false
 	}
 	words := strings.Fields(match.Text)
-	if drop := strings.Join(m.drop, " "); drop != "" && (match.Text == drop || strings.HasSuffix(match.Text, " "+drop)) {
+	if m.drops(match.Text) {
 		return []Spoken{{Words: match.Text, Command: Command{ID: DropID, Parts: wordParts(words), Values: map[string]any{}}}}, true
 	}
 	out := make([]Spoken, len(match.Parts))

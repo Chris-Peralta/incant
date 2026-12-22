@@ -40,7 +40,9 @@ between words counts as one space.
 - `<text>` is one or more words of any kind. `<word>` is exactly one
   word. Both are reserved, and neither takes a capture name.
 - `[ ... ]` is optional: it may be said or left out.
-- `x+` means `x` said one or more times, with no upper limit.
+- `x+` means `x` said one or more times, with no upper limit. Repeating
+  `<text>`, or a rule that is only `<text>`, changes nothing: it is one
+  run of free words.
 
 ## Limits
 
@@ -48,7 +50,9 @@ between words counts as one space.
   the dictation model (when one is loaded), so use those for dictation.
   A rule at the end counts when it was said as free words and nothing
   else: with a rule `<text> [<punctuation>]`, "hello world" is
-  transcribed again and "hello world comma" is not.
+  transcribed again and "hello world comma" is not. A rule with one
+  alternative that ends in free words counts as if it were written in
+  the template, so the ender may follow it too.
   Free words anywhere else, and `<word>`, keep the spelling the command
   recognizer gave them. So do those of a rule with several alternatives
   when another command or the drop phrase follows. A template such as

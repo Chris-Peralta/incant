@@ -1,7 +1,7 @@
 {
  "comment": "SPDX-License-Identifier: Apache-2.0. A grammar of the core schema alone, for a made-up client that controls a computer, and what the engine reports for each input: its commands, each the words it took and the core command (id, parts, values), or null when the grammar says none of it. Heard with the shipped base.",
  "grammar": {
-  "schema": 1,
+  "schema": 2,
   "templates": [
    {
     "id": "scroll",

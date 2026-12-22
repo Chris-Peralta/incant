@@ -65,7 +65,7 @@ func (o *options) stdioFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&o.realtime, "realtime", true, "with -input, play the file in real time")
 	fs.BoolVar(&o.fast, "fast", false, "with -input, decode as fast as possible")
 	fs.StringVar(&o.record, "record", "", "also write all captured audio to this new WAV file")
-	fs.StringVar(&o.vocab, "vocabulary", "", "JSON file holding setGrammar's params to apply at start; needed with -input -, where stdin carries audio")
+	fs.StringVar(&o.vocab, "vocabulary", "", "JSON file holding setGrammar's params to apply at start, with every tag on; needed with -input -, where stdin carries audio")
 }
 
 const usage = `usage: incant <command> [flags]

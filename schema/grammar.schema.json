@@ -2,7 +2,7 @@
   "$comment": "SPDX-License-Identifier: Apache-2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "grammar.schema.json",
-  "title": "Grammar, schema 1",
+  "title": "Grammar, schema 2",
   "description": "One grammar a client sends the engine: templates, and the lists and rules they refer to as <name>. Template text follows the template language (template-language.md). A grammar's names are its own; it reaches another grammar's of the same client only through uses. <text>, <word> and the base's names are reserved: a grammar refers to them and never defines them.",
   "type": "object",
   "required": ["schema", "templates"],
@@ -10,7 +10,7 @@
   "properties": {
     "schema": {
       "description": "The grammar schema version, versioned apart from the protocol. An engine refuses a version it does not read, naming both.",
-      "const": 1
+      "const": 2
     },
     "extensions": {
       "description": "The extensions the grammar uses, each name/version. An engine refuses one it does not know.",
@@ -64,8 +64,15 @@
         "chain": {
           "description": "Absent: the command may be chained with others. alone: never in a chain. start: only the first command of a chain. end: ends a chain, as a template ending in <text> does.",
           "enum": ["alone", "start", "end"]
-        }
+        },
+        "when": {"$ref": "#/$defs/when"}
       }
+    },
+    "when": {
+      "description": "Tags, named as the client likes. While none of them is on (updateGrammar's tags, protocol.md), nothing matches this. Absent or empty: it always may match.",
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
     },
     "entry": {
       "description": "A list's words, as a string when they are their own value, or the words and any JSON value they stand for.",
@@ -83,16 +90,17 @@
       ]
     },
     "alternative": {
-      "description": "One way to say a rule, as a string, or with an id the engine reports when it matched.",
+      "description": "One way to say a rule, as a string, or with an id the engine reports when it matched, or tags.",
       "oneOf": [
         {"type": "string"},
         {
           "type": "object",
-          "required": ["text", "id"],
+          "required": ["text"],
           "additionalProperties": false,
           "properties": {
             "text": {"type": "string"},
-            "id": {"type": "string"}
+            "id": {"type": "string"},
+            "when": {"$ref": "#/$defs/when"}
           }
         }
       ]

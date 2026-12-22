@@ -19,7 +19,7 @@ func frame(body string) string {
 // then a notification with another header before its length.
 func TestReadsFramedMessages(t *testing.T) {
 	setGrammar := `{"jsonrpc":"2.0","id":3,"method":"setGrammar","params":{"name":"awake","hash":"h",` +
-		`"grammar":{"schema":1,"lists":{"hat":["air",{"words":"bomb","value":"b"}]},` +
+		`"grammar":{"schema":2,"lists":{"hat":["air",{"words":"bomb","value":"b"}]},` +
 		`"templates":[{"id":"chuck <hat>","text":"chuck <hat>","chain":"end"}]}}}`
 	in := frame(setGrammar) + frame("{not json") +
 		"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length: 35\r\n\r\n" +

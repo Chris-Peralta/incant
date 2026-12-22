@@ -44,14 +44,15 @@ type limits struct {
 	Entries      int `json:"entries,omitempty"`      // a grammar's lists', all told
 	ListEntries  int `json:"listEntries,omitempty"`  // one list's
 	Alternatives int `json:"alternatives,omitempty"` // a grammar's rules', all told
+	Tags         int `json:"tags,omitempty"`         // in a grammar's `when`s, all told
 	Overlaps     int `json:"overlaps,omitempty"`     // reported for two clients
 }
 
 func (l limits) withDefaults() limits {
-	def := limits{Grammars: 64, Templates: 5000, Entries: 100000, ListEntries: 50000, Alternatives: 20000, Overlaps: 20}
+	def := limits{Grammars: 64, Templates: 5000, Entries: 100000, ListEntries: 50000, Alternatives: 20000, Tags: 50000, Overlaps: 20}
 	for _, f := range []struct{ v, d *int }{{&l.Grammars, &def.Grammars}, {&l.Templates, &def.Templates},
 		{&l.Entries, &def.Entries}, {&l.ListEntries, &def.ListEntries}, {&l.Alternatives, &def.Alternatives},
-		{&l.Overlaps, &def.Overlaps}} {
+		{&l.Tags, &def.Tags}, {&l.Overlaps, &def.Overlaps}} {
 		if *f.v <= 0 {
 			*f.v = *f.d
 		}

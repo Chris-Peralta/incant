@@ -43,9 +43,14 @@ func newParser(v recognizer.Vocabulary) (*parser, error) {
 }
 
 // parse is the commands text says, without the base's sleep words,
-// which end it when sleep is true, and none of the templates off holds.
-func (p *parser) parse(text string, off map[string][]string) (said []grammar.Spoken, sleep, ok bool) {
-	said, ok = p.matcher.Switched(off).Parse(text)
+// which end it when sleep is true, only the tags on being on, or every
+// one when on is nil.
+func (p *parser) parse(text string, on map[string][]string) (said []grammar.Spoken, sleep, ok bool) {
+	m := p.matcher
+	if on != nil {
+		m = m.Switched(on)
+	}
+	said, ok = m.Parse(text)
 	if !ok {
 		return nil, false, false
 	}

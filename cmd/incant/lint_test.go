@@ -29,7 +29,7 @@ func runLintInput(t *testing.T, input string, args ...string) (int, string) {
 
 func TestLintWarnsAndPasses(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "g.json")
-	os.WriteFile(path, []byte(`{"schema": 1, "templates": [{"id": "open", "text": "open <app>"}], "lists": {"app": []}}`), 0o644)
+	os.WriteFile(path, []byte(`{"schema": 2, "templates": [{"id": "open", "text": "open <app>"}], "lists": {"app": []}}`), 0o644)
 	if code, out := runLintArgs(t, "-model", "none", path); code != 0 || !strings.Contains(out, `unheard: template "open"`) {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
@@ -43,7 +43,7 @@ func TestLintChecksAVocabularyOfAFile(t *testing.T) {
 
 func TestLintFailsOnAGrammarIncantRefuses(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "g.json")
-	os.WriteFile(path, []byte(`{"schema": 1, "templates": [{"id": "open", "text": "open <app>"}]}`), 0o644)
+	os.WriteFile(path, []byte(`{"schema": 2, "templates": [{"id": "open", "text": "open <app>"}]}`), 0o644)
 	if code, out := runLintArgs(t, "-model", "none", path); code != 1 {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
@@ -60,7 +60,7 @@ func TestLintTakesAVocabularyFilesEmptySlotsAsFilledAtRuntime(t *testing.T) {
 }
 
 func TestLintChecksTheTemplatesNamedOfAGrammarOnItsInput(t *testing.T) {
-	g := `{"schema": 1, "lists": {"app": ["mail", "browser"]}, "templates": [
+	g := `{"schema": 2, "lists": {"app": ["mail", "browser"]}, "templates": [
 		{"id": "mine", "text": "open mail"}, {"id": "open", "text": "open <app>"},
 		{"id": "show", "text": "show <app>"}, {"id": "also", "text": "show mail"}]}`
 	code, out := runLintInput(t, g, "-templates", "mine", "-json", "-")
@@ -78,7 +78,7 @@ func TestLintOfTemplatesHearsTheBaseWithTheUsersChangeThenTheClients(t *testing.
 	if err := updateConfig(func(c *config) { c.Base.Rename = map[string]string{"air": "arch"} }); err != nil {
 		t.Fatal(err)
 	}
-	g := `{"schema": 1, "templates": [{"id": "arch", "text": "pick arch"}, {"id": "bend", "text": "pick bend"},
+	g := `{"schema": 2, "templates": [{"id": "arch", "text": "pick arch"}, {"id": "bend", "text": "pick bend"},
 		{"id": "pick", "text": "pick <letter>"}]}`
 	shared := func(args ...string) []string {
 		code, out := runLintInput(t, g, append(args, "-templates", "arch,bend", "-json", "-")...)

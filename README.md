@@ -53,7 +53,7 @@ incant model set sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
 incant model set -dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 
 # Testing
-echo '{"name": "hello", "grammar": {"schema": 1, "templates": [{"id": "hello", "text": "hello computer"}]}}' > hello.json
+echo '{"name": "hello", "grammar": {"schema": 2, "templates": [{"id": "hello", "text": "hello computer"}]}}' > hello.json
 incant stdio -vocabulary hello.json
 ```
 
@@ -96,7 +96,7 @@ incant model set sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
 incant model set -dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 incant model list   # the chosen ones are marked *
 
-echo '{"name": "hello", "grammar": {"schema": 1, "templates": [{"id": "hello", "text": "hello computer"}]}}' > hello.json
+echo '{"name": "hello", "grammar": {"schema": 2, "templates": [{"id": "hello", "text": "hello computer"}]}}' > hello.json
 incant stdio -vocabulary hello.json
 ```
 

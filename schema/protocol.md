@@ -13,7 +13,7 @@ Content-Length: 53\r\n
 
 Any LSP-style library can speak it (`jsonrpc.el`, StreamJsonRpc,
 Swift's LSP libraries). Requests get replies; the engine's events are
-notifications. This is protocol 5, with grammar schema 1. Names are
+notifications. This is protocol 6, with grammar schema 2. Names are
 camelCase. Times are in milliseconds, except `status`'s `uptime`,
 which is in seconds.
 
@@ -105,7 +105,7 @@ client author should do it.
 | `status` | none | `engineVersion`, `protocolVersion`, `schemaVersion`, `build`, `args`, `pid`, `uptime`, `asleep`, `muted`, `microphoneOpen`, `clients` (each with `name`, `identity`, `role`, `approved`, `hung`), `grammars` (each with `client`, `name`, `global`, `heard`) |
 | `setBase` | `change`: the user's change to the base vocabulary, with optional `wake` (a different wake phrase), `rename` (words to say instead of base words, keyed by the words they replace) and `optionalSeparator` (true: one-word commands chain without the separator, at the cost `grammar.md` gives; false: they need it; either overrides the user's) | null |
 | `setGrammar` | `name`, `grammar`, optional `global` | `compiled` |
-| `updateGrammar` | `name`; `lists` (entries by list name), `off` (ids of its templates to switch off), or both | `compiled` |
+| `updateGrammar` | `name`; `lists` (entries by list name), `tags` (those that are on), or both | `compiled` |
 | `setContext` | `grammars`: names, in priority order | null |
 | `warmContext` | `contexts`: lists of names | null |
 | `set` | any of `asleep`, `muted`, `pushToTalk`, `held`, `sensitive`, `focused` | null |
@@ -170,20 +170,20 @@ client never sent.
   in a grammar. Other lists keep their entries. It compiles the grammar,
   like `setGrammar`, but only the lists are sent. So a client sends all
   the lists that changed in one request.
-- `off` switches off the templates with the given ids, and switches on
-  every other template of the grammar. An empty `off` switches them all
-  on. On its own, `off` compiles nothing and is answered at once. The
-  next phrase is parsed without those templates, and a phrase the
-  recognizer hears as one of them is rejected. A client that turns
-  commands on and off as the user works (by buffer, window or mode)
-  sends them all in the grammar once, and switches them this way. `off`
-  is kept by the grammar's name, across changes to the grammar and
-  across reconnects. Ids the grammar does not have are ignored. It holds
-  at most `limits.templates` ids.
+- `tags` are the tags of the grammar's templates and rules
+  (`grammar.md`, `when`) that are on; every other one is off. None is
+  on until a client sends this. On its own, `tags` compiles nothing and
+  is answered at once. The next phrase is parsed with them, and a phrase
+  the recognizer hears as something that is off is rejected. A client
+  that turns commands on and off as the user works (by buffer, window or
+  mode) sends them all in the grammar once, and switches them this way.
+  The tags are kept by the grammar's name, across changes to the grammar,
+  refused ones too, and across reconnects. Tags the grammar does not have are ignored, and
+  there may be at most `limits.tags` of them. In a grammar that
+  others `use`, its tags hold for the others too.
 
-With both `lists` and `off`, the grammar compiles once, and the new
-lists and the switched-off templates take effect together. `compiled`
-is false when only `off` was sent.
+With both `lists` and `tags`, the grammar compiles once, and they take
+effect together. `compiled` is false when only `tags` was sent.
 
 `setContext` listens with the union of grammars already sent, while
 the client has focus. When two of them tie, the first one wins. A
@@ -233,6 +233,7 @@ coming. `limits` holds:
 | `entries` | a grammar's list entries | 100,000 |
 | `listEntries` | one list's entries | 50,000 |
 | `alternatives` | a grammar's rule alternatives | 20,000 |
+| `tags` | the tags in a grammar's `when`s, in all its templates and rules | 50,000 |
 | `overlaps` | overlaps reported for two clients | 20 |
 
 These also bound a compile's states and time, because the graph grows
@@ -495,8 +496,8 @@ is the one in `core-conformance.json`, plus one more template and list:
 
 ```
 -> {"id": 1, "method": "initialize",
-    "params": {"protocolVersion": 5, "schemaVersion": 1, "clientName": "example"}}
-<- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 5, "schemaVersion": 1,
+    "params": {"protocolVersion": 6, "schemaVersion": 2, "clientName": "example"}}
+<- {"id": 1, "result": {"engineVersion": "0.0.3", "protocolVersion": 6, "schemaVersion": 2,
                         "capabilities": {"recognizer": "sherpa", "mode": "ctc",
                                          "frontEnd": "normalize", "dictation": false,
                                          "parseOnly": false, "extensions": ["meanings/1"]},
@@ -511,7 +512,7 @@ A client that speaks a different version is refused:
 -> {"id": 2, "method": "initialize",
     "params": {"protocolVersion": 2, "schemaVersion": 1, "clientName": "old"}}
 <- {"id": 2, "error": {"code": -32004,
-                       "message": "the client speaks protocol 2 and grammar schema 1; this engine speaks protocol 5 and grammar schema 1"}}
+                       "message": "the client speaks protocol 2 and grammar schema 1; this engine speaks protocol 6 and grammar schema 2"}}
 ```
 
 ### A grammar, then a phrase
@@ -520,7 +521,7 @@ With only one grammar, the client does not need `setContext`:
 
 ```
 -> {"id": 3, "method": "setGrammar",
-    "params": {"name": "computer", "grammar": {"schema": 1, "templates": [...]}}}
+    "params": {"name": "computer", "grammar": {"schema": 2, "templates": [...]}}}
 <- {"id": 3, "result": {"compiled": true}}
 ```
 
@@ -561,16 +562,17 @@ Sending the same grammar under the same name compiles nothing:
 
 ```
 -> {"id": 4, "method": "setGrammar",
-    "params": {"name": "computer", "grammar": {"schema": 1, "templates": [...]}}}
+    "params": {"name": "computer", "grammar": {"schema": 2, "templates": [...]}}}
 <- {"id": 4, "result": {"compiled": false}}
 ```
 
-Here one list changes on its own, and `front` is switched off. After
-this, neither "browser" nor "front pink sun" is heard:
+Here one list changes on its own, and of the grammar's tags only `git`
+is on. After this, "browser" is not heard, nor a template whose `when`
+does not have `git`:
 
 ```
 -> {"id": 5, "method": "updateGrammar",
-    "params": {"name": "computer", "lists": {"app": ["terminal", "mail"]}, "off": ["front"]}}
+    "params": {"name": "computer", "lists": {"app": ["terminal", "mail"]}, "tags": ["git"]}}
 <- {"id": 5, "result": {"compiled": true}}
 ```
 
@@ -648,7 +650,7 @@ connection, sends a grammar that is heard whichever client has focus:
 ```
 -> {"id": 2, "method": "setGrammar",
     "params": {"name": "everywhere", "global": true,
-               "grammar": {"schema": 1, "templates": [{"id": "focus", "text": "focus <app>"}],
+               "grammar": {"schema": 2, "templates": [{"id": "focus", "text": "focus <app>"}],
                            "lists": {"app": ["browser", "editor"]}}}}
 <- {"id": 2, "result": {"compiled": true}}
 ```

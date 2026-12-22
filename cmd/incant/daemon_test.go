@@ -230,7 +230,7 @@ func (r *relayed) initialize(p protocol.InitializeParams) protocol.InitializeRes
 	return res
 }
 
-var tabs = grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "open tab")}
+var tabs = grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "open tab")}
 
 func TestADaemonServesEveryRelayAndOutlivesThem(t *testing.T) {
 	h := newHome(t)
@@ -476,7 +476,7 @@ func TestTheUsersBaseReachesEveryClient(t *testing.T) {
 	h.incant("allow", timeout)
 	c := h.connect(h.exe, h.parent...)
 	c.initialize(protocol.InitializeParams{})
-	if m := c.request("setGrammar", protocol.SetGrammarParams{Name: "keys", Grammar: &grammar.Grammar{Schema: 1,
+	if m := c.request("setGrammar", protocol.SetGrammarParams{Name: "keys", Grammar: &grammar.Grammar{Schema: 2,
 		Templates: grammar.Templates("", "press <letter>", "undo")}}); m.Error != nil {
 		t.Fatal(m.Error.Message)
 	}

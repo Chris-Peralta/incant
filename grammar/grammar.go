@@ -103,6 +103,7 @@ type Matcher struct {
 	slots     map[string][][]string
 	values    map[string][]json.RawMessage // each list entry's value, nil for its words
 	alts      map[string][]string          // each rule alternative's id
+	tagged    map[string]tagged            // the rules with an alternative that has tags
 	base      Base
 	rules     map[string][]seq
 	templates []compiled
@@ -120,7 +121,15 @@ type compiled struct {
 	alone   bool   // it is the whole utterance
 	first   bool   // only the first command may say it
 	short   bool   // it can be one word, joined only through the separator
-	off     bool   // switched off: nothing parses as it
+	free    bool   // it ends in free words (beforeFree)
+	when    []string
+	off     bool // none of when is on: nothing parses as it
+}
+
+// tagged is the tags of each alternative of a rule of grammar.
+type tagged struct {
+	grammar string
+	when    [][]string
 }
 
 // chains reports whether some template may be chained.
@@ -131,7 +140,7 @@ func (m *Matcher) chains() bool {
 // chain makes an utterance one or more commands, Separator between them,
 // and Drop optionally after the last. The separator is optional except
 // next to a command that can be one word. Templates marked to end a
-// chain, and those ending in <text>, only end one, though Ender ends the
+// chain, and those ending in free words, only end one, though Ender ends the
 // text of one when another command, not one word, follows it; alone
 // templates and Drop are a whole utterance.
 type chain struct {
@@ -164,7 +173,7 @@ func NewMatcher(b Base, g Grammar) (*Matcher, error) {
 // does not end in free words.
 func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, error) {
 	m := &Matcher{slots: map[string][][]string{}, values: map[string][]json.RawMessage{}, alts: map[string][]string{},
-		rules: map[string][]seq{}, numbers: map[string]bool{}, drop: strings.Fields(b.Drop), base: b}
+		tagged: map[string]tagged{}, rules: map[string][]seq{}, numbers: map[string]bool{}, drop: strings.Fields(b.Drop), base: b}
 	base := Grammar{Lists: map[string][]Entry{WakeName: Words(b.Wake)}, Rules: b.Rules}
 	maps.Copy(base.Lists, b.Lists)
 	r := resolver{m: m, b: b, base: b.Names(), client: client, done: map[string]bool{}}
@@ -182,6 +191,11 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 		if err := r.compile(n); err != nil {
 			return nil, err
 		}
+		for _, alts := range m.rules {
+			for _, a := range alts {
+				m.joinFree(a)
+			}
+		}
 		for _, t := range g.Templates {
 			s, err := parseTemplate(t.Text)
 			if err != nil {
@@ -190,8 +204,10 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 			if err := r.resolve(n, s); err != nil {
 				return nil, fmt.Errorf("%stemplate %q: %w", inGrammar(n), t.Text, err)
 			}
+			m.joinFree(s)
+			_, free := m.beforeFree(s)
 			m.templates = append(m.templates, compiled{seq: s, id: t.ID, grammar: n, alone: t.Chain == ChainAlone,
-				first: t.Chain == ChainStart, links: (t.Chain == "" || t.Chain == ChainStart) && !s.endsFree()})
+				first: t.Chain == ChainStart, links: (t.Chain == "" || t.Chain == ChainStart) && !free, free: free, when: t.When})
 		}
 	}
 	if b.Sleep != "" {
@@ -203,7 +219,7 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 		m.chain = &chain{Separator: b.Separator, Ender: b.Ender, Drop: b.Drop}
 	} else {
 		for i, t := range m.templates {
-			if m.dropsAfter(t.seq) {
+			if m.dropsAfter(t) {
 				m.templates[i].seq = append(t.seq, node{isOpt: true, hidden: true, optional: seq{{literal: m.drop}}})
 			}
 		}
@@ -337,6 +353,13 @@ func (r *resolver) define(n string, g Grammar) error {
 		}
 	}
 	for name, alts := range g.Rules {
+		if slices.ContainsFunc(alts, func(a Alternative) bool { return len(a.When) > 0 }) {
+			t := tagged{grammar: n}
+			for _, a := range alts {
+				t.when = append(t.when, a.When)
+			}
+			r.m.tagged[key(n, name)] = t
+		}
 		for _, a := range alts {
 			s, err := parseTemplate(a.Text)
 			if err == nil {
@@ -393,8 +416,14 @@ func (r *resolver) resolve(n string, s seq) error {
 
 // dropsAfter is whether the drop phrase may follow the template t: not
 // after free words, the wake phrase or the drop phrase itself.
-func (m *Matcher) dropsAfter(t seq) bool {
-	return len(m.drop) > 0 && !t.endsFree() && !t.refers(WakeName) && !slices.Equal(t.words(), m.drop)
+func (m *Matcher) dropsAfter(t compiled) bool {
+	return len(m.drop) > 0 && !t.free && !t.seq.refers(WakeName) && !slices.Equal(t.seq.words(), m.drop)
+}
+
+// drops is whether text ends with the drop phrase, which throws it away.
+func (m *Matcher) drops(text string) bool {
+	drop := strings.Join(m.drop, " ")
+	return drop != "" && (text == drop || strings.HasSuffix(text, " "+drop))
 }
 
 // Chained is whether an utterance may be several commands.
@@ -493,6 +522,10 @@ func (m *Matcher) Match(text string) (Match, bool) {
 		commands[i] = captures(c)
 	}
 	match := Match{Text: text, Commands: commands, Parts: p.parts, Ranges: p.ranges, Spans: p.spans, of: p.of}
+	if m.drops(text) {
+		// Thrown away, whatever its free words are.
+		match.Spans = nil
+	}
 	for _, t := range p.of {
 		match.IDs = append(match.IDs, m.templates[t].id)
 		match.Grammars = append(match.Grammars, m.templates[t].grammar)
@@ -702,19 +735,27 @@ func (p parse) better(q parse) bool {
 	return q.commands == 0 || p.commands > 0 && (p.free < q.free || p.free == q.free && p.commands < q.commands)
 }
 
-// freeWords is how many words of bs end it as free words, its own or
-// those of a rule said as nothing else. A rule that mixes them with other
-// words has none: a transcript may write those words as free ones.
-func freeWords(bs []Binding) int {
+// freeWords is how many words of bs end it as free words: its own, those
+// of a rule that always ends in them (beforeFree), or those of a rule said
+// as nothing else. Another rule that mixes them with other words has none:
+// a transcript may write those words as free ones.
+func (m *Matcher) freeWords(bs []Binding) int {
 	for i := len(bs) - 1; i >= 0; i-- {
 		switch b := bs[i]; {
 		case unsaid(b):
 		case b.Opt:
-			return freeWords(b.Sub)
+			return m.freeWords(b.Sub)
 		case b.Ref == FreeSlot:
 			return len(strings.Fields(b.Value))
 		case b.Sub != nil && onlyFree(b.Sub):
 			return anyWords(b.Sub)
+		case b.Sub != nil:
+			if alts := m.rules[b.key]; len(alts) == 1 {
+				if _, free := m.beforeFree(alts[0]); free {
+					return m.freeWords(b.Sub)
+				}
+			}
+			return 0
 		default:
 			return 0
 		}
@@ -765,20 +806,39 @@ func anyWords(bs []Binding) int {
 	return n
 }
 
-// Switched is m with the templates off names switched off, which no
-// phrase then parses as: off holds the ids of each grammar's, by the
-// grammar's name. The graph is m's still.
-func (m *Matcher) Switched(off map[string][]string) *Matcher {
+// neverSaid is in place of a rule's alternative that is off, whose number
+// the others keep: it refers to a list no grammar can define.
+var neverSaid = seq{{slot: "\x00off"}}
+
+// Switched is m with only the tags on, by the grammar's name: no phrase
+// parses as a template, or uses a rule's alternative, that has tags and
+// none of them on. The graph is m's still.
+func (m *Matcher) Switched(on map[string][]string) *Matcher {
+	sets := map[string]map[string]bool{}
+	for g, tags := range on {
+		sets[g] = map[string]bool{}
+		for _, tag := range tags {
+			sets[g][tag] = true
+		}
+	}
+	isOff := func(grammar string, when []string) bool {
+		return len(when) > 0 && !slices.ContainsFunc(when, func(tag string) bool { return sets[grammar][tag] })
+	}
 	s := *m
 	s.templates = slices.Clone(m.templates)
-	any := false
+	s.rules = maps.Clone(m.rules)
 	for i := range s.templates {
 		t := &s.templates[i]
-		t.off = slices.Contains(off[t.grammar], t.id)
-		any = any || t.off
+		t.off = isOff(t.grammar, t.when)
 	}
-	if !any {
-		return m
+	for k, r := range m.tagged {
+		alts := slices.Clone(m.rules[k])
+		for i, when := range r.when {
+			if isOff(r.grammar, when) {
+				alts[i] = neverSaid
+			}
+		}
+		s.rules[k] = alts
 	}
 	return &s
 }
@@ -788,7 +848,7 @@ func (m *Matcher) utterance(words []string) parse {
 	var best parse
 	whole := func(t int, bs []Binding, rest []string) {
 		p := parse{parts: [][]Binding{bs}, of: []int{t}, ranges: [][2]int{{0, len(words)}}, free: anyWords(bs), commands: 1}
-		if n := freeWords(bs); n > 0 && len(rest) == 0 {
+		if n := m.freeWords(bs); n > 0 && len(rest) == 0 {
 			p.spans = [][2]int{{len(words) - n, len(words)}}
 		}
 		if p.better(best) {
@@ -815,7 +875,7 @@ func (m *Matcher) utterance(words []string) parse {
 	for i, t := range m.templates {
 		if t.alone && !t.off {
 			m.seq(t.seq, words, nil, func(rest []string, bs []Binding) {
-				if len(rest) == 0 || m.dropsAfter(t.seq) && slices.Equal(rest, drop) {
+				if len(rest) == 0 || m.dropsAfter(t) && slices.Equal(rest, drop) {
 					whole(i, bs, rest)
 				}
 			})
@@ -827,10 +887,7 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	if len(drop) > 0 && len(words) > len(drop) && slices.Equal(words[len(words)-len(drop):], drop) {
 		p := m.chained(words[:len(words)-len(drop)], 0, false, map[int]parse{})
-		if p.commands > 0 && !endsInText(p.parts[len(p.parts)-1]) && p.better(best) {
-			// Free words before the drop phrase keep their words.
-			end := len(words) - len(drop)
-			p.spans = slices.DeleteFunc(p.spans, func(s [2]int) bool { return s[1] == end })
+		if last := len(p.parts) - 1; last >= 0 && !m.templates[p.of[last]].free && !endsInText(p.parts[last]) && p.better(best) {
 			best = p
 		}
 	}
@@ -861,7 +918,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 				p := parse{parts: append([][]Binding{bs}, after.parts...), of: append([]int{k}, after.of...), spans: after.spans,
 					ranges: append([][2]int{{i, j}}, after.ranges...), free: after.free + anyWords(bs), commands: after.commands + 1}
 				// Free words another command follows are found by the ender.
-				if n := freeWords(bs); n > 0 && (j == len(words) || t.seq.endsFree()) {
+				if n := m.freeWords(bs); n > 0 && (j == len(words) || t.free) {
 					p.spans = append([][2]int{{j - n, j}}, p.spans...)
 				}
 				if p.better(best) {
@@ -872,7 +929,7 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 				try(parse{})
 				return
 			}
-			if t.seq.endsFree() {
+			if t.free {
 				if words[j] == m.chain.Ender && j+1 < len(words) {
 					if after := m.chained(words, j+1, true, memo); after.commands > 0 {
 						try(after)
@@ -1028,8 +1085,55 @@ func Literal(words string) string { return "{" + words + "}" }
 
 type seq []node
 
-func (s seq) endsFree() bool {
-	return len(s) > 0 && s[len(s)-1].slot == FreeSlot
+// beforeFree is s without the free words that end it, when some always
+// do: its own <text>, or that of a rule ending it with one alternative,
+// which is then in the rule's place.
+func (m *Matcher) beforeFree(s seq) (seq, bool) {
+	var before seq
+	// A rule that refers to itself is refused only later (checkRules).
+	for range len(m.rules) + 1 {
+		if len(s) == 0 {
+			break
+		}
+		last := s[len(s)-1]
+		before = append(before, s[:len(s)-1]...)
+		if last.slot == FreeSlot {
+			return before, true
+		}
+		alts := m.rules[last.slot]
+		if last.repeat || len(alts) != 1 {
+			break
+		}
+		s = alts[0]
+	}
+	return nil, false
+}
+
+// joinFree takes the repeats off what is only free words in s: said again,
+// they are one longer run, which would be split in every way.
+func (m *Matcher) joinFree(s seq) {
+	for i, n := range s {
+		m.joinFree(n.optional)
+		if m.isFree(n) {
+			s[i].repeat = false
+		}
+	}
+}
+
+// isFree is whether n is <text>, or a rule whose one alternative is.
+func (m *Matcher) isFree(n node) bool {
+	// A rule that refers to itself is refused only later (checkRules).
+	for range len(m.rules) + 1 {
+		if n.slot == FreeSlot {
+			return true
+		}
+		alts := m.rules[n.slot]
+		if len(alts) != 1 || len(alts[0]) != 1 {
+			return false
+		}
+		n = alts[0][0]
+	}
+	return false
 }
 
 // refers is whether s refers to the base's name directly.

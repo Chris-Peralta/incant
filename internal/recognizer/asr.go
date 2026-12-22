@@ -18,9 +18,8 @@ import (
 type engineFactory func(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (dec decoder, cached bool, err error)
 
 type asrEngine struct {
-	dec     decoder
-	matcher *grammar.Matcher
-	dir     string
+	dec decoder
+	dir string
 	// early emits a phrase as soon as it matches, without waiting for
 	// the rest of the utterance. Used for the wake-only vocabulary, so a
 	// command spoken right after the wake phrase is not glued onto it.
@@ -56,6 +55,7 @@ type asr struct {
 	closed    bool           // Build refuses once Close began
 
 	cur    *asrEngine
+	tagged taggedMatcher // the vocabulary's own: others with other tags share cur
 	seq    int64
 	stream segment
 	out    *results
@@ -215,7 +215,7 @@ func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &asrEngine{dec: dec, matcher: m, dir: dir, early: v.literalOnly(),
+	return &asrEngine{dec: dec, dir: dir, early: v.literalOnly(),
 		built: Build{GraphCached: cached, Took: time.Since(start), Unspelled: unspelled}}, nil
 }
 
@@ -264,6 +264,19 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	if err != nil {
 		return err
 	}
+	var tv *tokens.Vocab
+	if a.spells {
+		tv = a.tv
+	}
+	spelled, _, err := v.spelled(tv)
+	if err != nil {
+		return err
+	}
+	m, err := spelled.matcher()
+	if err != nil {
+		return err
+	}
+	a.tagged.set(m)
 	c := a.carry
 	a.out.settle()
 	a.carry = nil
@@ -275,7 +288,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	a.mu.Unlock()
 	a.stream = e.dec.newStream()
 	if c != nil {
-		c.e, c.seq = e, v.Seq
+		c.e, c.tagged, c.seq = e, a.tagged, v.Seq
 		rs, apply := c.judge(c.h)
 		a.out.add(rs...)
 		apply()
@@ -296,6 +309,8 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	a.out.queue = a.out.queue[:kept]
 	return nil
 }
+
+func (a *asr) SetTags(on map[string][]string) { a.tagged.setTags(on) }
 
 func (a *asr) Accept(samples []float32) ([]Result, error) {
 	if a.cur == nil {
@@ -328,7 +343,7 @@ func (a *asr) feed(samples []float32) {
 	}
 	a.partial = h.text
 	if a.cur.early && h.text != "" {
-		if m, ok := a.cur.matcher.Match(h.text); ok {
+		if m, ok := a.tagged.on.Match(h.text); ok {
 			a.out.add(Result{Text: m.Text, Final: true, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(u.last(h))})
 			a.phraseEnd = u.last(h) + int64(a.cfg.SwitchMargin*Rate)
 			a.reset()
@@ -376,7 +391,7 @@ func (a *asr) endpoint(silent int64) {
 		return
 	}
 	h := decode()
-	if m, ok := u.e.matcher.Match(h.text); ok && len(m.Spans) > 0 && a.dict != nil {
+	if _, m, ok := u.tagged.match(h.text); ok && len(m.Spans) > 0 && a.dict != nil {
 		a.out.later(func() ([]Result, func()) { return u.judge(h) })
 		return
 	}
@@ -388,7 +403,7 @@ func (a *asr) endpoint(silent int64) {
 // utterance is the current segment, as it stands silent samples after
 // its speech, with the audio redictation may need.
 func (a *asr) utterance(silent int64) *utterance {
-	u := &utterance{a: a, e: a.cur, seq: a.seq, start: a.streamStart + a.segStart, end: a.streamStart + a.fed, silent: silent}
+	u := &utterance{a: a, e: a.cur, tagged: a.tagged, seq: a.seq, start: a.streamStart + a.segStart, end: a.streamStart + a.fed, silent: silent}
 	if silent > 0 && a.dict != nil {
 		// From where the VAD first heard speech, not a token's time, which
 		// each model places after its sound by its own delay.
@@ -407,6 +422,7 @@ func (a *asr) utterance(silent int64) *utterance {
 type utterance struct {
 	a          *asr
 	e          *asrEngine
+	tagged     taggedMatcher // with the tags on when it ended
 	seq        int64
 	start, end int64
 	silent     int64
@@ -448,9 +464,9 @@ func (u *utterance) judge(h hypothesis) ([]Result, func()) {
 		// sound ends where the silence began.
 		a.phraseEnd = max(u.last(h)+int64(a.cfg.SwitchMargin*Rate), u.end-u.silent)
 	}
-	m, ok := u.e.matcher.Match(h.text)
+	matcher, m, ok := u.tagged.match(h.text)
 	if !ok && u.e.early {
-		if wake, rest, ok := wakePrefix(u.e.matcher, h.text); ok {
+		if wake, rest, ok := wakePrefix(matcher, h.text); ok {
 			r.Text = wake.Text
 			// Its words are the model's own, so not redictated.
 			carry := *u
@@ -467,7 +483,7 @@ func (u *utterance) judge(h hypothesis) ([]Result, func()) {
 	}
 	r.Text = m.Text
 	if len(m.Spans) > 0 && a.dict != nil && u.audio != nil {
-		r.Text, r.Rejected = u.redictate(m, h)
+		r.Text, r.Rejected = u.redictate(matcher, m, h)
 	}
 	if r.Rejected {
 		return []Result{r}, none
@@ -538,9 +554,8 @@ func (u *utterance) speech(h hypothesis) []float32 {
 // the whole utterance may be prose, the model's reading wins, even when
 // it heard a command. Awake, it wins only with as many commands as the
 // graph heard, so that dictation the model hears as a chain runs nothing.
-func (u *utterance) redictate(phrase grammar.Match, h hypothesis) (string, bool) {
+func (u *utterance) redictate(matcher *grammar.Matcher, phrase grammar.Match, h hypothesis) (string, bool) {
 	text := u.a.dict.transcribe(u.speech(h))
-	matcher := u.e.matcher
 	last := phrase.Spans[len(phrase.Spans)-1][1] == len(strings.Fields(phrase.Text))
 	if m, ok := matcher.Match(text); ok && last && (phrase.Spans[0][0] == 0 || len(m.Spans) > 0 && len(m.Commands) == len(phrase.Commands)) {
 		return m.Text, false

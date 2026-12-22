@@ -11,8 +11,8 @@ import (
 
 func cachedVocabulary(names ...string) Vocabulary {
 	g := map[string]grammar.Grammar{
-		names[0]: {Schema: 1, Templates: []grammar.Template{{ID: "go", Text: "go <place>"}}, Uses: []string{names[1]}},
-		names[1]: {Schema: 1, Lists: map[string][]grammar.Entry{"place": grammar.Words("home", "work")}},
+		names[0]: {Schema: 2, Templates: []grammar.Template{{ID: "go", Text: "go <place>"}}, Uses: []string{names[1]}},
+		names[1]: {Schema: 2, Lists: map[string][]grammar.Entry{"place": grammar.Words("home", "work")}},
 	}
 	return Vocabulary{Client: g, Listen: names[:1], Base: base.Default()}
 }
@@ -26,8 +26,13 @@ func TestACachedGraphIsFoundForTheSameGrammarsNamedOtherwise(t *testing.T) {
 	if _, ok := c.get(c.key(cfg, cachedVocabulary("awake", "spots"), 1, 1)); !ok {
 		t.Error("the same grammars under other names are built again")
 	}
+	tagged := cachedVocabulary("awake", "spots")
+	tagged.Client["awake"].Templates[0].When = []string{"travel"}
+	if _, ok := c.get(c.key(cfg, tagged, 1, 1)); !ok {
+		t.Error("the same grammars with other tags are built again")
+	}
 	other := cachedVocabulary("awake", "spots")
-	other.Client["spots"] = grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"place": grammar.Words("home")}}
+	other.Client["spots"] = grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"place": grammar.Words("home")}}
 	if _, ok := c.get(c.key(cfg, other, 1, 1)); ok {
 		t.Error("other grammars found the cached graph")
 	}

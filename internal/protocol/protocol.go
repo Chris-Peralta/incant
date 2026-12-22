@@ -18,7 +18,7 @@ import (
 )
 
 // Version is the protocol's, versioned apart from the grammar schema.
-const Version = 5
+const Version = 6
 
 // Message is any JSON-RPC message: a request (ID and Method), a
 // notification (Method alone) or a reply (ID, and Result or Error).
@@ -221,13 +221,13 @@ type SetGrammarResult struct {
 }
 
 // UpdateGrammarParams changes a grammar already sent, Name: Lists, the
-// new entries of some of its lists, by list name, compiled; Off, when
-// given (non-nil), the ids of its templates switched off, every other
-// one on, which compiles nothing.
+// new entries of some of its lists, by list name, compiled; Tags, when
+// given (non-nil), those of its templates' and rules' tags that are on,
+// every other one off, which compile nothing.
 type UpdateGrammarParams struct {
 	Name  string                     `json:"name"`
 	Lists map[string][]grammar.Entry `json:"lists,omitempty"`
-	Off   []string                   `json:"off"`
+	Tags  []string                   `json:"tags"`
 }
 
 // SetContextParams: the grammars to listen with, in priority order.

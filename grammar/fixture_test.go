@@ -101,7 +101,9 @@ func TestGraphAcceptsExactlyTheParsedPhrases(t *testing.T) {
 			parsed, ok := m.Match(text)
 			final, free := accepts(text)
 			dictated := len(parsed.Spans) > 0 && parsed.Spans[len(parsed.Spans)-1][1] == len(strings.Fields(text))
-			if ok != (final || free) || ok && (dictated == final || dictated && !free) {
+			// What the drop phrase throws away has no dictation to hear again.
+			dropped := strings.HasSuffix(text, "cancel cancel")
+			if ok != (final || free) || dropped && dictated || ok && !dropped && (dictated == final || dictated && !free) {
 				t.Errorf("%s %q: parser %v, graph final %v free %v", vocab, text, ok, final, free)
 			}
 		}
@@ -133,7 +135,7 @@ func TestRedictatedReplacesEachDictationBetweenEnders(t *testing.T) {
 		{"say one over say two over take bomb", "say won over say too over take bomb", "say won over say too over take bomb"},
 		{"chuck air say one over take bomb", "chuck air say won over take bomb", "chuck air say won over take bomb"},
 		{"say one over camel fetch data", "say won over camelfetch data", "say won over camel fetch data"},
-		{"say hello over take air cancel cancel", "say hollow over take air cancel cancel", "say hollow over take air cancel cancel"},
+		{"say hello over take air cancel cancel", "say hollow over take air cancel cancel", "say hello over take air cancel cancel"},
 		{"snake hello world over take air", "snake hello word over take error", "snake hello word over take air"},
 		{"say game over cow over take air", "say game over now over take error", "say game over now over take air"},
 		{"snake hello world over take air", "snake hello word take air", "snake hello world over take air"},

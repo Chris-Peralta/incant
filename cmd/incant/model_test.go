@@ -519,7 +519,7 @@ func swappingTo(t *testing.T, to config, o *options, next recognizer.Recognizer,
 	c.e.caps = protocol.Capabilities{Recognizer: "sherpa", Mode: "ctc"}
 	c.e.configChanged(config{Model: "first", Mode: "ctc"})
 	c.initialize(protocol.InitializeParams{})
-	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}}, nil)
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}}, nil)
 	l := &loop{e: c.e, logger: discard, o: o, swaps: make(chan swapped, 1),
 		open: func(recognizer.Config) (recognizer.Recognizer, error) { return next, err }}
 	if c.e.configChanged(to) {

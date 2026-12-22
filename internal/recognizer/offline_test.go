@@ -354,3 +354,68 @@ func TestACTCModelIsNoDictationModel(t *testing.T) {
 		t.Error("a CTC dictation model was loaded")
 	}
 }
+
+// What is off lines up no dictation, also with an engine built for a
+// grammar whose tags were others. The dictation model hears "front pink
+// sun", which is no command as it is.
+func TestDictationIsLinedUpWithOnlyWhatIsOn(t *testing.T) {
+	b := base.Default()
+	vocab := func(seq int64, tag string) Vocabulary {
+		g := grammar.Grammar{Schema: grammar.SchemaVersion,
+			Templates: []grammar.Template{{ID: "front", Text: "fronts <text>"}, {ID: "pick", Text: "fronts <pick> <text>"},
+				{ID: "blue", Text: "fronts blue <text>", When: []string{tag}}},
+			Rules: map[string][]grammar.Alternative{"pick": {{Text: "grab", When: []string{tag}}}}}
+		return Vocabulary{Seq: seq, Client: map[string]grammar.Grammar{"g": g}, Listen: []string{"g"}, Base: b}
+	}
+	f := &fake{}
+	a := fakeASR(t, f, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
+	for _, c := range []struct {
+		v        Vocabulary
+		on       []string
+		graph    string
+		rejected bool
+	}{
+		{vocab(1, "git"), nil, "fronts grab sun", false},
+		{vocab(1, "git"), nil, "fronts blue sun", false},
+		{vocab(2, "git"), []string{"git"}, "fronts grab sun", true},
+		{vocab(3, "mail"), []string{"git"}, "fronts grab sun", false},
+		{vocab(4, "mail"), []string{"mail"}, "fronts grab sun", true},
+	} {
+		a.Restart()
+		if err := a.SetVocabulary(c.v); err != nil {
+			t.Fatal(err)
+		}
+		a.SetTags(map[string][]string{"g": c.on})
+		f.texts = []string{c.graph}
+		var got []Result
+		play(t, a, clip(t), func(r Result) { got = append(got, r) })
+		if len(got) != 1 || got[0].Rejected != c.rejected || !c.rejected && got[0].Text != "fronts pink sun" {
+			t.Errorf("%q with %q on: %+v", c.graph, c.on, got)
+		}
+	}
+}
+
+// A phrase before it, still to be answered, may turn it on.
+func TestACommandThatIsOffIsLeftToTheEngine(t *testing.T) {
+	g := grammar.Grammar{Schema: grammar.SchemaVersion, Templates: []grammar.Template{
+		{ID: "commit", Text: "commit", When: []string{"git"}}, {ID: "front", Text: "fronts <text>", When: []string{"git"}}, {ID: "say", Text: "say <text>"}}}
+	f := &fake{}
+	a := fakeASR(t, f, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
+	a.SetTags(map[string][]string{})
+	v := Vocabulary{Seq: 1, Client: map[string]grammar.Grammar{"g": g}, Listen: []string{"g"}, Base: base.Default()}
+	for _, c := range []struct {
+		graph, want string
+		rejected    bool
+	}{{"commit", "commit", false}, {"fronts grab sun", "fronts pink sun", false}, {"commits", "commits", true}} {
+		a.Restart()
+		if err := a.SetVocabulary(v); err != nil {
+			t.Fatal(err)
+		}
+		f.texts = []string{c.graph}
+		var got []Result
+		play(t, a, clip(t), func(r Result) { got = append(got, r) })
+		if len(got) != 1 || got[0].Rejected != c.rejected || got[0].Text != c.want {
+			t.Errorf("%q: %+v, want %q", c.graph, got, c.want)
+		}
+	}
+}

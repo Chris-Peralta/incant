@@ -58,8 +58,8 @@ grammars that apply right now. For example, a browser client might send
 - Send a list that changes (open tabs, running apps) by itself, with
   `updateGrammar` `lists`.
 - Keep commands that come and go as the user works in their grammar,
-  and switch them off and on with `updateGrammar` `off`. This compiles
-  nothing.
+  with tags (`when`), and switch them on and off with `updateGrammar`
+  `tags`.
 
 Free words (`<text>`) are transcribed well only at the end of a
 template. "send <text> to <contact>" works, but its text is spelled as

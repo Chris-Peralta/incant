@@ -69,9 +69,10 @@ type engine struct {
 
 	// Listening.
 	asleep    bool
-	setting   []string // the fields a set running changed, sent once it is done
-	seq       int64    // the vocabulary listened with
-	listened  string   // its context, to switch only on a change
+	setting   []string            // the fields a set running changed, sent once it is done
+	seq       int64               // the vocabulary listened with
+	toldTags  map[string][]string // the tags the recognizer last had on
+	listened  string              // its context, to switch only on a change
 	heard     heardParsers
 	startFile func() error // starts a file input once there is a vocabulary
 	listening bool
@@ -708,12 +709,12 @@ func grammarHash(g grammar.Grammar) string {
 
 // replace sets st's grammar name to g, refusing one that cannot be
 // heard with the grammars it uses, or that the recognizer cannot build,
-// and switches off its templates off, unless nil.
-func (e *engine) replace(st *clientStore, name string, g grammar.Grammar, global bool, off []string, start time.Time) *change {
+// and has only the tags on of it on, unless nil.
+func (e *engine) replace(st *clientStore, name string, g grammar.Grammar, global bool, on []string, start time.Time) *change {
 	var old grammar.Grammar
 	var had, added, wasStale, wasGlobal bool
 	var oldHash string
-	var oldOff []string
+	var oldTags []string
 	hash := grammarHash(g)
 	return &change{
 		grammar: qual(st, name),
@@ -741,9 +742,9 @@ func (e *engine) replace(st *clientStore, name string, g grammar.Grammar, global
 			if added = !slices.Contains(st.sent, name); added {
 				st.sent = append(st.sent, name)
 			}
-			if off != nil {
-				oldOff = st.off[name]
-				st.switchOff(name, off)
+			if on != nil {
+				oldTags = st.tags[name]
+				st.tags[name] = on
 			}
 			clear(e.parsers)
 			return nil
@@ -775,12 +776,14 @@ func (e *engine) replace(st *clientStore, name string, g grammar.Grammar, global
 			}
 			switch {
 			case !had:
-				// Its templates switched off go with it, so a client keeps
-				// sets for its grammars only.
-				delete(st.off, name)
-			case off != nil && slices.Equal(st.off[name], off):
-				// Unless an updateGrammar answered since switched others off.
-				st.switchOff(name, oldOff)
+				// Tags an updateGrammar answered since switched on stay for
+				// the grammar corrected, for no more names than grammars.
+				if len(st.tags) > e.config.Limits.withDefaults().Grammars {
+					delete(st.tags, name)
+				}
+			case on != nil && slices.Equal(st.tags[name], on):
+				// Unless an updateGrammar answered since switched others on.
+				st.tags[name] = oldTags
 			}
 			clear(e.parsers)
 		},
@@ -795,23 +798,36 @@ func (e *engine) replace(st *clientStore, name string, g grammar.Grammar, global
 }
 
 // updateGrammar changes a grammar the client sent: its lists, which
-// compiles it, and the templates switched off, which the next phrase is
-// parsed without, building nothing. The templates switched off are kept
-// by the grammar's name, across changes to it, and ids it has not are
-// ignored, so they may name a grammar whose setGrammar still compiles.
+// compiles it, and the tags that are on, which the next phrase is parsed
+// with, building nothing. The tags are kept by the grammar's name, across
+// changes to it, and those it has not are ignored, so they may be for a
+// grammar whose setGrammar still compiles.
 func (e *engine) updateGrammar(st *clientStore, p protocol.UpdateGrammarParams) (any, *protocol.Error) {
 	g, ok := st.grammars[p.Name]
 	switch {
 	case !ok:
 		return nil, noGrammar(st, p.Name)
-	case p.Lists == nil && p.Off == nil:
-		return nil, &protocol.Error{Code: protocol.InvalidParams, Message: "updateGrammar: give lists, off or both"}
+	case p.Lists == nil && p.Tags == nil:
+		return nil, &protocol.Error{Code: protocol.InvalidParams, Message: "updateGrammar: give lists, tags or both"}
 	}
-	if n, limit := len(p.Off), e.config.Limits.withDefaults().Templates; n > limit {
-		return nil, protocol.Errorf("%d templates switched off: the limit is %d (limits.templates)", n, limit)
+	if p.Tags != nil {
+		p.Tags = slices.Compact(slices.Sorted(slices.Values(p.Tags)))
+		if p.Tags == nil {
+			p.Tags = []string{} // all off
+		}
+		has := g.Tags()
+		unknown := 0
+		for _, tag := range p.Tags {
+			if _, ok := slices.BinarySearch(has, tag); !ok {
+				unknown++
+			}
+		}
+		if limit := e.config.Limits.withDefaults().Tags; unknown > limit {
+			return nil, protocol.Errorf("%d tags on that grammar %q does not have: the limit is %d (limits.tags in Incant's config)", unknown, p.Name, limit)
+		}
 	}
 	if p.Lists == nil {
-		st.switchOff(p.Name, p.Off)
+		st.tags[p.Name] = p.Tags
 		return protocol.SetGrammarResult{}, nil
 	}
 	if st.stale[p.Name] {
@@ -824,7 +840,7 @@ func (e *engine) updateGrammar(st *clientStore, p protocol.UpdateGrammarParams) 
 		}
 		g.Lists[name] = p.Lists[name]
 	}
-	return e.replace(st, p.Name, g, st.global[p.Name], p.Off, time.Now()), nil
+	return e.replace(st, p.Name, g, st.global[p.Name], p.Tags, time.Now()), nil
 }
 
 func (e *engine) setContext(st *clientStore, names []string) (any, *protocol.Error) {
@@ -1006,6 +1022,7 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 			e.warnUnspelled(b.Unspelled, v.Listen)
 		}
 		v.Seq = e.seq + 1
+		e.tellTags(true)
 		if err := e.rec.SetVocabulary(v); err != nil {
 			return b, vocabularyError(err, v.Listen)
 		}
@@ -1029,6 +1046,19 @@ func (e *engine) switchTo() (recognizer.Build, *protocol.Error) {
 	}
 	e.listening = true
 	return b, nil
+}
+
+// tellTags tells the recognizer the tags on, if they changed or it may
+// not know them.
+func (e *engine) tellTags(anyway bool) {
+	t, ok := e.rec.(recognizer.Tagger)
+	if !ok {
+		return
+	}
+	if on := e.tagsOn(); anyway || !reflect.DeepEqual(on, e.toldTags) {
+		e.toldTags = on
+		t.SetTags(on)
+	}
 }
 
 func (e *engine) vocabularyKey(v recognizer.Vocabulary) string {
@@ -1086,8 +1116,8 @@ func (e *engine) parse(s *session, p protocol.ParseParams) (any, *protocol.Error
 		}
 		e.parsers[key] = ps
 	}
-	off := e.switchedOff()
-	said, sleep, ok := ps.parse(p.Text, off)
+	on := e.tagsOn()
+	said, sleep, ok := ps.parse(p.Text, on)
 	var r protocol.ParseResult
 	switch {
 	case p.Asleep:
@@ -1099,7 +1129,7 @@ func (e *engine) parse(s *session, p protocol.ParseParams) (any, *protocol.Error
 			r.Commands = []grammar.Spoken{}
 		}
 	default:
-		if c, found := ps.matcher.Switched(off).Closest(p.Text); found {
+		if c, found := ps.matcher.Switched(on).Closest(p.Text); found {
 			// Only a client's own grammar is named to it.
 			if st, name := e.unqual(c.Grammar); st != nil && st == s.store {
 				r.Closest = &protocol.Closest{ID: c.ID, Grammar: name, Matched: c.Matched, Unfitted: c.Unfitted}
@@ -1139,7 +1169,7 @@ func (e *engine) result(r recognizer.Result) {
 		e.logger.Printf("dropping %s, heard with a vocabulary no longer kept", e.words(r.Text))
 		return
 	}
-	said, sleep, ok := p.parse(r.Text, e.switchedOff())
+	said, sleep, ok := p.parse(r.Text, e.tagsOn())
 	if !ok {
 		if _, _, ok := p.parse(r.Text, nil); !ok {
 			// The recognizer's matcher accepted it: a bug.
@@ -1385,6 +1415,7 @@ func (e *engine) drain() {
 // decoded, so its results come as if decoding took no time.
 func (e *engine) accept(s []float32) {
 	e.fed += int64(len(s))
+	e.tellTags(false)
 	accept := e.rec.Accept
 	if e.mic == nil {
 		accept = func(s []float32) ([]recognizer.Result, error) { return recognizer.AcceptAll(e.rec, s) }

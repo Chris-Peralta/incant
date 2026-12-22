@@ -10,7 +10,7 @@ import (
 
 // SchemaVersion is the grammar schema this package reads, versioned
 // apart from the protocol.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Grammar is one grammar a client sends: its templates, and the lists
 // and rules they refer to as <name>. Its names are its own: another
@@ -30,11 +30,13 @@ type Grammar struct {
 // Template is a command's words, as the template language writes them,
 // and the ID the client dispatches on. Chain is "" (it may be chained),
 // ChainAlone (never in a chain), ChainStart (it starts one) or ChainEnd
-// (it ends one).
+// (it ends one). With When, tags of the client's choosing, no phrase
+// parses as it while none of them is on (Switched).
 type Template struct {
-	ID    string `json:"id"`
-	Text  string `json:"text"`
-	Chain string `json:"chain,omitempty"`
+	ID    string   `json:"id"`
+	Text  string   `json:"text"`
+	Chain string   `json:"chain,omitempty"`
+	When  []string `json:"when,omitempty"`
 }
 
 const (
@@ -81,20 +83,23 @@ func (e *Entry) UnmarshalJSON(data []byte) error {
 }
 
 // Alternative is one way to say a rule, and an ID naming it when the
-// client gives one. Written as a JSON string when it has no ID.
+// client gives one. When is as a Template's. Written as a JSON string
+// when it has only its text.
 type Alternative struct {
 	Text string
 	ID   string
+	When []string
 }
 
 func (a Alternative) MarshalJSON() ([]byte, error) {
-	if a.ID == "" {
+	if a.ID == "" && len(a.When) == 0 {
 		return json.Marshal(a.Text)
 	}
 	return json.Marshal(struct {
-		Text string `json:"text"`
-		ID   string `json:"id"`
-	}{a.Text, a.ID})
+		Text string   `json:"text"`
+		ID   string   `json:"id,omitempty"`
+		When []string `json:"when,omitempty"`
+	}{a.Text, a.ID, a.When})
 }
 
 func (a *Alternative) UnmarshalJSON(data []byte) error {
@@ -103,8 +108,9 @@ func (a *Alternative) UnmarshalJSON(data []byte) error {
 		return json.Unmarshal(data, &a.Text)
 	}
 	var o struct {
-		Text *string `json:"text"`
-		ID   string  `json:"id"`
+		Text *string  `json:"text"`
+		ID   string   `json:"id"`
+		When []string `json:"when"`
 	}
 	if err := json.Unmarshal(data, &o); err != nil {
 		return err
@@ -112,7 +118,7 @@ func (a *Alternative) UnmarshalJSON(data []byte) error {
 	if o.Text == nil {
 		return fmt.Errorf("rule alternative %s has no text", data)
 	}
-	*a = Alternative{Text: *o.Text, ID: o.ID}
+	*a = Alternative{Text: *o.Text, ID: o.ID, When: o.When}
 	return nil
 }
 
@@ -223,6 +229,25 @@ func (b Base) NumberWords() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// Tags are the tags of g's templates and rules, sorted.
+func (g Grammar) Tags() []string {
+	tags := map[string]bool{}
+	add := func(when []string) {
+		for _, tag := range when {
+			tags[tag] = true
+		}
+	}
+	for _, t := range g.Templates {
+		add(t.When)
+	}
+	for _, alts := range g.Rules {
+		for _, a := range alts {
+			add(a.When)
+		}
+	}
+	return slices.Sorted(maps.Keys(tags))
 }
 
 // Check refuses a grammar this package cannot read: another schema

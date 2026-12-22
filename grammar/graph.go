@@ -1,8 +1,8 @@
 package grammar
 
 import (
-	"fmt"
-	"maps"
+	"cmp"
+	"encoding/binary"
 	"slices"
 	"strings"
 )
@@ -158,10 +158,10 @@ func (m *Matcher) Graph() *Graph {
 	cache := map[string]*Graph{}
 	if m.chain == nil {
 		for _, t := range m.templates {
-			if s := t.seq; s.endsFree() {
-				n.free[n.build(m, s[:len(s)-1], start, cache)] = true
+			if before, free := m.beforeFree(t.seq); free {
+				n.free[n.build(m, before, start, cache)] = true
 			} else {
-				n.final[n.build(m, s, start, cache)] = true
+				n.final[n.build(m, t.seq, start, cache)] = true
 			}
 		}
 		return n.determinize(start).prune().minimize()
@@ -194,15 +194,15 @@ func (m *Matcher) Graph() *Graph {
 		if t.alone {
 			from = start
 		}
-		switch {
-		case s.endsFree():
-			last := n.build(m, s[:len(s)-1], from, cache)
+		switch before, free := m.beforeFree(s); {
+		case free:
+			last := n.build(m, before, from, cache)
 			n.free[last] = true
 			n.endable[last] = n.endable[last] || !t.alone && ender >= 0
 		case t.alone:
 			last := n.build(m, s, from, cache)
 			n.final[last] = true
-			if m.dropsAfter(s) {
+			if m.dropsAfter(t) {
 				n.eps[last] = append(n.eps[last], end)
 			}
 		case t.links:
@@ -216,46 +216,51 @@ func (m *Matcher) Graph() *Graph {
 	return n.determinize(start, long, ender).prune().minimize()
 }
 
-func (n *nfa) closure(states []int) []int {
-	seen := map[int]bool{}
-	var stack []int
-	for _, s := range states {
-		if !seen[s] {
-			seen[s] = true
-			stack = append(stack, s)
-		}
-	}
-	for len(stack) > 0 {
-		s := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for _, t := range n.eps[s] {
-			if !seen[t] {
-				seen[t] = true
-				stack = append(stack, t)
+// closure is states and those their epsilons reach, sorted. seen holds
+// false for every state, before and after.
+func (n *nfa) closure(states []int, seen []bool) []int {
+	var out []int
+	add := func(states []int) {
+		for _, s := range states {
+			if !seen[s] {
+				seen[s] = true
+				out = append(out, s)
 			}
 		}
 	}
-	out := make([]int, 0, len(seen))
-	for s := range seen {
-		out = append(out, s)
+	add(states)
+	for i := 0; i < len(out); i++ {
+		add(n.eps[out[i]])
+	}
+	for _, s := range out {
+		seen[s] = false
 	}
 	slices.Sort(out)
 	return out
 }
+
+// appendKey adds n to key, a map key made of numbers.
+func appendKey(key []byte, n int) []byte { return binary.LittleEndian.AppendUint32(key, uint32(n)) }
 
 // determinize starts at state 0 from start and, when given, at Command
 // from command and at Ender from ender, unless it is -1.
 func (n *nfa) determinize(start int, command ...int) *Graph {
 	g := &Graph{Ender: -1}
 	ids := map[string]int{}
+	seen := make([]bool, len(n.next))
 	var sets [][]int
-	state := func(set []int) int {
-		key := fmt.Sprint(set)
-		if id, ok := ids[key]; ok {
+	var key []byte
+	state := func(from []int) int {
+		set := n.closure(from, seen)
+		key = key[:0]
+		for _, s := range set {
+			key = appendKey(key, s)
+		}
+		if id, ok := ids[string(key)]; ok {
 			return id
 		}
 		id := len(sets)
-		ids[key] = id
+		ids[string(key)] = id
 		sets = append(sets, set)
 		g.Next = append(g.Next, map[string]int{})
 		final, free, endable, link := false, false, false, false
@@ -271,12 +276,12 @@ func (n *nfa) determinize(start int, command ...int) *Graph {
 		g.Link = append(g.Link, link)
 		return id
 	}
-	state(n.closure([]int{start}))
+	state([]int{start})
 	if len(command) > 0 {
-		g.Command = state(n.closure(command[:1]))
+		g.Command = state(command[:1])
 	}
 	if len(command) > 1 && command[1] >= 0 {
-		g.Ender = state(n.closure(command[1:2]))
+		g.Ender = state(command[1:2])
 	}
 	for i := 0; i < len(sets); i++ {
 		targets := map[string][]int{}
@@ -286,7 +291,7 @@ func (n *nfa) determinize(start int, command ...int) *Graph {
 			}
 		}
 		for w, ts := range targets {
-			g.Next[i][w] = state(n.closure(ts))
+			g.Next[i][w] = state(ts)
 		}
 	}
 	return g
@@ -334,21 +339,41 @@ func (g *Graph) minimize() *Graph {
 	for s := range g.Next {
 		alive[s] = alive[s] || g.Final[s] || g.Free[s] || g.Link[s] || len(g.Next[s]) > 0
 	}
+	// Each state's transitions, sorted, its words as numbers.
+	type arc struct{ word, to int }
+	arcs := make([][]arc, len(g.Next))
+	words := map[string]int{}
 	class := make([]int, len(g.Next))
+	for s, next := range g.Next {
+		for w, t := range next {
+			id, ok := words[w]
+			if !ok {
+				id = len(words)
+				words[w] = id
+			}
+			arcs[s] = append(arcs[s], arc{id, t})
+		}
+		slices.SortFunc(arcs[s], func(a, b arc) int { return cmp.Compare(a.word, b.word) })
+		for _, is := range []bool{g.Final[s], g.Free[s], g.Endable[s], g.Link[s], alive[s]} {
+			class[s] <<= 1
+			if is {
+				class[s]++
+			}
+		}
+	}
+	var key []byte
 	for count := 0; ; {
 		ids := map[string]int{}
 		next := make([]int, len(g.Next))
 		for s := range g.Next {
-			words := slices.Sorted(maps.Keys(g.Next[s]))
-			var key strings.Builder
-			fmt.Fprint(&key, class[s], g.Final[s], g.Free[s], g.Endable[s], g.Link[s], alive[s])
-			for _, w := range words {
-				fmt.Fprint(&key, " ", w, ":", class[g.Next[s][w]])
+			key = appendKey(key[:0], class[s])
+			for _, a := range arcs[s] {
+				key = appendKey(appendKey(key, a.word), class[a.to])
 			}
-			id, ok := ids[key.String()]
+			id, ok := ids[string(key)]
 			if !ok {
 				id = len(ids)
-				ids[key.String()] = id
+				ids[string(key)] = id
 			}
 			next[s] = id
 		}

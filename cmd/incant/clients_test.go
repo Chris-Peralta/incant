@@ -27,7 +27,7 @@ import (
 // computerGrammar is the computer client's focused grammar: lists with
 // JSON values, and a rule referring to the base's <number>.
 const computerGrammar = `{
-  "schema": 1,
+  "schema": 2,
   "templates": [
     {"id": "volume", "text": "volume <level>"},
     {"id": "minimize", "text": "minimize window"}
@@ -42,7 +42,7 @@ const computerGrammar = `{
 // everywhereGrammar is heard whatever has focus. "macro stop" is
 // Tome's too, and "find weather" Tome's lookup with free words.
 const everywhereGrammar = `{
-  "schema": 1,
+  "schema": 2,
   "uses": ["computer"],
   "templates": [
     {"id": "focus", "text": "focus <app>"},
@@ -319,8 +319,8 @@ func TestAClientCannotNameAnothersGrammar(t *testing.T) {
 	if r := computer.request("setContext", protocol.SetContextParams{Grammars: []string{"awake"}}); r.Error == nil {
 		t.Error("the computer listened with emacs's grammar")
 	}
-	if r := computer.request("updateGrammar", protocol.UpdateGrammarParams{Name: "awake", Off: []string{}}); r.Error == nil {
-		t.Error("the computer switched templates of emacs's grammar")
+	if r := computer.request("updateGrammar", protocol.UpdateGrammarParams{Name: "awake", Tags: []string{}}); r.Error == nil {
+		t.Error("the computer switched tags of emacs's grammar")
 	}
 }
 
@@ -503,7 +503,7 @@ func TestGlobalOrderIsReadAgainWithAnApproval(t *testing.T) {
 	other := emacs.another("/usr/bin/other")
 	other.initialize(protocol.InitializeParams{ClientName: "other"})
 	other.ok("setGrammar", protocol.SetGrammarParams{Name: "weather", Global: true,
-		Grammar: coreGrammar(t, `{"schema": 1, "templates": [{"id": "forecast", "text": "find weather"}]}`)}, nil)
+		Grammar: coreGrammar(t, `{"schema": 2, "templates": [{"id": "forecast", "text": "find weather"}]}`)}, nil)
 	if got := hears(t, rec, "find weather", computer, other); len(got[0]) != 1 {
 		t.Fatalf("by name, the computer's should win: %v", got)
 	}

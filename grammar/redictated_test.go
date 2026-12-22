@@ -1,6 +1,7 @@
 package grammar_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,6 +120,106 @@ func TestFreeWordsOfARuleAreRedictatedWhenItWasSaidAsNothingElse(t *testing.T) {
 		}
 		if got, ok := m.Redictated(match, strings.Fields(c.heard)); !ok || got != c.want {
 			t.Errorf("%q heard as %q: got %q, %v, want %q", c.graph, c.heard, got, ok, c.want)
+		}
+	}
+}
+
+func TestFreeWordsThatEndARuleAreTheTemplatesOwn(t *testing.T) {
+	b := base.Default()
+	parse := func(jot, pen string) *grammar.Matcher {
+		m, err := grammar.NewMatcher(b, grammar.Grammar{Schema: grammar.SchemaVersion,
+			Rules: map[string][]grammar.Alternative{
+				"prose": {{Text: "<text>"}}, "outer": {{Text: "<prose>"}}, "quoted": {{Text: "quote <text>"}}},
+			Templates: []grammar.Template{{ID: "jot", Text: jot}, {ID: "pen", Text: pen}, {ID: "copy", Text: "copy this"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	inRules, inPlace := parse("jot <outer>", "pen <quoted>"), parse("jot <text>", "pen quote <text>")
+	if a, b := inRules.Graph(), inPlace.Graph(); len(a.Next) != len(b.Next) || count(a.Free) != count(b.Free) || count(a.Endable) != count(b.Endable) {
+		t.Errorf("the graphs differ: %d states and %d", len(a.Next), len(b.Next))
+	}
+	for _, c := range []struct{ text, heard, want string }{
+		{"jot hullo word", "jot hello world", "jot hello world"},
+		{"pen quote hullo word", "pen quote hello world", "pen quote hello world"},
+		{"jot hullo word over copy this", "jot hello world over copy this", "jot hello world over copy this"},
+		{"pen quote hullo over jot word", "pen quote hello over jot world", "pen quote hello over jot world"},
+		{"jot hullo copy this", "jot hello copy this", "jot hello copy this"},
+	} {
+		for i, m := range []*grammar.Matcher{inRules, inPlace} {
+			match, ok := m.Match(c.text)
+			if !ok {
+				t.Fatalf("%q does not parse", c.text)
+			}
+			if got, ok := m.Redictated(match, strings.Fields(c.heard)); !ok || got != c.want {
+				t.Errorf("%q, in a rule %v: got %q, %v, want %q", c.text, i == 0, got, ok, c.want)
+			}
+		}
+		a, _ := inRules.Match(c.text)
+		b, _ := inPlace.Match(c.text)
+		if !slices.Equal(a.IDs, b.IDs) {
+			t.Errorf("%q: %v in a rule, %v in place", c.text, a.IDs, b.IDs)
+		}
+	}
+}
+
+func count(bs []bool) int {
+	n := 0
+	for _, b := range bs {
+		if b {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTheDropPhraseAfterFreeWordsIsNeverRewritten(t *testing.T) {
+	b := base.Default()
+	for _, jot := range []string{"jot <text>", "jot <prose>"} {
+		for _, chain := range []string{"", grammar.ChainAlone} {
+			m, err := grammar.NewMatcher(b, grammar.Grammar{Schema: grammar.SchemaVersion,
+				Rules:     map[string][]grammar.Alternative{"prose": {{Text: "<text>"}}},
+				Templates: []grammar.Template{{ID: "jot", Text: jot, Chain: chain}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := "jot hullo " + b.Drop
+			match, ok := m.Match(said)
+			if !ok {
+				t.Fatalf("%q does not parse", said)
+			}
+			for _, heard := range []string{"jot hello", "jot hello cancel council"} {
+				got, ok := m.Redictated(match, strings.Fields(heard))
+				if cmds, _ := m.Parse(got); !ok || len(cmds) != 1 || cmds[0].Command.ID != grammar.DropID {
+					t.Errorf("%q, chain %q, heard as %q: %q runs %+v", jot, chain, heard, got, cmds)
+				}
+			}
+		}
+	}
+}
+
+func TestRepeatedFreeWordsAreOneRunOfThem(t *testing.T) {
+	long := "jot" + strings.Repeat(" word", 40)
+	for _, c := range []struct{ jot, hunt string }{{"jot <text>+", "hunt <text>+ backward"},
+		{"jot <prose>+", "hunt <prose>+ backward"}, {"jot <outer>", "hunt <outer> backward"}} {
+		m, err := grammar.NewMatcher(base.Default(), grammar.Grammar{Schema: grammar.SchemaVersion,
+			Rules:     map[string][]grammar.Alternative{"outer": {{Text: "<prose>+"}}, "prose": {{Text: "<text>"}}},
+			Templates: []grammar.Template{{ID: "jot", Text: c.jot}, {ID: "hunt", Text: c.hunt}, {ID: "copy", Text: "copy this"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{long, "hunt" + strings.Repeat(" word", 40) + " backward"} {
+			if match, ok := m.Match(text); !ok || len(match.Commands) != 1 {
+				t.Errorf("%q: %v commands, %v", text, len(match.Commands), ok)
+			}
+		}
+		match, _ := m.Match("jot hullo word over copy this")
+		if !slices.Equal(match.IDs, []string{"jot", "copy"}) {
+			t.Errorf("%q does not end at the ender: %v", c.jot, match.IDs)
+		}
+		if got, _ := m.Redictated(match, strings.Fields("jot hello word over copy this")); got != "jot hello word over copy this" {
+			t.Errorf("%q: got %q", c.jot, got)
 		}
 	}
 }

@@ -4,7 +4,7 @@
 
 A client tells the engine what the user can say by sending grammars.
 The grammar schema has its own version number, separate from the
-protocol's. This is schema 1, and its JSON Schema is
+protocol's. This is schema 2, and its JSON Schema is
 `grammar.schema.json`. Templates are written in the template language
 (`template-language.md`). `protocol.md` explains how a client sends
 grammars and receives commands.
@@ -25,6 +25,20 @@ This is all a client needs:
   entry the model cannot spell is left out with a warning
   (`../docs/normalizing-vocabulary.md`).
 - `rules`: named alternatives. Each alternative may have an `id`.
+
+A template or a rule's alternative may have tags, `when`: names the
+client picks, for commands that come and go as the user works.
+
+```json
+{"id": "commit", "text": "commit [<flag>]", "when": ["git"]}
+"flag": ["all", {"text": "amend", "when": ["git", "expert"]}]
+```
+
+It matches only while at least one of its tags is on; one without
+`when` always may. The client says which are on with `updateGrammar`'s
+`tags` (`protocol.md`), which compiles nothing, and none is on until it
+does. A template that needs a rule none of whose alternatives is on
+matches nothing, and one where the rule is optional is said without it.
 
 The user can say several commands in one utterance, joined by the
 base's separator ("then"), unless a template says otherwise. Saying the
@@ -187,8 +201,7 @@ command's `parts` and `values`:
 The first three would save the most code that each client would
 otherwise write. The last two are just data for each template, which a
 client could keep itself, unless several clients share it. Anything
-that changes what is heard (weights, templates heard only under some
-condition, new template syntax) is a change to the core schema, not an
+that changes what is heard (weights, new template syntax) is a change to the core schema, not an
 extension.
 
 ## The base vocabulary

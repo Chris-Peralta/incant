@@ -57,7 +57,7 @@ def handle(message):
     if "id" in message:  # a phrase, or a ping: any result answers it
         send({"id": message["id"], "result": None})
 
-request("initialize", {"protocolVersion": 5, "schemaVersion": 1, "clientName": "python-example"})
+request("initialize", {"protocolVersion": 6, "schemaVersion": 2, "clientName": "python-example"})
 request("setGrammar", {"name": "example", "grammar": json.load(open(grammar_file))})
 request("setContext", {"grammars": ["example"]})
 if parse:

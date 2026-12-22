@@ -41,7 +41,10 @@ type fakeRecognizer struct {
 	unspelled []string                          // list words the model cannot spell, left out with a warning
 	left      map[string][]recognizer.Unspelled // each built vocabulary's words left out
 	closed    bool
+	tags      map[string][]string // the tags on
 }
+
+func (f *fakeRecognizer) SetTags(on map[string][]string) { f.tags = on }
 
 // refuses is the error a build of v fails with, naming the grammar as
 // the recognizer was given it.
@@ -360,7 +363,7 @@ func TestInitializeRefusesOtherVersionsNamingBoth(t *testing.T) {
 	if r.Error == nil || r.Error.Code != protocol.Unsupported {
 		t.Fatalf("initialize: %+v", r)
 	}
-	for _, v := range []string{"protocol 2", "schema 7", fmt.Sprintf("protocol %d", protocol.Version), "schema 1"} {
+	for _, v := range []string{"protocol 2", "schema 7", fmt.Sprintf("protocol %d", protocol.Version), "schema 2"} {
 		if !strings.Contains(r.Error.Message, v) {
 			t.Errorf("%q does not name %s", r.Error.Message, v)
 		}
@@ -436,7 +439,7 @@ func TestARegisteredExtensionReadsEachCommand(t *testing.T) {
 	c := newClient(t, nil)
 	c.initialize(protocol.InitializeParams{})
 	var g grammar.Grammar
-	if err := json.Unmarshal([]byte(`{"schema": 1, "extensions": ["shout/1"],
+	if err := json.Unmarshal([]byte(`{"schema": 2, "extensions": ["shout/1"],
 		"templates": [{"id": "greet", "text": "hello there"}], "shout": {}}`), &g); err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +463,7 @@ func TestTwoExtensionsOfOneGrammarEachReadUnderTheirOwnKey(t *testing.T) {
 	c := newClient(t, nil)
 	c.initialize(protocol.InitializeParams{})
 	var g grammar.Grammar
-	if err := json.Unmarshal([]byte(`{"schema": 1, "extensions": ["meanings/1", "shout/1"],
+	if err := json.Unmarshal([]byte(`{"schema": 2, "extensions": ["meanings/1", "shout/1"],
 		"templates": [{"id": "greet", "text": "<greeting>"}], "lists": {"greeting": ["hello there"]},
 		"meanings": {"commands": {"greeting": ""}}, "shout": {}}`), &g); err != nil {
 		t.Fatal(err)
@@ -505,8 +508,8 @@ func TestADroppedUtteranceIsNoGrammarsAndNoExtensionReadsIt(t *testing.T) {
 	c := newClient(t, nil)
 	c.initialize(protocol.InitializeParams{})
 	for name, text := range map[string]string{
-		"a": `{"schema": 1, "extensions": ["shout/1"], "templates": [{"id": "close", "text": "close tab"}], "shout": {}}`,
-		"b": `{"schema": 1, "extensions": ["meanings/1"], "templates": [{"id": "open", "text": "open tab"}], "meanings": {}}`,
+		"a": `{"schema": 2, "extensions": ["shout/1"], "templates": [{"id": "close", "text": "close tab"}], "shout": {}}`,
+		"b": `{"schema": 2, "extensions": ["meanings/1"], "templates": [{"id": "open", "text": "open tab"}], "meanings": {}}`,
 	} {
 		var g grammar.Grammar
 		if err := json.Unmarshal([]byte(text), &g); err != nil {
@@ -607,7 +610,7 @@ func TestAGrammarSentAgainChangedIsHeardChanged(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
-	more := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "open tab", "close tab")}
+	more := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "open tab", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &more}, nil)
 	if got := c.heard(rec, "close tab", false); !slices.Equal(methods(got), []string{"phrase"}) {
 		t.Errorf("close tab, sent changed: %v", methods(got))
@@ -650,9 +653,9 @@ func TestSetListsChangesTheListsHeard(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	global := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome"), "tab": grammar.Words("mail")},
+	global := grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome"), "tab": grammar.Words("mail")},
 		Templates: grammar.Templates("", "focus <app>", "show <tab>")}
-	editor := grammar.Grammar{Schema: 1, Uses: []string{"global"}, Templates: grammar.Templates("", "switch <app>")}
+	editor := grammar.Grammar{Schema: 2, Uses: []string{"global"}, Templates: grammar.Templates("", "switch <app>")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "global", Grammar: &global}, nil)
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "editor", Grammar: &editor}, nil)
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"editor", "global"}}, nil)
@@ -689,8 +692,8 @@ func TestOneGrammarIsHeardWithoutAContextAndTheFirstOfTwoWinsATie(t *testing.T) 
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	a := grammar.Grammar{Schema: 1, Templates: []grammar.Template{{ID: "a-close", Text: "close tab"}}}
-	b := grammar.Grammar{Schema: 1, Templates: []grammar.Template{{ID: "b-close", Text: "close tab"}, {ID: "b-open", Text: "open tab"}}}
+	a := grammar.Grammar{Schema: 2, Templates: []grammar.Template{{ID: "a-close", Text: "close tab"}}}
+	b := grammar.Grammar{Schema: 2, Templates: []grammar.Template{{ID: "b-close", Text: "close tab"}, {ID: "b-open", Text: "open tab"}}}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "a", Grammar: &a}, nil)
 	if v := rec.current(); !slices.Equal(v.Listen, []string{"a"}) {
 		t.Fatalf("one grammar: listening with %v", v.Listen)
@@ -741,7 +744,7 @@ func TestARenamedBaseWordIsHeardAndEveryClientIsTold(t *testing.T) {
 
 func TestAClientsOptionalSeparatorIsHeard(t *testing.T) {
 	var g grammar.Grammar
-	if err := json.Unmarshal([]byte(`{"schema": 1, "templates": [{"id": "undo", "text": "undo"}, {"id": "press", "text": "press <letter>"}]}`), &g); err != nil {
+	if err := json.Unmarshal([]byte(`{"schema": 2, "templates": [{"id": "undo", "text": "undo"}, {"id": "press", "text": "press <letter>"}]}`), &g); err != nil {
 		t.Fatal(err)
 	}
 	c := newClient(t, nil)
@@ -791,7 +794,7 @@ func TestSpeechAfterAPhraseIsHeardWithWhatItsAnswerSwitchedTo(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps"}}, nil)
 	c.e.answerHold = time.Hour
@@ -832,7 +835,7 @@ func TestParseNamesTheTemplateARejectionCameClosestTo(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	g := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"contact": grammar.Words("bob", "alice smith")},
+	g := grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"contact": grammar.Words("bob", "alice smith")},
 		Templates: []grammar.Template{{ID: "call", Text: "call <contact> now"}, {ID: "mail", Text: "mail <contact>"}}}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "phone", Grammar: &g}, nil)
 	got := c.heard(rec, "call alice jones now", true)
@@ -920,8 +923,8 @@ func TestAGrammarTheRecognizerCannotBuildIsNotKept(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	old := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "open tab")}
-	refused := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	old := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "open tab")}
+	refused := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &old}, nil)
 	rec.refuse = true
 	if r := c.request("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &refused}); r.Error == nil {
@@ -954,8 +957,8 @@ func TestAChangeToAGrammarUsedIsHeard(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	shared := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")}}
-	editor := grammar.Grammar{Schema: 1, Uses: []string{"shared"}, Templates: grammar.Templates("", "switch <app>")}
+	shared := grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")}}
+	editor := grammar.Grammar{Schema: 2, Uses: []string{"shared"}, Templates: grammar.Templates("", "switch <app>")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "shared", Grammar: &shared}, nil)
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "editor", Grammar: &editor}, nil)
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"editor"}}, nil)
@@ -972,7 +975,7 @@ func TestAnObserverMayCallOnlyWhatDrivesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.initialize(protocol.InitializeParams{Role: protocol.Observer})
-	g := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "open tab")}
+	g := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "open tab")}
 	for method, p := range map[string]any{
 		"setGrammar": protocol.SetGrammarParams{Name: "tabs", Grammar: &g},
 		"setContext": protocol.SetContextParams{Grammars: []string{"tabs"}},
@@ -1075,16 +1078,16 @@ func TestASetThatCannotUnmuteChangesNothing(t *testing.T) {
 	}
 }
 
-func TestUpdateGrammarSwitchesTemplatesAndListsTogether(t *testing.T) {
+func TestUpdateGrammarSwitchesTagsAndListsTogether(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	g := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")},
-		Templates: []grammar.Template{{ID: "focus", Text: "focus <app>"}, {ID: "quit", Text: "quit <app>"}}}
+	g := grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")},
+		Templates: []grammar.Template{{ID: "focus", Text: "focus <app>", When: []string{"focus"}}, {ID: "quit", Text: "quit <app>", When: []string{"quit"}}}}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: &g}, nil)
 	builds := rec.builds
 	var r protocol.SetGrammarResult
-	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Lists: apps("firefox"), Off: []string{"quit"}}, &r)
+	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Lists: apps("firefox"), Tags: []string{"focus"}}, &r)
 	if !r.Compiled || rec.builds != builds+1 {
 		t.Errorf("both: %+v, %d builds", r, rec.builds-builds)
 	}
@@ -1094,11 +1097,11 @@ func TestUpdateGrammarSwitchesTemplatesAndListsTogether(t *testing.T) {
 	if ms := methods(c.heard(rec, "quit firefox", false)); slices.Contains(ms, "phrase") {
 		t.Errorf("quit firefox, switched off: %v", ms)
 	}
-	if r := c.request("updateGrammar", protocol.UpdateGrammarParams{Name: "unsent", Lists: apps("mail"), Off: []string{"quit"}}); r.Error == nil {
+	if r := c.request("updateGrammar", protocol.UpdateGrammarParams{Name: "unsent", Lists: apps("mail"), Tags: []string{"quit"}}); r.Error == nil {
 		t.Error("lists of a grammar never sent were taken")
 	}
-	if _, ok := c.s.store.off["unsent"]; ok {
-		t.Error("a refused update switched templates off")
+	if _, ok := c.s.store.tags["unsent"]; ok {
+		t.Error("a refused update switched tags on")
 	}
 }
 
@@ -1128,7 +1131,7 @@ func TestLatencyCountsOnlyWhatWasHeard(t *testing.T) {
 }
 
 func appGrammar(apps ...string) *grammar.Grammar {
-	return &grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words(apps...)},
+	return &grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"app": grammar.Words(apps...)},
 		Templates: grammar.Templates("", "focus <app>")}
 }
 
@@ -1208,7 +1211,7 @@ func TestAContextChosenDuringABuildIsKept(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}}, nil)
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps"}}, nil)
@@ -1243,7 +1246,7 @@ func TestSpeechAfterASwitchWaitsForItsBuild(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	id := c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
@@ -1272,7 +1275,7 @@ func TestAFailedBuildRefusesTheChangesItHeldUntilSentWhole(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	ids := []json.RawMessage{
@@ -1323,7 +1326,7 @@ func TestAudioHeldForASwitchIsHeardWhenItsBuildEnds(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	c.ok("set", protocol.SetParams{PushToTalk: ptr(true), Held: ptr(true)}, nil)
 	rec.hold = make(chan struct{})
@@ -1355,7 +1358,7 @@ func TestSleepDuringASwitchsBuildHearsTheWakePhrase(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
@@ -1424,6 +1427,41 @@ func TestSpeechHeldForAFirstGrammarThatFailsIsDropped(t *testing.T) {
 	}
 }
 
+func TestTagsOutliveAFirstGrammarThatFails(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison", hold: make(chan struct{})}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	apps := func(app string) *grammar.Grammar {
+		g := appGrammar(app)
+		for i := range g.Templates {
+			g.Templates[i].When = []string{"apps"}
+		}
+		return g
+	}
+	c.send("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: apps("poison")})
+	c.now("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Tags: []string{"apps"}})
+	close(rec.hold)
+	c.settle()
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: apps("chrome")}, nil)
+	if got := hears(t, rec, "focus chrome", c)[0]; len(got) != 1 {
+		t.Errorf("ran %v", got)
+	}
+	// Names that never compile leave no tags without end.
+	c.e.config.Limits.Grammars = 3
+	for i := range 10 {
+		rec.hold = make(chan struct{})
+		name := fmt.Sprint("bad", i)
+		c.send("setGrammar", protocol.SetGrammarParams{Name: name, Grammar: apps("poison"), Global: true})
+		c.now("updateGrammar", protocol.UpdateGrammarParams{Name: name, Tags: []string{"apps"}})
+		close(rec.hold)
+		c.settle()
+	}
+	c.heard(rec, "focus chrome", false)
+	if len(rec.tags) > 3 {
+		t.Errorf("tags of %d grammars are kept", len(rec.tags))
+	}
+}
+
 func TestReleasingDuringTheFirstBuildEndsTheUtterance(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}, hold: make(chan struct{})}
 	c := newClient(t, rec)
@@ -1444,7 +1482,7 @@ func TestAChangeAfterAFailedBuildIsTakenBackToBeSentAgain(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	bad := c.send("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Lists: apps("poison")})
@@ -1460,23 +1498,23 @@ func TestAChangeAfterAFailedBuildIsTakenBackToBeSentAgain(t *testing.T) {
 	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"apps", "tabs"}}, nil)
 }
 
-func TestAFailedBuildKeepsTemplatesSwitchedOffSince(t *testing.T) {
+func TestAFailedBuildKeepsTagsSwitchedSince(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}, poison: "poison"}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	g := grammar.Grammar{Schema: 1, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")},
-		Templates: []grammar.Template{{ID: "focus", Text: "focus <app>"}, {ID: "quit", Text: "quit <app>"}}}
+	g := grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"app": grammar.Words("chrome")},
+		Templates: []grammar.Template{{ID: "focus", Text: "focus <app>", When: []string{"focus"}}, {ID: "quit", Text: "quit <app>", When: []string{"quit"}}}}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: &g}, nil)
 	rec.hold = make(chan struct{})
-	bad := c.send("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Lists: apps("poison"), Off: []string{"quit"}})
-	off := c.send("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Off: []string{"focus"}})
+	bad := c.send("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Lists: apps("poison"), Tags: []string{"focus"}})
+	since := c.send("updateGrammar", protocol.UpdateGrammarParams{Name: "apps", Tags: []string{"quit"}})
 	close(rec.hold)
 	c.settle()
 	if r, _ := c.reply(bad); r.Error == nil {
 		t.Fatal("the poisoned list was taken")
 	}
-	if r, _ := c.reply(off); r.Error != nil {
-		t.Fatalf("switching off focus: %+v", r.Error)
+	if r, _ := c.reply(since); r.Error != nil {
+		t.Fatalf("switching quit on: %+v", r.Error)
 	}
 	if ms := methods(c.heard(rec, "focus chrome", false)); slices.Contains(ms, "phrase") {
 		t.Errorf("focus chrome, switched off since: %v", ms)
@@ -1521,7 +1559,7 @@ func TestAFileWaitsForABuildWithoutLosingAudio(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
@@ -1541,7 +1579,7 @@ func TestSwitchingBackToTheGrammarsHeardHearsAtOnce(t *testing.T) {
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
-	tabs := grammar.Grammar{Schema: 1, Templates: grammar.Templates("", "close tab")}
+	tabs := grammar.Grammar{Schema: 2, Templates: grammar.Templates("", "close tab")}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &tabs}, nil)
 	rec.hold = make(chan struct{})
 	c.send("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}})
@@ -1866,32 +1904,112 @@ func TestAPhraseSaidAtAPasswordPromptIsNotLoggedWhenAnsweredAfterIt(t *testing.T
 	}
 }
 
-func TestATemplateSwitchedOnIsHeardNextWithNoBuild(t *testing.T) {
+func TestTagsSwitchWhatIsHeardNextWithNoBuild(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
 	c.initialize(protocol.InitializeParams{})
-	user := grammar.Grammar{Schema: 1, Templates: []grammar.Template{
-		{ID: "clear", Text: "shell clear"}, {ID: "home", Text: "shell home"}}}
+	user := grammar.Grammar{Schema: 2,
+		Lists: map[string][]grammar.Entry{"app": grammar.Words("mail")},
+		Rules: map[string][]grammar.Alternative{"extra": {{Text: "gizmo", When: []string{"extra"}}}},
+		Templates: []grammar.Template{
+			{ID: "grab", Text: "grab <extra>"}, {ID: "home", Text: "shell home", When: []string{"shell"}},
+			{ID: "open", Text: "open <app>"}}}
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "user", Grammar: &user}, nil)
-	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "user", Off: []string{"clear"}}, nil)
 	builds := rec.builds
-	if ms := methods(c.heard(rec, "shell clear", false)); !slices.Contains(ms, "rejected") || slices.Contains(ms, "phrase") {
-		t.Errorf("a template switched off: %v", ms)
+	runs := func(want ...string) {
+		t.Helper()
+		for _, text := range []string{"grab gizmo", "shell home", "open mail"} {
+			ms := methods(c.heard(rec, text, false))
+			if slices.Contains(ms, "phrase") != slices.Contains(want, text) || slices.Contains(ms, "rejected") == slices.Contains(want, text) {
+				t.Errorf("%q: %v", text, ms)
+			}
+			var r protocol.ParseResult
+			if c.ok("parse", protocol.ParseParams{Text: text}, &r); (r.Commands != nil) != slices.Contains(want, text) {
+				t.Errorf("%q parsed as %+v", text, r.Commands)
+			}
+		}
 	}
-	if ms := methods(c.heard(rec, "shell home", false)); !slices.Contains(ms, "phrase") {
-		t.Errorf("a template left on: %v", ms)
+	tags := func(tags ...string) {
+		t.Helper()
+		c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "user", Tags: append([]string{}, tags...)}, nil)
 	}
-	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "user", Off: []string{}}, nil)
-	if ms := methods(c.heard(rec, "shell clear", false)); !slices.Contains(ms, "phrase") {
-		t.Errorf("a template switched on: %v", ms)
-	}
+	runs("open mail")
+	tags("extra", "shell")
+	runs("open mail", "grab gizmo", "shell home")
+	tags("shell")
+	runs("open mail", "shell home")
+	tags()
+	runs("open mail")
+	tags("extra")
 	if rec.builds != builds {
 		t.Errorf("switching built %d vocabularies", rec.builds-builds)
 	}
-	var r protocol.ParseResult
-	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "user", Off: []string{"home"}}, nil)
-	if c.ok("parse", protocol.ParseParams{Text: "shell home"}, &r); r.Commands != nil {
-		t.Errorf("parse took a template switched off: %+v", r.Commands)
+	// They are kept across changes to the grammar.
+	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "user",
+		Lists: map[string][]grammar.Entry{"app": grammar.Words("mail", "maps")}}, nil)
+	runs("open mail", "grab gizmo")
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "user", Grammar: &user}, nil)
+	runs("open mail", "grab gizmo")
+}
+
+func TestEveryTagOfAnAcceptedGrammarMayBeOn(t *testing.T) {
+	c := newClient(t, &fakeRecognizer{built: map[string]bool{}})
+	c.e.config.Limits.Tags = 6
+	c.initialize(protocol.InitializeParams{})
+	g := grammar.Grammar{Schema: 2, Templates: []grammar.Template{
+		{ID: "open", Text: "open tab", When: []string{"a", "x", "y", "z"}}, {ID: "close", Text: "close tab", When: []string{"b"}}},
+		Rules: map[string][]grammar.Alternative{"more": {{Text: "more", When: []string{"c"}}}}}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &g}, nil)
+	c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "tabs", Tags: []string{"a", "x", "y", "z", "b", "c", "other"}}, nil)
+	if r := c.request("updateGrammar", protocol.UpdateGrammarParams{Name: "tabs", Tags: strings.Fields("1 2 3 4 5 6 7")}); r.Error == nil {
+		t.Error("more unknown tags than the limit were taken")
+	}
+	g.Templates = append(g.Templates, grammar.Template{ID: "new", Text: "new tab", When: []string{"a"}})
+	if r := c.request("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &g}); r.Error == nil || !strings.Contains(r.Error.Message, "limits.tags") {
+		t.Errorf("a grammar with more tags than the limit: %+v", r.Error)
+	}
+}
+
+func TestSpeechIsRecognizedWithTheTagsOnNow(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	g := grammar.Grammar{Schema: 2, Templates: []grammar.Template{{ID: "open", Text: "open tab", When: []string{"a", "b"}}}}
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "tabs", Grammar: &g}, nil)
+	c.ok("setContext", protocol.SetContextParams{Grammars: []string{"tabs"}}, nil)
+	builds := rec.builds
+	for _, on := range [][]string{{"a"}, {"b"}, {}} {
+		c.ok("updateGrammar", protocol.UpdateGrammarParams{Name: "tabs", Tags: on}, nil)
+		c.heard(rec, "open tab", false)
+		for name, got := range rec.tags {
+			if !strings.HasSuffix(name, ":tabs") || !slices.Equal(got, on) {
+				t.Errorf("%s has %q on, want %q", name, got, on)
+			}
+		}
+		if len(rec.tags) != 1 {
+			t.Errorf("tags on: %v", rec.tags)
+		}
+	}
+	if rec.builds != builds {
+		t.Error("tags built a vocabulary")
+	}
+}
+
+func TestAGrammarGivenAtStartHasEveryTagOn(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, nil)
+	c.e.caps.ParseOnly = false
+	path := writeTemp(t, "grammar.json", `{"name": "git", "grammar": {"schema": 2,
+		"templates": [{"id": "commit", "text": "commit <what>", "when": ["git"]}],
+		"rules": {"what": [{"text": "this", "when": ["buffer"]}]}}}`)
+	l := &loop{e: c.e, logger: discard, o: &options{vocab: path, input: "-"}}
+	if !l.ready(loaded{rec: rec}) {
+		t.Fatal(c.log.String())
+	}
+	defer l.stop()
+	c.received()
+	if got := hears(t, rec, "commit this", c)[0]; !slices.Equal(got, []string{"git:commit"}) {
+		t.Errorf("ran %v", got)
 	}
 }
 

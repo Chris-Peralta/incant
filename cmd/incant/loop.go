@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -193,12 +194,34 @@ func (l *loop) ready(ld loaded) bool {
 			e.badVocabulary(err)
 			return false
 		}
+		if err := e.everyTagOn(data); err != nil {
+			e.badVocabulary(err)
+			return false
+		}
 	}
 	for _, ev := range l.queued {
 		e.handle(ev.s, ev.m)
 	}
 	l.queued = nil
 	return true
+}
+
+// everyTagOn turns on the tags of the grammar given at start, in data as
+// setGrammar's params: its client may have no way to.
+func (e *engine) everyTagOn(data []byte) *protocol.Error {
+	var p protocol.SetGrammarParams
+	if err := json.Unmarshal(data, &p); err != nil || p.Grammar == nil {
+		return nil
+	}
+	tags := p.Grammar.Tags()
+	if len(tags) == 0 {
+		return nil
+	}
+	params, err := json.Marshal(protocol.UpdateGrammarParams{Name: p.Name, Tags: tags})
+	if err != nil {
+		return protocol.Errorf("%v", err)
+	}
+	return e.request("updateGrammar", params)
 }
 
 // waitsForModels says a message waits until the models are loaded:

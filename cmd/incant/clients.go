@@ -34,7 +34,7 @@ type clientStore struct {
 	sent     []string            // the names in the order first set
 	stale    map[string]bool     // grammars a refused change changed: sent whole before their lists
 	global   map[string]bool     // global grammars, which are heard even when not focused
-	off      map[string][]string // each grammar's templates switched off
+	tags     map[string][]string // each grammar's tags that are on
 	refused  map[string]string   // why each grammar it was last refused
 	// unspelled are the warnings of list entries the model cannot spell
 	// it was sent.
@@ -62,7 +62,7 @@ func (e *engine) attach(s *session) {
 		e.storeSeq++
 		st = &clientStore{id: e.storeSeq, key: key, identity: s.identity, trusted: s.trusted,
 			grammars: map[string]grammar.Grammar{}, hashes: map[string]string{},
-			stale: map[string]bool{}, global: map[string]bool{}, off: map[string][]string{}, refused: map[string]string{},
+			stale: map[string]bool{}, global: map[string]bool{}, tags: map[string][]string{}, refused: map[string]string{},
 			unspelled: map[string]bool{}}
 		e.stores[key] = st
 	}
@@ -154,16 +154,6 @@ func (e *engine) globalOrder() []*clientStore {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.name, b.name), cmp.Compare(a.key, b.key))
 	})
 	return out
-}
-
-// switchOff switches off the templates off of grammar name, every
-// other one on.
-func (st *clientStore) switchOff(name string, off []string) {
-	if len(off) == 0 {
-		delete(st.off, name)
-	} else {
-		st.off[name] = slices.Clone(off)
-	}
 }
 
 func (st *clientStore) contextNames() []string {
@@ -549,7 +539,10 @@ func (e *engine) checkLimits(st *clientStore, name string, g grammar.Grammar) *p
 	if n := len(g.Templates); n > l.Templates {
 		return protocol.Errorf("grammar %q has %d templates, over the limit of %d (limits.templates in Incant's config)", name, n, l.Templates)
 	}
-	entries, alts := 0, 0
+	entries, alts, tags := 0, 0, 0
+	for _, t := range g.Templates {
+		tags += len(t.When)
+	}
 	for list, es := range g.Lists {
 		if len(es) > l.ListEntries {
 			return protocol.Errorf("list %q of grammar %q has %d entries, over the limit of %d (limits.listEntries in Incant's config)",
@@ -559,12 +552,18 @@ func (e *engine) checkLimits(st *clientStore, name string, g grammar.Grammar) *p
 	}
 	for _, as := range g.Rules {
 		alts += len(as)
+		for _, a := range as {
+			tags += len(a.When)
+		}
 	}
 	if entries > l.Entries {
 		return protocol.Errorf("grammar %q has %d list entries, over the limit of %d (limits.entries in Incant's config)", name, entries, l.Entries)
 	}
 	if alts > l.Alternatives {
 		return protocol.Errorf("grammar %q has %d rule alternatives, over the limit of %d (limits.alternatives in Incant's config)", name, alts, l.Alternatives)
+	}
+	if tags > l.Tags {
+		return protocol.Errorf("grammar %q has %d tags in its templates and rules, over the limit of %d (limits.tags in Incant's config)", name, tags, l.Tags)
 	}
 	return nil
 }
@@ -683,14 +682,14 @@ func (e *engine) warnOverlaps(r overlapsResult) {
 	}
 }
 
-// switchedOff is every client's templates switched off, by the
-// qualified name of their grammar.
-func (e *engine) switchedOff() map[string][]string {
-	off := map[string][]string{}
+// tagsOn is every client's tags that are on, by the qualified name of
+// their grammar.
+func (e *engine) tagsOn() map[string][]string {
+	on := map[string][]string{}
 	for _, st := range e.stores {
-		for name, ids := range st.off {
-			off[qual(st, name)] = ids
+		for name, tags := range st.tags {
+			on[qual(st, name)] = tags
 		}
 	}
-	return off
+	return on
 }

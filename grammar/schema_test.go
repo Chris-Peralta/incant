@@ -47,7 +47,7 @@ func rejects(t *testing.T, m *grammar.Matcher, phrases ...string) {
 }
 
 func TestCoreGrammarIsHeardWithTheBase(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2, "templates": [
 		{"id": "press", "text": "press <letter>"},
 		{"id": "go", "text": "go <number> <measure>"},
 		{"id": "scroll", "text": "scroll <way>"}],
@@ -65,7 +65,7 @@ func TestCoreGrammarIsHeardWithTheBase(t *testing.T) {
 }
 
 func TestAloneTemplatesAreNotChained(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2, "templates": [
 		{"id": "a", "text": "go home"},
 		{"id": "b", "text": "stop now", "chain": "alone"},
 		{"id": "c", "text": "sleep", "chain": "end"}]}`))
@@ -77,7 +77,7 @@ func TestAloneTemplatesAreNotChained(t *testing.T) {
 }
 
 func TestStartTemplatesOnlyStartAChain(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2, "templates": [
 		{"id": "a", "text": "go home"}, {"id": "b", "text": "begin", "chain": "start"}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -88,16 +88,16 @@ func TestStartTemplatesOnlyStartAChain(t *testing.T) {
 
 func TestRefusedGrammars(t *testing.T) {
 	for _, c := range []struct{ grammar, error string }{
-		{`{"schema": 2, "templates": []}`, "grammar schema 2: this engine reads schema 1"},
-		{`{"schema": 1, "extensions": ["targets/1"], "templates": []}`, `unknown extension "targets/1"`},
-		{`{"schema": 1, "meanings": {}, "templates": []}`, `undeclared extension: "meanings" is read under meanings/1`},
-		{`{"schema": 1, "templates": [], "list": {"place": ["home"]}}`, `unknown key "list"`},
-		{`{"schema": 1, "templates": [{"id": "", "text": "go"}]}`, "has no id"},
-		{`{"schema": 1, "templates": [{"id": "x", "text": "go"}, {"id": "x", "text": "come"}]}`, "used twice"},
-		{`{"schema": 1, "templates": [{"id": "x", "text": "go", "chain": "last"}]}`, "unknown chain mark"},
-		{`{"schema": 1, "templates": [], "lists": {"letter": ["a"]}}`, "<letter> is the base's"},
-		{`{"schema": 1, "templates": [], "rules": {"number": ["one"]}}`, "<number> is the base's"},
-		{`{"schema": 1, "templates": [], "lists": {"text": ["a"]}}`, "<text> is the base's or reserved"},
+		{`{"schema": 1, "templates": []}`, "grammar schema 1: this engine reads schema 2"},
+		{`{"schema": 2, "extensions": ["targets/1"], "templates": []}`, `unknown extension "targets/1"`},
+		{`{"schema": 2, "meanings": {}, "templates": []}`, `undeclared extension: "meanings" is read under meanings/1`},
+		{`{"schema": 2, "templates": [], "list": {"place": ["home"]}}`, `unknown key "list"`},
+		{`{"schema": 2, "templates": [{"id": "", "text": "go"}]}`, "has no id"},
+		{`{"schema": 2, "templates": [{"id": "x", "text": "go"}, {"id": "x", "text": "come"}]}`, "used twice"},
+		{`{"schema": 2, "templates": [{"id": "x", "text": "go", "chain": "last"}]}`, "unknown chain mark"},
+		{`{"schema": 2, "templates": [], "lists": {"letter": ["a"]}}`, "<letter> is the base's"},
+		{`{"schema": 2, "templates": [], "rules": {"number": ["one"]}}`, "<number> is the base's"},
+		{`{"schema": 2, "templates": [], "lists": {"text": ["a"]}}`, "<text> is the base's or reserved"},
 	} {
 		_, err := grammar.NewMatcher(base.Default(), core(t, c.grammar))
 		if err == nil || !strings.Contains(err.Error(), c.error) {
@@ -108,9 +108,9 @@ func TestRefusedGrammars(t *testing.T) {
 
 func TestContextHearsEachGrammarWithItsOwnNames(t *testing.T) {
 	client := map[string]grammar.Grammar{
-		"editor": core(t, `{"schema": 1, "templates": [{"id": "take", "text": "take <target>"}, {"id": "go", "text": "go home"}],
+		"editor": core(t, `{"schema": 2, "templates": [{"id": "take", "text": "take <target>"}, {"id": "go", "text": "go home"}],
 			"rules": {"target": ["<color>"]}, "lists": {"color": ["red"]}}`),
-		"browser": core(t, `{"schema": 1, "templates": [{"id": "open", "text": "open <target>"}, {"id": "home", "text": "go home"}],
+		"browser": core(t, `{"schema": 2, "templates": [{"id": "open", "text": "open <target>"}, {"id": "home", "text": "go home"}],
 			"rules": {"target": ["tab <number>"]}}`),
 	}
 	m, err := grammar.NewContext(base.Default(), client, "editor", "browser")
@@ -136,8 +136,8 @@ func TestContextHearsEachGrammarWithItsOwnNames(t *testing.T) {
 
 func TestGrammarUsesAnotherOfItsClient(t *testing.T) {
 	client := map[string]grammar.Grammar{
-		"global":  core(t, `{"schema": 1, "templates": [{"id": "focus", "text": "focus <app>"}], "lists": {"app": ["chrome", "terminal"]}}`),
-		"browser": core(t, `{"schema": 1, "uses": ["global"], "templates": [{"id": "send", "text": "send to <app>"}]}`),
+		"global":  core(t, `{"schema": 2, "templates": [{"id": "focus", "text": "focus <app>"}], "lists": {"app": ["chrome", "terminal"]}}`),
+		"browser": core(t, `{"schema": 2, "uses": ["global"], "templates": [{"id": "send", "text": "send to <app>"}]}`),
 	}
 	m, err := grammar.NewContext(base.Default(), client, "browser")
 	if err != nil {
@@ -146,18 +146,18 @@ func TestGrammarUsesAnotherOfItsClient(t *testing.T) {
 	accepts(t, m, "send to chrome")
 	rejects(t, m, "focus chrome")
 
-	client["browser"] = core(t, `{"schema": 1, "uses": ["global"], "templates": [], "lists": {"app": ["firefox"]}}`)
+	client["browser"] = core(t, `{"schema": 2, "uses": ["global"], "templates": [], "lists": {"app": ["firefox"]}}`)
 	if _, err := grammar.NewContext(base.Default(), client, "browser"); err == nil || !strings.Contains(err.Error(), "<app> is defined in both") {
 		t.Errorf("a name defined in both: got %v", err)
 	}
-	client["browser"] = core(t, `{"schema": 1, "uses": ["other"], "templates": []}`)
+	client["browser"] = core(t, `{"schema": 2, "uses": ["other"], "templates": []}`)
 	if _, err := grammar.NewContext(base.Default(), client, "browser"); err == nil || !strings.Contains(err.Error(), "has not sent") {
 		t.Errorf("using a grammar the client has not sent: got %v", err)
 	}
 }
 
 func TestCapturesAreNamed(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2,
 		"templates": [{"id": "bring", "text": "bring <target> to <target:destination>"}],
 		"rules": {"target": ["<letter>"]}}`))
 	if err != nil {
@@ -176,7 +176,7 @@ func TestCapturesAreNamed(t *testing.T) {
 }
 
 func TestDigitsAndQuantity(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, "templates": [
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2, "templates": [
 		{"id": "pin", "text": "pin <digits>"}, {"id": "volume", "text": "volume <quantity>"}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -248,13 +248,13 @@ func TestQuantityAndDigitsEnterOnlyTheGraphsThatUseThem(t *testing.T) {
 
 func TestChangedBaseIsHeard(t *testing.T) {
 	b := base.Default().Changed(grammar.BaseChange{Wake: "Hey Computer", Rename: map[string]string{"air": "alpha", "cancel cancel": "never mind"}})
-	m, err := grammar.NewMatcher(b, core(t, `{"schema": 1, "templates": [{"id": "press", "text": "press <letter>"}]}`))
+	m, err := grammar.NewMatcher(b, core(t, `{"schema": 2, "templates": [{"id": "press", "text": "press <letter>"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	accepts(t, m, "press alpha", "press alpha never mind")
 	rejects(t, m, "press air", "press alpha cancel cancel")
-	asleep, err := grammar.NewMatcher(b, core(t, `{"schema": 1, "templates": [{"id": "wake", "text": "<wake>", "chain": "alone"}]}`))
+	asleep, err := grammar.NewMatcher(b, core(t, `{"schema": 2, "templates": [{"id": "wake", "text": "<wake>", "chain": "alone"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestChangedBaseIsHeard(t *testing.T) {
 }
 
 func TestAnOptionalSeparatorChainsOneWordCommandsWithoutIt(t *testing.T) {
-	g := core(t, `{"schema": 1, "templates": [{"id": "undo", "text": "undo"}, {"id": "press", "text": "press <letter>"}]}`)
+	g := core(t, `{"schema": 2, "templates": [{"id": "undo", "text": "undo"}, {"id": "press", "text": "press <letter>"}]}`)
 	m, err := grammar.NewMatcher(base.Default(), g)
 	if err != nil {
 		t.Fatal(err)
@@ -317,9 +317,9 @@ func TestSchemaFileDescribesTheGrammar(t *testing.T) {
 		goKeys []string
 	}{
 		{"grammar", slices.Sorted(maps.Keys(schema.Properties)), keys(full)},
-		{"template", slices.Sorted(maps.Keys(schema.Defs["template"].Properties)), keys(grammar.Template{Chain: "x"})},
+		{"template", slices.Sorted(maps.Keys(schema.Defs["template"].Properties)), keys(grammar.Template{Chain: "x", When: []string{"x"}})},
 		{"entry", slices.Sorted(maps.Keys(schema.Defs["entry"].OneOf[1].Properties)), keys(grammar.Entry{Value: json.RawMessage("1")})},
-		{"alternative", slices.Sorted(maps.Keys(schema.Defs["alternative"].OneOf[1].Properties)), keys(grammar.Alternative{ID: "x"})},
+		{"alternative", slices.Sorted(maps.Keys(schema.Defs["alternative"].OneOf[1].Properties)), keys(grammar.Alternative{ID: "x", When: []string{"x"}})},
 	} {
 		if !slices.Equal(c.schema, c.goKeys) {
 			t.Errorf("%s: schema has %v, Go writes %v", c.name, c.schema, c.goKeys)
@@ -345,7 +345,7 @@ func TestSchemaFileDescribesTheGrammar(t *testing.T) {
 }
 
 func TestNamesKeepTheirCase(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2,
 		"templates": [{"id": "greet", "text": "Greet <user-My-Friends>"}],
 		"lists": {"user-My-Friends": ["Sue Ellen"]}}`))
 	if err != nil {
@@ -356,8 +356,8 @@ func TestNamesKeepTheirCase(t *testing.T) {
 
 func TestUsedGrammarsAreChecked(t *testing.T) {
 	client := map[string]grammar.Grammar{
-		"main": core(t, `{"schema": 1, "uses": ["lib"], "templates": [{"id": "go", "text": "go <place>"}]}`),
-		"lib":  core(t, `{"schema": 1, "templates": [], "lists": {"place": ["home"], "letter": ["a"]}}`),
+		"main": core(t, `{"schema": 2, "uses": ["lib"], "templates": [{"id": "go", "text": "go <place>"}]}`),
+		"lib":  core(t, `{"schema": 2, "templates": [], "lists": {"place": ["home"], "letter": ["a"]}}`),
 	}
 	if _, err := grammar.NewContext(base.Default(), client, "main"); err == nil || !strings.Contains(err.Error(), "<letter> is the base's") {
 		t.Errorf("a used grammar defining a base name: got %v", err)
@@ -426,7 +426,7 @@ func TestCoreConformance(t *testing.T) {
 }
 
 func TestAListEntryIsHeardAsItsWordsAndValuedAsWritten(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2,
 		"templates": [{"id": "say", "text": "say <term>"}],
 		"lists": {"term": ["Pseudo-Device", "Kripke frame", {"words": "big-endian", "value": "BE"}]}}`))
 	if err != nil {
@@ -443,7 +443,7 @@ func TestAListEntryIsHeardAsItsWordsAndValuedAsWritten(t *testing.T) {
 }
 
 func TestAListEntryWithNoWordsIsNeverHeard(t *testing.T) {
-	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1,
+	m, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2,
 		"templates": [{"id": "say", "text": "say <term>"}],
 		"lists": {"term": ["++", "mail"]}}`))
 	if err != nil {
@@ -463,7 +463,7 @@ func TestATemplateWordTheRecognizerNeverWritesIsRefusedSayingHowToWriteIt(t *tes
 		`"templates": [{"id": "t", "text": "run {c-compiler}"}]`:                           `write it as: "c compiler"`,
 		`"templates": [{"id": "t", "text": "send <kind>"}], "rules": {"kind": ["e-mail"]}`: `rule kind "e-mail": "e-mail" is invalid`,
 	} {
-		_, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 1, `+g+`}`))
+		_, err := grammar.NewMatcher(base.Default(), core(t, `{"schema": 2, `+g+`}`))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want it to say %s", g, err, want)
 		}
