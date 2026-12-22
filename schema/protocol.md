@@ -145,16 +145,9 @@ the engine runs:
 
 ### Grammars and contexts
 
-<<<<<<< Updated upstream
 `setGrammar` keeps a grammar under a name of the client's own (see
-`grammar.md` for the schema). An invalid grammar is rejected.
-=======
-`setGrammar` stores a grammar under a name the client chooses (see
-`grammar.md` for the schema). If a grammar cannot be heard together
-with the grammars it `uses`, it is refused with the reason. A client
-with only one grammar needs nothing more: the first grammar sent is
-heard until a `setContext`.
->>>>>>> Stashed changes
+`grammar.md` for the schema). An invalid grammar is refused with the
+reason. The first grammar sent is heard until a `setContext`.
 
 A client is never told the names of another client's grammars: not in
 a `phrase`, a `parse`'s `closest`, an overlap warning or an error. An

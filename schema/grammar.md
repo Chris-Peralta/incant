@@ -13,20 +13,6 @@ grammars and receives commands.
 
 This is all a client needs:
 
-<<<<<<< Updated upstream
-- `templates`: each with an `id` the client picks and dispatches on, and
-  its `text`. A template may be marked `alone` (never chained with
-  other commands), `start` (only the first command of a chain) or `end`
-  (it ends a chain).
-- `lists`: words, each optionally with the value it stands for, any JSON
-  value: `"chrome"`, or `{"words": "browser", "value": {"bundle":
-  "com.google.Chrome"}}`. An entry is heard as the recognizer writes
-  it: lower case, any character but letters, digits and apostrophes
-  ending a word, so `pseudo-device` is heard as `pseudo device`. An
-  entry the model cannot spell is left out with a warning
-  (`../docs/normalizing-vocabulary.md`).
-- `rules`: named alternatives, each optionally with an `id`.
-=======
 - `templates`: each has an `id`, which the client picks and uses to
   decide what to run, and its `text`. A template may be marked:
   - `alone`: never chained with other commands;
@@ -34,9 +20,11 @@ This is all a client needs:
   - `end`: it ends a chain.
 - `lists`: words. Each entry may have a value it stands for, which can
   be any JSON value: `"chrome"`, or `{"words": "browser", "value":
-  {"bundle": "com.google.Chrome"}}`.
+  {"bundle": "com.google.Chrome"}}`. Entries are heard in lower case,
+  and any character but letters, digits and apostrophes ends a word. An
+  entry the model cannot spell is left out with a warning
+  (`../docs/normalizing-vocabulary.md`).
 - `rules`: named alternatives. Each alternative may have an `id`.
->>>>>>> Stashed changes
 
 The user can say several commands in one utterance, joined by the
 base's separator ("then"), unless a template says otherwise. Saying the
@@ -74,7 +62,6 @@ said. Each command comes with the words it took:
                         "target_2": {"alt": 0, "id": "letter", "parts": [...], "values": {...}}}}}
 ```
 
-<<<<<<< Updated upstream
 - `id` is the template's, `grammar` the name of the grammar it is from.
 - `parts` is the template as said: a `word`, a `{literal}` as said, a
   `capture` of a list or rule (`ref`) with the words it took, or an
@@ -85,7 +72,7 @@ said. Each command comes with the words it took:
 - A list's value is its entry's value, or its words when it has none:
   as written, in lower case, when the words heard differ from them
   (`"pseudo-device"`, heard as `pseudo device`).
-  A rule's is the alternative said (`alt`, from 0, and its `id` when it
+- A rule's value is the alternative said (`alt`, from 0, and its `id` when it
   has one) with its own `parts` and `values`. Of the base: a letter is
   its letter (`"a"`), an ordinal and the parts of a number their number,
   `<small>` a whole number, `<number>` and `<digits>` their digits as a
@@ -94,34 +81,6 @@ said. Each command comes with the words it took:
 - An utterance ending with the drop phrase is one command, `drop`, whose
   parts are its words. It is the engine's, not a grammar's: it has no
   `grammar`, and no extension reads it.
-=======
-- `id` is the template's id. `grammar` is the name of the grammar the
-  template comes from.
-- `parts` is the template as it was said. Each part is one of:
-  - a `word`;
-  - a `{literal}`, as said;
-  - a `capture` of a list or rule (`ref`), with the words it took;
-  - an `optional`, saying whether it was said, and its `parts` when it
-    was.
-- `values` holds the value of each capture, by its name. The name is
-  the list or rule's name, or the name given in `<target:destination>`.
-  If the same name is captured more than once at one level, the names
-  are numbered: `target_1`, `target_2`.
-- A list's value is its entry's value, or the entry's words when it has
-  no value.
-- A rule's value is the alternative that was said: `alt` (counting from
-  0), its `id` if it has one, and its own `parts` and `values`.
-- Values of the base's lists and rules:
-  - a letter is its letter (`"a"`);
-  - an ordinal, and each part of a number, is its number;
-  - `<small>` is a whole number;
-  - `<number>` and `<digits>` are their digits as a string (`"105"`,
-    `"01"`), keeping any leading zero;
-  - `<quantity>` is a number.
-- An utterance that ends with the drop phrase is a single command,
-  `drop`, whose parts are its words. It belongs to the engine, not to a
-  grammar: it has no `grammar`, and no extension reads it.
->>>>>>> Stashed changes
 
 Each extension that a grammar declares adds its own reading of the
 command, under the extension's name, for example `"meanings": {...}`.

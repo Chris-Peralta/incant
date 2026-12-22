@@ -46,10 +46,15 @@ between words counts as one space.
 
 - Only free words at the end of a template are transcribed again by
   the dictation model (when one is loaded), so use those for dictation.
+  A rule at the end counts when it was said as free words and nothing
+  else: with a rule `<text> [<punctuation>]`, "hello world" is
+  transcribed again and "hello world comma" is not.
   Free words anywhere else, and `<word>`, keep the spelling the command
-  recognizer gave them. A template such as `send <text> to <contact>`
-  works, but its text is spelled less well. To keep the free words at
-  the end, end them with the base's ender and chain a second command:
+  recognizer gave them. So do those of a rule with several alternatives
+  when another command or the drop phrase follows. A template such as
+  `send <text> to <contact>` works, but its text is spelled less well.
+  To keep the free words at the end, end them with the base's ender and
+  chain a second command:
   `send <text>`, then `to <contact>`.
 - A rule may not refer to itself, directly or through other rules. The
   engine refuses such a rule and names the path.

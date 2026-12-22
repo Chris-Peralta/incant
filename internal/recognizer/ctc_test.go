@@ -270,6 +270,41 @@ func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
 	}
 }
 
+func TestCtcGraphReadsARepeatedTokenAcrossWordsOnce(t *testing.T) {
+	tv := ctcTokens(t)
+	m, err := grammar.NewMatcher(grammar.Base{},
+		testGrammar(map[string][]string{"action": {"the", "chuck"}, "letter": {"air", "the"}}, nil, nil,
+			"<action> <letter>", "of <text>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const garbage = 100
+	g, err := buildCtcGraph(m.Graph(), tv, garbage, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"the", "of"} {
+		if pieces, _ := tv.Encode(w); len(pieces) != 1 {
+			t.Fatalf("%s is %v, want one token", w, pieces)
+		}
+	}
+	for _, text := range []string{"the the", "the air", "chuck the"} {
+		if c := g.cost(tightFrames(t, tv, text)); c != 0 {
+			t.Errorf("%q: cost %v, want 0", text, c)
+		}
+	}
+	for _, text := range []string{"of of", "of the"} {
+		if c := g.cost(tightFrames(t, tv, text)); c == 0 || c >= garbage {
+			t.Errorf("%q: cost %v, want the free cost of its dictated word", text, c)
+		}
+	}
+	for _, text := range []string{"the", "of"} {
+		if c := g.cost(tightFrames(t, tv, text)); c < garbage {
+			t.Errorf("%q: cost %v, want garbage, since one word is not two", text, c)
+		}
+	}
+}
+
 func TestCtcGraphTakesWildcards(t *testing.T) {
 	tv := ctcTokens(t)
 	m, err := grammar.NewMatcher(grammar.Base{Separator: "then"},

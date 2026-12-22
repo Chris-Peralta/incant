@@ -80,7 +80,8 @@ func lastCapture(bs []Binding) (Binding, bool) {
 // captures has them, with the id of its template in IDs and the grammar
 // that template is from in Grammars. Parts are each command's whole
 // parse, and Ranges the words of Text it took, as word indexes. Spans
-// are where the free words of each command that has them start and end.
+// are where the free words that end a command start and end, for each
+// command they can be transcribed again for.
 type Match struct {
 	Text     string
 	Commands [][]Binding
@@ -504,8 +505,10 @@ func (m *Matcher) Match(text string) (Match, bool) {
 // words before each span must line up with heard's, word by word or close
 // (soundsLike), after an ender for each span but the first: not ok when
 // those before the first span don't, the matched free words when the rest
-// don't. The commands after the last span need only as many enders as
-// matched, since the model writes them differently ("30" for "thirty").
+// don't, when only free words before the first span differ, or when the
+// heard words would make more or fewer commands. The commands after the
+// last span need only as many enders as matched, since the model writes
+// them differently ("30" for "thirty").
 func (m *Matcher) Redictated(match Match, heard []string) (string, bool) {
 	words := strings.Fields(match.Text)
 	spans := match.Spans
@@ -514,6 +517,9 @@ func (m *Matcher) Redictated(match Match, heard []string) (string, bool) {
 	}
 	rest, ok := m.lineUp(heard, words[:spans[0][0]])
 	if !ok || len(rest) == 0 {
+		if m.onlyFreeDiffer(match, heard) {
+			return match.Text, true
+		}
 		return "", false
 	}
 	// texts finds the heard free words of spans[i:] in rest.
@@ -556,7 +562,50 @@ func (m *Matcher) Redictated(match Match, heard []string) (string, bool) {
 		}
 		out = append(append(out, text...), words[s[1]:next]...)
 	}
-	return strings.Join(out, " "), true
+	text := strings.Join(out, " ")
+	if got, ok := m.Match(text); !ok || len(got.Commands) != len(match.Commands) {
+		return match.Text, true
+	}
+	return text, true
+}
+
+// onlyFreeDiffer is whether heard has match's words before its first
+// span, but for other words in place of each run of free ones, and words
+// after them.
+func (m *Matcher) onlyFreeDiffer(match Match, heard []string) bool {
+	words, end := strings.Fields(match.Text), match.Spans[0][0]
+	var runs [][2]int
+	for i, bs := range match.Parts {
+		runs, _ = freeRuns(bs, match.Ranges[i][0], runs)
+	}
+	var fits func(heard []string, at int, runs [][2]int) bool
+	fits = func(heard []string, at int, runs [][2]int) bool {
+		if runs[0][0] >= end {
+			rest, ok := m.lineUp(heard, words[at:end])
+			return ok && len(rest) > 0
+		}
+		rest, ok := m.lineUp(heard, words[at:runs[0][0]])
+		for n := 1; ok && n < len(rest); n++ {
+			if fits(rest[n:], runs[0][1], runs[1:]) {
+				return true
+			}
+		}
+		return false
+	}
+	return fits(heard, 0, runs)
+}
+
+// freeRuns is runs and where each <text> of bs, said from at, starts and
+// ends, and where bs ends.
+func freeRuns(bs []Binding, at int, runs [][2]int) ([][2]int, int) {
+	for _, b := range bs {
+		end := at + len(strings.Fields(b.Value))
+		if b.Ref == FreeSlot {
+			runs = append(runs, [2]int{at, end})
+		}
+		runs, at = freeRuns(b.Sub, end, runs)
+	}
+	return runs, at
 }
 
 func (m *Matcher) enders(words []string) int {
@@ -653,12 +702,52 @@ func (p parse) better(q parse) bool {
 	return q.commands == 0 || p.commands > 0 && (p.free < q.free || p.free == q.free && p.commands < q.commands)
 }
 
-// freeWords is how many words of bs end it as free words.
+// freeWords is how many words of bs end it as free words, its own or
+// those of a rule said as nothing else. A rule that mixes them with other
+// words has none: a transcript may write those words as free ones.
 func freeWords(bs []Binding) int {
-	if b, ok := lastCapture(bs); ok && b.Name == FreeSlot {
-		return len(strings.Fields(b.Value))
+	for i := len(bs) - 1; i >= 0; i-- {
+		switch b := bs[i]; {
+		case unsaid(b):
+		case b.Opt:
+			return freeWords(b.Sub)
+		case b.Ref == FreeSlot:
+			return len(strings.Fields(b.Value))
+		case b.Sub != nil && onlyFree(b.Sub):
+			return anyWords(b.Sub)
+		default:
+			return 0
+		}
 	}
 	return 0
+}
+
+// unsaid is whether b is an optional none of whose words were said.
+func unsaid(b Binding) bool {
+	return b.Opt && !slices.ContainsFunc(b.Sub, func(s Binding) bool { return !unsaid(s) })
+}
+
+// onlyFree is whether bs was said as one run of free words and nothing
+// else.
+func onlyFree(bs []Binding) bool {
+	said := 0
+	for _, b := range bs {
+		switch {
+		case unsaid(b):
+			continue
+		case b.Ref == FreeSlot, b.Sub != nil && onlyFree(b.Sub):
+			said++
+		default:
+			return false
+		}
+	}
+	return said == 1
+}
+
+// endsInText is whether the last capture of bs is its own <text>.
+func endsInText(bs []Binding) bool {
+	b, ok := lastCapture(bs)
+	return ok && b.Ref == FreeSlot
 }
 
 // anyWords is how many words of bs, at any depth, are free words or
@@ -697,9 +786,9 @@ func (m *Matcher) Switched(off map[string][]string) *Matcher {
 // utterance parses all of words.
 func (m *Matcher) utterance(words []string) parse {
 	var best parse
-	whole := func(t int, bs []Binding) {
+	whole := func(t int, bs []Binding, rest []string) {
 		p := parse{parts: [][]Binding{bs}, of: []int{t}, ranges: [][2]int{{0, len(words)}}, free: anyWords(bs), commands: 1}
-		if n := freeWords(bs); n > 0 {
+		if n := freeWords(bs); n > 0 && len(rest) == 0 {
 			p.spans = [][2]int{{len(words) - n, len(words)}}
 		}
 		if p.better(best) {
@@ -713,7 +802,7 @@ func (m *Matcher) utterance(words []string) parse {
 			}
 			m.seq(t.seq, words, nil, func(rest []string, bs []Binding) {
 				if len(rest) == 0 {
-					whole(i, bs)
+					whole(i, bs, rest)
 				}
 			})
 			if best.commands > 0 && best.free == 0 {
@@ -727,7 +816,7 @@ func (m *Matcher) utterance(words []string) parse {
 		if t.alone && !t.off {
 			m.seq(t.seq, words, nil, func(rest []string, bs []Binding) {
 				if len(rest) == 0 || m.dropsAfter(t.seq) && slices.Equal(rest, drop) {
-					whole(i, bs)
+					whole(i, bs, rest)
 				}
 			})
 		}
@@ -738,7 +827,10 @@ func (m *Matcher) utterance(words []string) parse {
 	}
 	if len(drop) > 0 && len(words) > len(drop) && slices.Equal(words[len(words)-len(drop):], drop) {
 		p := m.chained(words[:len(words)-len(drop)], 0, false, map[int]parse{})
-		if p.commands > 0 && freeWords(p.parts[len(p.parts)-1]) == 0 && p.better(best) {
+		if p.commands > 0 && !endsInText(p.parts[len(p.parts)-1]) && p.better(best) {
+			// Free words before the drop phrase keep their words.
+			end := len(words) - len(drop)
+			p.spans = slices.DeleteFunc(p.spans, func(s [2]int) bool { return s[1] == end })
 			best = p
 		}
 	}
@@ -768,7 +860,8 @@ func (m *Matcher) chained(words []string, i int, joined bool, memo map[int]parse
 			try := func(after parse) {
 				p := parse{parts: append([][]Binding{bs}, after.parts...), of: append([]int{k}, after.of...), spans: after.spans,
 					ranges: append([][2]int{{i, j}}, after.ranges...), free: after.free + anyWords(bs), commands: after.commands + 1}
-				if n := freeWords(bs); n > 0 {
+				// Free words another command follows are found by the ender.
+				if n := freeWords(bs); n > 0 && (j == len(words) || t.seq.endsFree()) {
 					p.spans = append([][2]int{{j - n, j}}, p.spans...)
 				}
 				if p.better(best) {

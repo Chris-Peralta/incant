@@ -95,11 +95,12 @@ func ctcGraph(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, di
 // free start state, as in dictation mode, leads there from the root.
 // Dictation that the chain's ender may end has a loop of its own, which
 // also leads into the trie of the word graph's Ender state, though not on
-// the token it just read, which only a blank repeats. A
-// word reaching a link state also leads, through an epsilon hub rather
-// than an arc per first token, into the trie of the word graph's Command
-// state, so a chain's next command may follow without the separator. A
-// token state's hub leaves out its own token, which only a blank repeats.
+// the token it just read, which only a blank repeats. A word reaching a
+// link state also leads into the trie of the word graph's Command state,
+// so a chain's next command may follow without the separator. The last
+// token states of words lead on through epsilon hubs they share, rather
+// than an arc each per next token. A token state's hub leaves out its own
+// token, which only a blank repeats.
 // A wildcard of the word graph is tokens at freeCost each: for AnyWord a
 // token starting a word, then tokens continuing it; for AnyWords any
 // tokens, the first starting a word, ended by a blank.
@@ -269,8 +270,11 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	}
 	hub := func(except int32) int32 { return hubAt(words.Command, except) }
 	for _, e := range ends {
-		for _, first := range firstsOf(tries[e.reaches]) {
-			link(e, first)
+		if len(firstsOf(tries[e.reaches])) > 0 {
+			f.addArc(e.blankState, fstArc{next: hubAt(e.reaches, -1)})
+			if e.blankState != e.state {
+				f.addArc(e.state, fstArc{next: hubAt(e.reaches, e.token)})
+			}
 		}
 		if words.Link[e.reaches] {
 			f.addArc(e.blankState, fstArc{next: hub(-1)})
@@ -328,6 +332,21 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 			}
 			return w
 		}
+		freeHubs := map[int32]int32{} // by the token each leaves out, or -1
+		freeHub := func(except int32) int32 {
+			h, ok := freeHubs[except]
+			if !ok {
+				h = f.addState()
+				freeHubs[except] = h
+			}
+			return h
+		}
+		for _, n := range from {
+			f.addArc(n.blankState, fstArc{next: freeHub(-1)})
+			if n.state != n.blankState {
+				f.addArc(n.state, fstArc{next: freeHub(n.token)})
+			}
+		}
 		for id := 0; id < tv.Size(); id++ {
 			label := int32(id + 1)
 			if label == blank {
@@ -340,10 +359,9 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 			if !tv.StartsWord(id) {
 				continue
 			}
-			for _, n := range from {
-				f.addArc(n.blankState, fstArc{ilabel: label, weight: freeCost, next: to(label)})
-				if n.state != n.blankState && n.token != label {
-					f.addArc(n.state, fstArc{ilabel: label, weight: freeCost, next: to(label)})
+			for except, h := range freeHubs {
+				if except != label {
+					f.addArc(h, fstArc{ilabel: label, weight: freeCost, next: to(label)})
 				}
 			}
 		}
