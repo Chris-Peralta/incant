@@ -262,6 +262,22 @@ func TestChangedBaseIsHeard(t *testing.T) {
 	rejects(t, asleep, "wake up", "hey computer never mind")
 }
 
+func TestAnOptionalSeparatorChainsOneWordCommandsWithoutIt(t *testing.T) {
+	g := core(t, `{"schema": 1, "templates": [{"id": "undo", "text": "undo"}, {"id": "press", "text": "press <letter>"}]}`)
+	m, err := grammar.NewMatcher(base.Default(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "press air then undo", "undo then press air")
+	rejects(t, m, "press air undo", "undo press air")
+	on := true
+	m, err = grammar.NewMatcher(base.Default().Changed(grammar.BaseChange{OptionalSeparator: &on}), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepts(t, m, "press air then undo", "press air undo", "undo press air", "undo undo")
+}
+
 // TestSchemaFileDescribesTheGrammar checks schema/grammar.schema.json
 // names the keys and values the Go types read.
 func TestSchemaFileDescribesTheGrammar(t *testing.T) {

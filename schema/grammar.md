@@ -43,6 +43,15 @@ base's separator ("then"), unless a template says otherwise. Saying the
 base's drop phrase ("cancel cancel") after a command throws the whole
 utterance away.
 
+Commands of two or more words may also be joined without the
+separator. A command that can be said in one word joins only through
+it, and so does a command after the ender ("over"). The user may make
+the separator optional for these too (`incant base separator
+optional`, or a client's `setBase`), at a cost: about 1 in 300
+commands said as before is then misheard, and up to 1 in 50 of some
+kinds, mostly as a stray one-word command added or taken away ("take
+pit" heard as "take pit go back").
+
 A grammar's names belong to it alone. `uses` names other grammars of
 the same client whose lists and rules it may refer to. If a name is
 defined in two of them, the grammar is refused. When several grammars
@@ -232,5 +241,6 @@ chain's separator and ender, and the lists and rules `<letter>`,
 `<teen>`, `<tens>`), `<digits>` (with `<digit>`) and `<quantity>`. A
 grammar can refer to them but may not define them. The engine ships
 the base (`../base/base.json`), which has its own version. A client
-passes on the user's changes to it (another wake phrase, or renamed
-words), and never sends a base of its own.
+passes on the user's changes to it (another wake phrase, renamed
+words, or the separator made optional), and never sends a base of its
+own.

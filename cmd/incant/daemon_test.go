@@ -477,18 +477,35 @@ func TestTheUsersBaseReachesEveryClient(t *testing.T) {
 	c := h.connect(h.exe, h.parent...)
 	c.initialize(protocol.InitializeParams{})
 	if m := c.request("setGrammar", protocol.SetGrammarParams{Name: "keys", Grammar: &grammar.Grammar{Schema: 1,
-		Templates: grammar.Templates("", "press <letter>")}}); m.Error != nil {
+		Templates: grammar.Templates("", "press <letter>", "undo")}}); m.Error != nil {
 		t.Fatal(m.Error.Message)
+	}
+	parsed := func(text string) int {
+		m := c.request("parse", protocol.ParseParams{Text: text})
+		var r protocol.ParseResult
+		json.Unmarshal(m.Result, &r)
+		return len(r.Commands)
 	}
 	if out, err := h.incant("base", "rename", "air", "arch"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	c.state("base")
-	m := c.request("parse", protocol.ParseParams{Text: "press arch"})
-	var r protocol.ParseResult
-	json.Unmarshal(m.Result, &r)
-	if len(r.Commands) != 1 {
-		t.Errorf("press arch: %s", m.Result)
+	if n := parsed("press arch"); n != 1 {
+		t.Errorf("press arch: %d commands", n)
+	}
+	if out, err := h.incant("base", "separator", "optional"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	c.state("base")
+	if n := parsed("press arch undo"); n != 2 {
+		t.Errorf("press arch undo: %d commands", n)
+	}
+	// A client's own setting overrides the user's.
+	if m := c.request("setBase", protocol.SetBaseParams{Change: grammar.BaseChange{OptionalSeparator: ptr(false)}}); m.Error != nil {
+		t.Fatal(m.Error.Message)
+	}
+	if n := parsed("press arch undo"); n != 0 {
+		t.Errorf("press arch undo, the client's separator required: %d commands", n)
 	}
 }
 

@@ -150,14 +150,17 @@ func Templates(chain string, texts ...string) []Template {
 // Every context hears Sleep after its own templates (NewContext), and
 // asleep only Wake is heard (NewAsleep).
 type Base struct {
-	Version   int                      `json:"version"`
-	Wake      string                   `json:"wake"`
-	Sleep     string                   `json:"sleep"`
-	Drop      string                   `json:"drop"`
-	Separator string                   `json:"separator"`
-	Ender     string                   `json:"ender"`
-	Lists     map[string][]Entry       `json:"lists"`
-	Rules     map[string][]Alternative `json:"rules"`
+	Version   int    `json:"version"`
+	Wake      string `json:"wake"`
+	Sleep     string `json:"sleep"`
+	Drop      string `json:"drop"`
+	Separator string `json:"separator"`
+	Ender     string `json:"ender"`
+	// OptionalSeparator lets a one-word command join a chain, and follow
+	// the ender, without the separator.
+	OptionalSeparator bool                     `json:"optionalSeparator,omitempty"`
+	Lists             map[string][]Entry       `json:"lists"`
+	Rules             map[string][]Alternative `json:"rules"`
 }
 
 // WakeName is the base's name for its wake phrase.
@@ -172,9 +175,11 @@ func (b Base) Names() []string {
 // BaseChange is the user's change to the base: another wake phrase, and
 // words said in place of others (Rename), as in Emacs's
 // incant-spoken-forms. A renamed entry keeps its value.
+// OptionalSeparator, when set, replaces the base's.
 type BaseChange struct {
-	Wake   string            `json:"wake,omitempty"`
-	Rename map[string]string `json:"rename,omitempty"`
+	Wake              string            `json:"wake,omitempty"`
+	Rename            map[string]string `json:"rename,omitempty"`
+	OptionalSeparator *bool             `json:"optionalSeparator,omitempty"`
 }
 
 // Changed is b with c applied.
@@ -188,6 +193,9 @@ func (b Base) Changed(c BaseChange) Base {
 	out := b
 	if c.Wake != "" {
 		out.Wake = Normalize(c.Wake)
+	}
+	if c.OptionalSeparator != nil {
+		out.OptionalSeparator = *c.OptionalSeparator
 	}
 	out.Sleep, out.Drop, out.Separator, out.Ender = rename(b.Sleep), rename(b.Drop), rename(b.Separator), rename(b.Ender)
 	out.Lists = map[string][]Entry{}

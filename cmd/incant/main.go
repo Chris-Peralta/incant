@@ -76,7 +76,7 @@ Commands:
   clients     list the clients approved and those waiting
   allow       approve a client: incant allow [executable]
   revoke      take an approval back: incant revoke <executable>
-  base        show the base vocabulary, or change it: incant base [wake <words> | rename <word> <to> | reset]
+  base        show the base vocabulary, or change it: incant base [wake <words> | rename <word> <to> | separator optional|required | reset]
   conformance check a grammar's parses against cases: incant conformance [VOCABULARY] CASES
   lint        warn of a grammar's words and templates before measuring: incant lint GRAMMAR
   model       find, add, list, set and remove models: incant model -h

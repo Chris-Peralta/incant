@@ -103,7 +103,7 @@ client author should do it.
 |---|---|---|
 | `initialize` | `protocolVersion`, `schemaVersion`, `clientName`; optional `role` (`owner`, the default, or `observer`) | `engineVersion`, `protocolVersion`, `schemaVersion`, `capabilities`, `state` |
 | `status` | none | `engineVersion`, `protocolVersion`, `schemaVersion`, `build`, `args`, `pid`, `uptime`, `asleep`, `muted`, `microphoneOpen`, `clients` (each with `name`, `identity`, `role`, `approved`, `hung`), `grammars` (each with `client`, `name`, `global`, `heard`) |
-| `setBase` | `change`: the user's change to the base vocabulary, with optional `wake` (a different wake phrase) and `rename` (words to say instead of base words, keyed by the words they replace) | null |
+| `setBase` | `change`: the user's change to the base vocabulary, with optional `wake` (a different wake phrase), `rename` (words to say instead of base words, keyed by the words they replace) and `optionalSeparator` (true: one-word commands chain without the separator, at the cost `grammar.md` gives; false: they need it; either overrides the user's) | null |
 | `setGrammar` | `name`, `grammar`, optional `global` | `compiled` |
 | `updateGrammar` | `name`; `lists` (entries by list name), `off` (ids of its templates to switch off), or both | `compiled` |
 | `setContext` | `grammars`: names, in priority order | null |

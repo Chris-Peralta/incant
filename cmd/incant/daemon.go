@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -282,7 +283,7 @@ func (e *engine) configChanged(c config) (models bool) {
 }
 
 func sameChange(a, b grammar.BaseChange) bool {
-	if a.Wake != b.Wake || len(a.Rename) != len(b.Rename) {
+	if a.Wake != b.Wake || !reflect.DeepEqual(a.OptionalSeparator, b.OptionalSeparator) || len(a.Rename) != len(b.Rename) {
 		return false
 	}
 	for k, v := range a.Rename {

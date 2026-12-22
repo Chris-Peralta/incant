@@ -215,7 +215,7 @@ func NewContext(b Base, client map[string]Grammar, listen ...string) (*Matcher, 
 	}
 	if m.chain != nil {
 		for i, t := range m.templates {
-			m.templates[i].short = m.minWords(t.seq, map[string]int{}) == 1
+			m.templates[i].short = !b.OptionalSeparator && m.minWords(t.seq, map[string]int{}) == 1
 		}
 	}
 	return m, nil

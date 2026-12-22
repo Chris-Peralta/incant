@@ -17,8 +17,11 @@ func TestIncantBaseChangesTheUsersBase(t *testing.T) {
 	if out, err := h.incant("base", "rename", "nope", "x"); err == nil {
 		t.Errorf("renamed a word the base lacks: %s", out)
 	}
+	if out, err := h.incant("base", "separator", "optional"); err != nil || !strings.Contains(out, "separator optional") {
+		t.Errorf("%v: %s", err, out)
+	}
 	out, err = h.incant("base", "reset")
-	if err != nil || strings.Contains(out, "renamed") || !strings.Contains(out, "wake: wake up") {
+	if err != nil || strings.Contains(out, "renamed") || strings.Contains(out, "separator optional") || !strings.Contains(out, "wake: wake up") {
 		t.Errorf("%v: %s", err, out)
 	}
 }

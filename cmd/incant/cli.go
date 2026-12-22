@@ -232,7 +232,8 @@ func resolveExe(path string) (string, error) {
 }
 
 // runBase shows the base vocabulary with the user's change, or changes
-// it: the wake phrase, a word renamed, or back to the shipped base.
+// it: the wake phrase, a word renamed, whether one-word commands chain
+// without the separator, or back to the shipped base.
 func runBase(args []string) int {
 	fs := flag.NewFlagSet("base", flag.ContinueOnError)
 	shipped := fs.Bool("shipped", false, "print the shipped base vocabulary, as JSON, and nothing else")
@@ -264,11 +265,16 @@ func runBase(args []string) int {
 				c.Base.Rename[from] = to
 			}
 		}
+	case rest[0] == "separator" && len(rest) == 2 && (rest[1] == "optional" || rest[1] == "required"):
+		optional := rest[1] == "optional"
+		change = func(c *config) { c.Base.OptionalSeparator = &optional }
 	case rest[0] == "reset" && len(rest) == 1:
 		change = func(c *config) { c.Base = grammar.BaseChange{} }
 	default:
-		fmt.Fprintln(os.Stderr, "usage: incant base [wake <words> | rename <word> <to> | reset]\n"+
-			"rename a word of several by quoting it: incant base rename 'sleep now' 'nap time'")
+		fmt.Fprintln(os.Stderr, "usage: incant base [wake <words> | rename <word> <to> | separator optional|required | reset]\n"+
+			"rename a word of several by quoting it: incant base rename 'sleep now' 'nap time'\n"+
+			"separator optional lets a one-word command chain without the separator, at a cost:\n"+
+			"about 1 in 300 commands said with it is misheard, and up to 1 in 50 of some kinds")
 		return 2
 	}
 	if change != nil {
@@ -284,11 +290,17 @@ func runBase(args []string) int {
 	}
 	b := base.Default().Changed(c.Base)
 	fmt.Printf("wake: %s\nsleep: %s\ndrop: %s\nseparator: %s\nender: %s\n", b.Wake, b.Sleep, b.Drop, b.Separator, b.Ender)
+	if b.OptionalSeparator {
+		fmt.Println("separator optional: one-word commands chain without it")
+	}
 	for _, from := range sortedKeys(c.Base.Rename) {
 		fmt.Printf("renamed: %s to %s\n", from, c.Base.Rename[from])
 	}
 	if change != nil {
 		fmt.Println("A running daemon hears this within 2 s, and tells its clients.")
+		if rest[0] == "separator" {
+			fmt.Println("A client that sets the separator itself overrides this.")
+		}
 	}
 	return 0
 }

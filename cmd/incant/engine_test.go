@@ -739,6 +739,28 @@ func TestARenamedBaseWordIsHeardAndEveryClientIsTold(t *testing.T) {
 	}
 }
 
+func TestAClientsOptionalSeparatorIsHeard(t *testing.T) {
+	var g grammar.Grammar
+	if err := json.Unmarshal([]byte(`{"schema": 1, "templates": [{"id": "undo", "text": "undo"}, {"id": "press", "text": "press <letter>"}]}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, nil)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: &g}, nil)
+	says := func(text string) []grammar.Spoken {
+		var r protocol.ParseResult
+		c.ok("parse", protocol.ParseParams{Text: text}, &r)
+		return r.Commands
+	}
+	if got := says("press air undo"); got != nil {
+		t.Errorf("joined without the separator by default: %+v", got)
+	}
+	c.ok("setBase", protocol.SetBaseParams{Change: grammar.BaseChange{OptionalSeparator: ptr(true)}}, nil)
+	if got := says("press air undo"); len(got) != 2 {
+		t.Errorf("press air undo: %+v", got)
+	}
+}
+
 func TestOwnersGetPhrasesAsRequestsAndObserversAsNotifications(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)

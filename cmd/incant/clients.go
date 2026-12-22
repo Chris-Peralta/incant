@@ -350,7 +350,7 @@ func (e *engine) setBase(st *clientStore, ch, user grammar.BaseChange) *change {
 				oldChange, oldAt = st.base, st.baseAt
 				// An empty change takes back the client's own, not another's.
 				st.base, st.baseAt = ch, 0
-				if ch.Wake != "" || len(ch.Rename) > 0 {
+				if ch.Wake != "" || len(ch.Rename) > 0 || ch.OptionalSeparator != nil {
 					e.baseSeq++
 					st.baseAt = e.baseSeq
 				}
