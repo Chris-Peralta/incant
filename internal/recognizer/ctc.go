@@ -4,38 +4,83 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"sync"
 
+	lx "github.com/k2-fsa/sherpa-onnx-go-linux/v2"
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
 
 	"github.com/Chris-Peralta/incant/grammar"
 	"github.com/Chris-Peralta/incant/internal/tokens"
 )
 
-// ctcEngine decodes a streaming CTC model against a graph that only
-// accepts whole phrases of the vocabulary, or a costly garbage path.
-// A graph cached by an earlier build is used without building it
-// (cached).
-func ctcEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (dec decoder, cached bool, err error) {
+// sharedCTC is one recognizer, whose streams each have their own graph.
+type sharedCTC struct {
+	mu  sync.Mutex
+	rec *lx.OnlineRecognizer
+}
+
+func (sh *sharedCTC) close() {
+	if sh.rec != nil {
+		lx.DeleteOnlineRecognizer(sh.rec)
+	}
+}
+
+func (sh *sharedCTC) engine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (decoder, bool, error) {
 	c, err := onlineConfig(cfg)
 	if err != nil {
 		return nil, false, err
-	}
-	if c.ModelConfig.NemoCtc.Model == "" && c.ModelConfig.Zipformer2Ctc.Model == "" {
-		return nil, false, fmt.Errorf("ctc mode needs a CTC model, %s is not one", cfg.ModelDir)
 	}
 	path, cached, err := ctcGraph(cfg, v, m, tv, dir)
 	if err != nil {
 		return nil, false, err
 	}
-	c.CtcFstDecoderConfig = sherpa.OnlineCtcFstDecoderConfig{Graph: path, MaxActive: 3000}
-	rec := sherpa.NewOnlineRecognizer(&c)
-	if rec == nil {
-		return nil, false, fmt.Errorf("cannot create recognizer for %s", cfg.ModelDir)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.rec == nil {
+		c.CtcFstDecoderConfig = sherpa.OnlineCtcFstDecoderConfig{Graph: seedGraph(dir), MaxActive: 3000}
+		if sh.rec = lx.NewOnlineRecognizer(&c); sh.rec == nil {
+			return nil, false, fmt.Errorf("no recognizer")
+		}
 	}
-	return online{rec}, cached, nil
+	g := lx.NewCtcGraph(path)
+	if g == nil {
+		return nil, false, fmt.Errorf("no graph %s", path)
+	}
+	return graphDecoder{online{sh.rec}, g}, cached, nil
 }
+
+// seedGraph is a graph of a blank, for a recognizer whose streams all
+// have their own.
+func seedGraph(dir string) string {
+	f := newFst()
+	s := f.addState()
+	f.start = s
+	f.finals[s] = 0
+	f.addArc(s, fstArc{ilabel: 1, next: s})
+	p := filepath.Join(dir, "seed.fst")
+	f.writeFile(p)
+	return p
+}
+
+// garbageEntry is what entering garbage costs, besides each token.
+var garbageEntry = func() float32 {
+	v, _ := strconv.ParseFloat(os.Getenv("GE"), 32)
+	return float32(v)
+}()
+
+type graphDecoder struct {
+	online
+	g *lx.CtcGraph
+}
+
+func (d graphDecoder) newStream() segment {
+	return &onlineSegment{rec: d.rec, s: lx.NewOnlineStreamWithCtcGraph(d.rec, d.g)}
+}
+func (d graphDecoder) close() { lx.DeleteCtcGraph(d.g) }
 
 // ctcGraph returns the path of v's CTC decoding graph, built unless an
 // earlier build cached it (cached).
@@ -385,7 +430,7 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		if int32(id+1) == blank {
 			continue
 		}
-		f.addArc(root, fstArc{ilabel: int32(id + 1), weight: garbageCost, next: g})
+		f.addArc(root, fstArc{ilabel: int32(id + 1), weight: garbageCost + garbageEntry, next: g})
 		f.addArc(g, fstArc{ilabel: int32(id + 1), weight: garbageCost, next: g})
 	}
 	return f, nil

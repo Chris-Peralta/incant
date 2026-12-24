@@ -27,6 +27,8 @@ type Vocabulary struct {
 	Listen []string
 	Asleep bool
 	Base   grammar.Base
+	Rule   string
+	Tags   map[string][]string
 }
 
 // key identifies the content of a vocabulary, ignoring Seq and every
@@ -56,6 +58,9 @@ func (v Vocabulary) key() string {
 			listen[i] = place(n)
 		}
 		parts = []any{listen, grammars, v.Base}
+	}
+	if v.Rule != "" {
+		parts = append(parts, v.Rule, v.Tags)
 	}
 	b, _ := json.Marshal(parts)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
@@ -277,6 +282,10 @@ type Config struct {
 	// not. Not part of a config's record.
 	Log func(format string, args ...any) `json:"-"`
 
+	// Rule is which rules a graph has: "" every one, "exact" those on,
+	// "nofree" all but those off that can start with free text.
+	Rule string
+
 	// ahead: the build is of a vocabulary not listened with yet.
 	ahead bool
 }
@@ -292,7 +301,8 @@ func New(cfg Config) (Recognizer, error) {
 	case "hotwords":
 		return newASR(cfg, hotwordsEngine, nil)
 	case "ctc":
-		return newASR(cfg, ctcEngine, nil)
+		sh := &sharedCTC{}
+		return newASR(cfg, sh.engine, sh.close)
 	case "offline":
 		return newOffline(cfg)
 	case "kws":

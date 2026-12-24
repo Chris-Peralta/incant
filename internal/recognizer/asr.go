@@ -74,6 +74,19 @@ type asr struct {
 	// whole, heard with the vocabulary switched to in answer to the wake
 	// phrase: before any more audio, and after the phrase was taken.
 	carry *utterance
+
+	v     Vocabulary // as set, without a rule
+	full  *asrEngine
+	want  string // key of the graph for the tags on, until switched to
+	queue chan Vocabulary
+	Stats Stats
+}
+
+// Stats is what the graphs for the tags on cost.
+type Stats struct {
+	Switches, ToFull, Late int
+	SwitchMs               []float64
+	ReplayS                []float64
 }
 
 // maxEngines keeps every shipped vocabulary built (asleep, awake, code,
@@ -109,8 +122,11 @@ func newASR(cfg Config, factory engineFactory, release func()) (*asr, error) {
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	a.engines = newCache(maxEngines, closeEngine)
-	a.engines.keep = func(e *asrEngine) bool { return e == a.cur }
+	a.engines.keep = func(e *asrEngine) bool { return e == a.cur || e == a.full }
 	go a.warmLoop()
+	a.queue = make(chan Vocabulary, 1)
+	a.builds.Add(1)
+	go a.exactLoop()
 	if cfg.DictationModel != "" {
 		if a.dict, err = newDictation(cfg.DictationModel, cfg.Threads); err != nil {
 			return nil, err
@@ -204,6 +220,9 @@ func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 	if err != nil {
 		return nil, err
 	}
+	if v.Rule != "" {
+		m = m.Only(v.Tags, v.Rule)
+	}
 	dir, err := os.MkdirTemp(a.dir, "vocab-")
 	if err != nil {
 		return nil, err
@@ -285,6 +304,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	}
 	a.mu.Lock()
 	a.cur, a.seq = e, v.Seq
+	a.v, a.full, a.want = v, e, ""
 	a.mu.Unlock()
 	a.stream = e.dec.newStream()
 	if c != nil {
@@ -307,14 +327,97 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	kept := len(a.out.queue)
 	a.feed(replay)
 	a.out.queue = a.out.queue[:kept]
+	a.retag()
 	return nil
 }
 
-func (a *asr) SetTags(on map[string][]string) { a.tagged.setTags(on) }
+func (a *asr) SetTags(on map[string][]string) {
+	a.tagged.setTags(on)
+	a.retag()
+}
+
+// retag listens with the graph for the tags on, or with the full one
+// while that is built.
+func (a *asr) retag() {
+	if a.cfg.Rule == "" || a.full == nil || a.tagged.tags == nil {
+		return
+	}
+	v := a.v
+	v.Rule, v.Tags = a.cfg.Rule, a.tagged.tags
+	k := v.key()
+	if e, ok := a.built(k); ok {
+		a.want = ""
+		a.switchTo(e)
+		return
+	}
+	a.want = k
+	if a.cur != a.full {
+		a.Stats.ToFull++
+		a.switchTo(a.full)
+	}
+	select { // only the last tags matter
+	case <-a.queue:
+	default:
+	}
+	a.queue <- v
+}
+
+func (a *asr) exactLoop() {
+	defer a.builds.Done()
+	for v := range a.queue {
+		e, err := a.build(v, true)
+		if err != nil {
+			panic(err)
+		}
+		a.mu.Lock()
+		if _, ok := a.engines.values[v.key()]; ok {
+			closeEngine(e)
+		} else {
+			a.engines.put(v.key(), e)
+		}
+		a.mu.Unlock()
+	}
+}
+
+// switchTo listens with e, hearing again what was said since the last
+// utterance ended.
+func (a *asr) switchTo(e *asrEngine) {
+	if e == a.cur {
+		return
+	}
+	t := time.Now()
+	from := a.ring.total - Rate/4
+	if a.partial != "" || a.vad.sinceOnset() >= 0 {
+		from = a.streamStart + a.segStart
+	}
+	a.mu.Lock()
+	a.cur = e
+	a.mu.Unlock()
+	a.stream.close()
+	a.stream = e.dec.newStream()
+	replay := a.ring.since(max(from, a.ring.total-replayLimit*Rate))
+	a.streamStart = a.ring.total - int64(len(replay))
+	a.fed, a.segStart, a.partial = 0, 0, ""
+	a.vad.reset()
+	a.feed(replay)
+	a.Stats.Switches++
+	a.Stats.SwitchMs = append(a.Stats.SwitchMs, float64(time.Since(t).Microseconds())/1000)
+	a.Stats.ReplayS = append(a.Stats.ReplayS, float64(len(replay))/Rate)
+}
+
+// CostOf is a's Stats.
+func CostOf(r Recognizer) Stats { return r.(*asr).Stats }
 
 func (a *asr) Accept(samples []float32) ([]Result, error) {
 	if a.cur == nil {
 		return nil, fmt.Errorf("no vocabulary set")
+	}
+	if a.want != "" && a.partial == "" && a.vad.sinceOnset() < 0 {
+		if e, ok := a.built(a.want); ok {
+			a.want = ""
+			a.Stats.Late++
+			a.switchTo(e)
+		}
 	}
 	if len(samples) > 0 {
 		a.carry = nil
@@ -576,6 +679,7 @@ func (a *asr) Close() error {
 	a.closed = true
 	a.mu.Unlock()
 	close(a.warmQueue)
+	close(a.queue)
 	<-a.warmDone
 	a.builds.Wait()
 	a.warmed.clear()
