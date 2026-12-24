@@ -15,19 +15,21 @@ Each test plays synthesized speech of a commands
 - Latency: the median time from the end of speech to the command.
   Most silence is due to allowing the user to finish speaking.
 - False wakes: commands heard as the wake-up command while asleep
+- False commands: commands heard per hour in recordings of speech and
+  noise while awake
 
 ## Command models
 
 sherpa-onnx v2.0.4, December 2026. About 850 commands, each played
 quiet and noisy.
 
-| Model | Kind | Clear speech | Not clear speech | Latency | CPU |
-|---|---|---|---|---|---|
-| NeMo fast conformer CTC 480 ms, float (default) | streaming | 97.4% | 90.1% | 1.07 s | 13% |
-| Parakeet TDT-CTC 110M, int8 | offline | 99.3% | 92.1% | 1.15 s | 4% |
-| Citrinet-512, int8 | offline | 97.5% | 75.2% | 1.13 s | 3% |
-| icefall Zipformer CTC small, int8 | streaming | 94.2% | 75.9% | 1.07 s | 6% |
-| Nemotron 3.5 ASR streaming 0.6B 560 ms, int8 | streaming, hotwords | 68.8% | 52.2% | 1.07 s | 35% |
+| Model | Kind | Clear speech | Not clear speech | Latency | CPU | False commands |
+|---|---|---|---|---|---|---|
+| NeMo fast conformer CTC 480 ms, float (default) | streaming | 97.4% | 90.1% | 1.07 s | 13% | 249 / h |
+| Parakeet TDT-CTC 110M, float | offline | 99.3% | 92.1% | 1.15 s | 4% | 244 / h |
+| Citrinet-512, float | offline | 97.5% | 75.2% | 1.13 s | 3% | 261 / h |
+| icefall Zipformer CTC small, int8 | streaming | 94.2% | 75.9% | 1.07 s | 6% | not measured |
+| Nemotron 3.5 ASR streaming 0.6B 560 ms, int8 | streaming, hotwords | 68.8% | 52.2% | 1.07 s | 35% | not measured |
 
 - Offline just means that it waits until the speaker is done speaking to decide what it heard.
 - A streaming model hears speech in realtime and can act on the wake
