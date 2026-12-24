@@ -82,8 +82,12 @@ func (m *Matcher) ruleGraph(name string, cache map[string]*Graph) *Graph {
 	var n nfa
 	start, end := n.add(), n.add()
 	n.final[end] = true
-	for _, a := range m.rules[name] {
-		last := n.build(m, a, start, cache)
+	for i, a := range m.rules[name] {
+		from := start
+		if r, ok := m.tagged[name]; ok {
+			from = n.enter(m, r.grammar, r.when[i], start)
+		}
+		last := n.build(m, a, from, cache)
 		n.eps[last] = append(n.eps[last], end)
 	}
 	g := n.determinize(start).prune().minimize()
@@ -158,6 +162,7 @@ func (m *Matcher) Graph() *Graph {
 	cache := map[string]*Graph{}
 	if m.chain == nil {
 		for _, t := range m.templates {
+			start := n.enter(m, t.grammar, t.when, start)
 			if before, free := m.beforeFree(t.seq); free {
 				n.free[n.build(m, before, start, cache)] = true
 			} else {
@@ -194,6 +199,7 @@ func (m *Matcher) Graph() *Graph {
 		if t.alone {
 			from = start
 		}
+		from = n.enter(m, t.grammar, t.when, from)
 		switch before, free := m.beforeFree(s); {
 		case free:
 			last := n.build(m, before, from, cache)

@@ -100,6 +100,7 @@ const FreeSlot = "text"
 const WordSlot = "word"
 
 type Matcher struct {
+	gated     bool // GatedGraph
 	slots     map[string][][]string
 	values    map[string][]json.RawMessage // each list entry's value, nil for its words
 	alts      map[string][]string          // each rule alternative's id

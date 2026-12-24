@@ -19,6 +19,7 @@ type fst struct {
 	start  int32
 	finals map[int32]float32
 	arcs   [][]fstArc
+	gates  []string // an arc of olabel i+1 passes gates[i]
 }
 
 func newFst() *fst { return &fst{finals: map[int32]float32{}} }

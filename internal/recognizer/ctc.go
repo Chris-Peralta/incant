@@ -236,6 +236,11 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		return firsts, []*node{{token: -1, state: x, blankState: xb, reaches: -1}, {token: -1, state: sb, blankState: sb, reaches: -1}}
 	}
 	tries := make([]*node, len(words.Next))
+	type way struct {
+		gate int32
+		to   int
+	}
+	gates := make([][]way, len(words.Next)) // by word-graph state
 	var ends []*node
 	type exit struct {
 		one *node // a one-token word of AnyWord
@@ -249,6 +254,11 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		}
 		tries[s] = top
 		for w, to := range next {
+			if grammar.IsGate(w) {
+				f.gates = append(f.gates, w)
+				gates[s] = append(gates[s], way{int32(len(f.gates)), to})
+				continue
+			}
 			if grammar.IsWildcard(w) {
 				firsts, last := wildcard(w == grammar.AnyWord)
 				top.wild = append(top.wild, firsts...)
@@ -294,10 +304,20 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	if words.Free[0] {
 		free = append(free, tries[0])
 	}
+	// anyFirst is whether ok holds for a first token of state s, or past
+	// its gates.
+	var anyFirst func(s int, ok func(*node) bool) bool
+	anyFirst = func(s int, ok func(*node) bool) bool {
+		return slices.ContainsFunc(firstsOf(tries[s]), ok) ||
+			slices.ContainsFunc(gates[s], func(g way) bool { return anyFirst(g.to, ok) })
+	}
+	starting := func(s int) bool { return anyFirst(s, func(*node) bool { return true }) || len(gates[s]) > 0 }
+	wild := func(s int) bool { return anyFirst(s, func(n *node) bool { return n.cost > 0 }) }
 	hubs := map[[2]int]int32{} // by word-graph state and the first token each leaves out, or -1
-	hubAt := func(s int, except int32) int32 {
+	var hubAt func(s int, except int32) int32
+	hubAt = func(s int, except int32) int32 {
 		firsts := firstsOf(tries[s])
-		if !slices.ContainsFunc(firsts, func(n *node) bool { return n.token == except }) {
+		if except >= 0 && len(gates[s]) == 0 && !slices.ContainsFunc(firsts, func(n *node) bool { return n.token == except }) {
 			except = -1
 		}
 		key := [2]int{s, int(except)}
@@ -310,12 +330,34 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 				}
 			}
 			hubs[key] = h
+			for _, g := range gates[s] {
+				to := hubAt(g.to, except)
+				if words.Free[g.to] || words.Endable[g.to] {
+					// Dictation behind the gate, without what follows it.
+					past := f.addState()
+					f.addArc(past, fstArc{next: to})
+					n := &node{token: except, state: past, blankState: past, reaches: g.to}
+					if except >= 0 {
+						n.blankState = f.addState()
+					}
+					if words.Endable[g.to] {
+						endable = append(endable, n)
+					} else {
+						free = append(free, n)
+					}
+					to = past
+				}
+				f.addArc(h, fstArc{olabel: g.gate, next: to})
+			}
 		}
 		return h
 	}
+	if len(gates[0]) > 0 {
+		f.addArc(root, fstArc{next: hubAt(0, -1)})
+	}
 	hub := func(except int32) int32 { return hubAt(words.Command, except) }
 	for _, e := range ends {
-		if len(firstsOf(tries[e.reaches])) > 0 {
+		if starting(e.reaches) {
 			f.addArc(e.blankState, fstArc{next: hubAt(e.reaches, -1)})
 			if e.blankState != e.state {
 				f.addArc(e.state, fstArc{next: hubAt(e.reaches, e.token)})
@@ -341,7 +383,7 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	// A one-token word goes on without a blank, as a word's last token
 	// does, but not to a wildcard: that would take a hub per token.
 	for _, x := range exits {
-		if len(tries[x.to].wild) == 0 && len(tries[x.to].children) > 0 {
+		if !wild(x.to) && starting(x.to) {
 			f.addArc(x.one.state, fstArc{next: hubAt(x.to, x.one.token)})
 		}
 		if words.Link[x.to] {

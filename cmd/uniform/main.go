@@ -238,6 +238,10 @@ func isolated(d data, rule, path string) {
 		})
 	}
 	wg.Wait()
+	if f := recognizer.SearchFrames.Load(); f > 0 {
+		fmt.Printf("build %.1f s; per frame: search %.0f us, model %.0f us, %d active; rss %.0f MB\n", float64(recognizer.BuildNs.Load())/1e9,
+			float64(recognizer.SearchNs.Load()-0)/float64(f)/1e3, float64(recognizer.ModelNs.Load())/float64(f)/1e3, recognizer.SearchTokens.Load()/f, rss())
+	}
 	write(path, out)
 }
 

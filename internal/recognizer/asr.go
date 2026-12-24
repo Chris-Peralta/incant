@@ -339,6 +339,14 @@ func (a *asr) SetTags(on map[string][]string) {
 // retag listens with the graph for the tags on, or with the full one
 // while that is built.
 func (a *asr) retag() {
+	if g, ok := a.stream.(*searchSegment); ok && len(g.d.g.gates) > 0 {
+		t := time.Now()
+		g.setTags(a.tagged.tags)
+		a.Stats.Switches++
+		a.Stats.SwitchMs = append(a.Stats.SwitchMs, float64(time.Since(t).Microseconds())/1000)
+		a.Stats.ReplayS = append(a.Stats.ReplayS, 0)
+		return
+	}
 	if a.cfg.Rule == "" || a.full == nil || a.tagged.tags == nil {
 		return
 	}

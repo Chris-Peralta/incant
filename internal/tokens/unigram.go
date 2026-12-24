@@ -77,6 +77,9 @@ func Load(tokensPath, spm string) (*Vocab, error) {
 	return v, nil
 }
 
+// Piece returns the piece of id.
+func (v *Vocab) Piece(id int) string { return v.pieces[id] }
+
 // ID returns the id of piece, or -1.
 func (v *Vocab) ID(piece string) int {
 	if id, ok := v.ids[piece]; ok {

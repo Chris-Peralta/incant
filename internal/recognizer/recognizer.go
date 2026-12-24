@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -301,6 +302,10 @@ func New(cfg Config) (Recognizer, error) {
 	case "hotwords":
 		return newASR(cfg, hotwordsEngine, nil)
 	case "ctc":
+		if s := os.Getenv("SEARCH"); s != "" {
+			sh := &searcher{gated: s == "gate"}
+			return newASR(cfg, sh.engine, sh.close)
+		}
 		sh := &sharedCTC{}
 		return newASR(cfg, sh.engine, sh.close)
 	case "offline":
