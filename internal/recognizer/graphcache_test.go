@@ -20,7 +20,7 @@ func cachedVocabulary(names ...string) Vocabulary {
 func TestACachedGraphIsFoundForTheSameGrammarsNamedOtherwise(t *testing.T) {
 	c := graphCache{dir: t.TempDir(), keep: 4}
 	cfg := Config{ModelDir: t.TempDir()}
-	if _, err := c.put(c.key(cfg, cachedVocabulary("awake~0", "places"), 1, 1), newFst()); err != nil {
+	if err := c.put(c.key(cfg, cachedVocabulary("awake~0", "places"), 1, 1), newSearchGraph(newFst())); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := c.get(c.key(cfg, cachedVocabulary("awake", "spots"), 1, 1)); !ok {
@@ -28,8 +28,8 @@ func TestACachedGraphIsFoundForTheSameGrammarsNamedOtherwise(t *testing.T) {
 	}
 	tagged := cachedVocabulary("awake", "spots")
 	tagged.Client["awake"].Templates[0].When = []string{"travel"}
-	if _, ok := c.get(c.key(cfg, tagged, 1, 1)); !ok {
-		t.Error("the same grammars with other tags are built again")
+	if _, ok := c.get(c.key(cfg, tagged, 1, 1)); ok {
+		t.Error("grammars with other tags found the cached graph")
 	}
 	other := cachedVocabulary("awake", "spots")
 	other.Client["spots"] = grammar.Grammar{Schema: 2, Lists: map[string][]grammar.Entry{"place": grammar.Words("home")}}
@@ -48,7 +48,7 @@ func TestACachedGraphIsNotFoundWithOtherTokens(t *testing.T) {
 	}
 	v := cachedVocabulary("awake", "places")
 	tokens("a 0\nb 1\n")
-	if _, err := c.put(c.key(cfg, v, 1, 1), newFst()); err != nil {
+	if err := c.put(c.key(cfg, v, 1, 1), newSearchGraph(newFst())); err != nil {
 		t.Fatal(err)
 	}
 	tokens("a 0\nc 1\n")

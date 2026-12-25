@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	sherpa "github.com/k2-fsa/sherpa-onnx-go/v2/sherpa_onnx"
-
 	"github.com/Chris-Peralta/incant/grammar"
 	"github.com/Chris-Peralta/incant/internal/tokens"
 )
@@ -55,7 +53,8 @@ type asr struct {
 	closed    bool           // Build refuses once Close began
 
 	cur    *asrEngine
-	tagged taggedMatcher // the vocabulary's own: others with other tags share cur
+	vocab  Vocabulary
+	tagged taggedMatcher // the vocabulary's own: others with other names share cur
 	seq    int64
 	stream segment
 	out    *results
@@ -70,6 +69,8 @@ type asr struct {
 	segStart    int64 // stream sample where the current utterance segment begins
 	partial     string
 	phraseEnd   int64 // absolute sample just after the last emitted phrase
+	asleep      bool  // the vocabulary is
+	replaying   bool  // audio heard before: partial results are of the past, or of a phrase's end
 	// carry is what followed the wake phrase in an utterance decoded
 	// whole, heard with the vocabulary switched to in answer to the wake
 	// phrase: before any more audio, and after the phrase was taken.
@@ -105,7 +106,7 @@ func newASR(cfg Config, factory engineFactory, release func()) (*asr, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &asr{front: front, cfg: cfg, factory: factory, release: release, tv: tv, spells: cfg.Mode == "ctc", dir: dir, lock: lock, out: newResults(),
+	a := &asr{front: front, cfg: cfg, factory: factory, release: release, tv: tv, dir: dir, lock: lock, out: newResults(),
 		warmed: newCache(maxWarm, closeEngine), warmQueue: make(chan Vocabulary, maxWarm), warmDone: make(chan struct{}),
 		ring: newRing(ringSeconds), dither: newDitherer(), vad: v}
 	a.engines = newCache(maxEngines, closeEngine)
@@ -256,8 +257,10 @@ func (a *asr) warmLoop() {
 }
 
 // SetVocabulary switches to a recognizer built for v and replays buffered
-// audio from the end of the last phrase, so speech that followed it is
-// decoded under the new vocabulary. Decodes begun finish first, as where
+// audio, so speech since the last phrase is decoded under the new
+// vocabulary: from that phrase's end, or from the start of the present
+// utterance if no phrase was accepted since the last switch. Speech said
+// while asleep is not heard once awake, but for what follows the wake phrase. Decodes begun finish first, as where
 // their phrases end decides what replays.
 func (a *asr) SetVocabulary(v Vocabulary) error {
 	e, _, err := a.engine(v)
@@ -276,6 +279,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	if err != nil {
 		return err
 	}
+	a.vocab = v
 	a.tagged.set(m)
 	c := a.carry
 	a.out.settle()
@@ -287,6 +291,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 	a.cur, a.seq = e, v.Seq
 	a.mu.Unlock()
 	a.stream = e.dec.newStream()
+	a.tagStream()
 	if c != nil {
 		c.e, c.tagged, c.seq = e, a.tagged, v.Seq
 		rs, apply := c.judge(c.h)
@@ -294,23 +299,48 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 		apply()
 		a.out.signal()
 	}
-	from := a.ring.total
-	if a.phraseEnd > 0 && a.phraseEnd < from {
-		from = a.phraseEnd
+	from, tail := a.speechStart(), a.phraseEnd > 0
+	switch {
+	case tail:
+		from = min(a.phraseEnd, a.ring.total)
+	case a.asleep && !v.Asleep:
+		from = a.ring.total
 	}
+	a.asleep = v.Asleep
 	replay := a.ring.since(max(from, a.ring.total-replayLimit*Rate))
 	a.streamStart = a.ring.total - int64(len(replay))
 	a.fed, a.segStart, a.partial = 0, 0, ""
 	a.phraseEnd = 0
 	a.vad.reset()
-	// What the replay alone gives is not heard.
 	kept := len(a.out.queue)
+	a.replaying = true
 	a.feed(replay)
-	a.out.queue = a.out.queue[:kept]
+	a.replaying = false
+	if tail {
+		// What the end of the accepted phrase alone gives is not heard.
+		a.out.queue = a.out.queue[:kept]
+	}
 	return nil
 }
 
-func (a *asr) SetTags(on map[string][]string) { a.tagged.setTags(on) }
+// speechStart is where the present utterance may begin: just before the
+// VAD heard speech, or before now if it has heard none yet.
+func (a *asr) speechStart() int64 {
+	lead := max(a.vad.sinceOnset(), 0) + int64(speechLead*Rate)
+	return min(max(a.ring.total-lead, a.streamStart+a.segStart), a.ring.total)
+}
+
+func (a *asr) SetTags(on map[string][]string) {
+	a.tagged.setTags(on)
+	a.tagStream()
+}
+
+// tagStream has the stream hear only what the tags allow, if it can.
+func (a *asr) tagStream() {
+	if s, ok := a.stream.(tagSegment); ok {
+		s.setTags(a.vocab.placedTags(a.tagged.tags))
+	}
+}
 
 func (a *asr) Accept(samples []float32) ([]Result, error) {
 	if a.cur == nil {
@@ -338,7 +368,7 @@ func (a *asr) feed(samples []float32) {
 	a.vad.accept(samples)
 	h := a.stream.heard()
 	u := a.utterance(0)
-	if h.text != "" && h.text != a.partial {
+	if h.text != "" && h.text != a.partial && !a.replaying {
 		a.out.add(Result{Text: h.text, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(u.end)})
 	}
 	a.partial = h.text
@@ -387,10 +417,10 @@ func (a *asr) endpoint(silent int64) {
 	decode := a.stream.end(skip, silent)
 	a.reset()
 	if !u.e.dec.partials() {
-		a.out.later(func() ([]Result, func()) { return u.judge(decode()) })
+		a.out.later(func() ([]Result, func()) { return u.judge(u.orEvery(decode())) })
 		return
 	}
-	h := decode()
+	h := u.orEvery(decode())
 	if _, m, ok := u.tagged.match(h.text); ok && len(m.Spans) > 0 && a.dict != nil {
 		a.out.later(func() ([]Result, func()) { return u.judge(h) })
 		return
@@ -445,6 +475,20 @@ func (u *utterance) last(h hypothesis) int64 {
 		return u.end - u.silent
 	}
 	return u.start + int64(h.times[len(h.times)-1]*Rate)
+}
+
+// orEvery is h, or, when it matches nothing, what is heard with every tag
+// on if that does: a phrase before this one, still to be answered, may
+// turn it on.
+func (u *utterance) orEvery(h hypothesis) hypothesis {
+	if _, _, ok := u.tagged.match(h.text); ok || h.every == nil {
+		return h
+	}
+	every := h.every()
+	if _, _, ok := u.tagged.match(every.text); ok {
+		return every
+	}
+	return h
 }
 
 // judge matches h, the utterance's words, returning its result and what
@@ -589,20 +633,6 @@ func (a *asr) Close() error {
 	}
 	defer a.lock.Close()
 	return os.RemoveAll(a.dir)
-}
-
-func onlineConfig(cfg Config) (sherpa.OnlineRecognizerConfig, error) {
-	m, err := modelConfig(cfg)
-	if err != nil {
-		return sherpa.OnlineRecognizerConfig{}, err
-	}
-	return sherpa.OnlineRecognizerConfig{
-		FeatConfig:     sherpa.FeatureConfig{SampleRate: Rate, FeatureDim: 80},
-		ModelConfig:    m,
-		DecodingMethod: "greedy_search",
-		MaxActivePaths: 4,
-		EnableEndpoint: 0, // endpointing is done with the VAD
-	}, nil
 }
 
 // Idle reports that no utterance is pending or decoding, and the VAD has heard at

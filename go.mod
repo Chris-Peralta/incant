@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/gen2brain/malgo v0.11.27
 	github.com/k2-fsa/sherpa-onnx-go/v2 v2.0.4
+	github.com/yalue/onnxruntime_go v1.32.1
 	golang.org/x/sys v0.51.0
 )
 

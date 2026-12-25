@@ -35,40 +35,25 @@ func pick(dir, prefix string, int8 bool) (string, error) {
 	return "", fmt.Errorf("no single %s*.onnx in %s", prefix, dir)
 }
 
-// modelConfig fills in the model files found in cfg.ModelDir.
-func modelConfig(cfg Config) (sherpa.OnlineModelConfig, error) {
+// transducerConfig fills in the files of the transducer in cfg.ModelDir.
+func transducerConfig(cfg Config) (sherpa.OnlineModelConfig, error) {
 	m := sherpa.OnlineModelConfig{
 		Tokens:     filepath.Join(cfg.ModelDir, "tokens.txt"),
 		NumThreads: cfg.Threads,
 		Provider:   "cpu",
 	}
-	if _, err := os.Stat(filepath.Join(cfg.ModelDir, "encoder.onnx")); err == nil || hasPrefix(cfg.ModelDir, "encoder") {
+	t := &m.Transducer
+	for dst, name := range map[*string]string{&t.Encoder: "encoder", &t.Decoder: "decoder", &t.Joiner: "joiner"} {
 		var err error
-		t := &m.Transducer
-		if t.Encoder, err = pick(cfg.ModelDir, "encoder", cfg.Int8); err != nil {
-			return m, err
+		if *dst, err = pick(cfg.ModelDir, name, cfg.Int8); err != nil {
+			return m, fmt.Errorf("the %s mode needs a transducer model: %w", cfg.Mode, err)
 		}
-		if t.Decoder, err = pick(cfg.ModelDir, "decoder", cfg.Int8); err != nil {
-			return m, err
-		}
-		if t.Joiner, err = pick(cfg.ModelDir, "joiner", cfg.Int8); err != nil {
-			return m, err
-		}
-		return m, nil
 	}
-	if hasPrefix(cfg.ModelDir, "ctc") {
-		// An icefall streaming Zipformer CTC model.
-		model, err := pick(cfg.ModelDir, "ctc", cfg.Int8)
-		m.Zipformer2Ctc.Model = model
-		return m, err
-	}
-	model, err := pick(cfg.ModelDir, "model", true)
-	if err != nil {
-		return m, err
-	}
-	m.NemoCtc.Model = model
 	return m, nil
 }
+
+// CTCModel is the file of the CTC model in dir.
+func CTCModel(dir string, int8 bool) (string, error) { return pick(dir, "model", int8) }
 
 func hasPrefix(dir, prefix string) bool {
 	all, _ := filepath.Glob(filepath.Join(dir, prefix+"*.onnx"))

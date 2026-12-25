@@ -10,6 +10,7 @@ downloads. Their full license texts are in `licenses/`.
 |---|---|---|---|
 | [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx): `libsherpa-onnx-c-api` and the Go bindings | v2.0.4 | Apache-2.0 | `sherpa-onnx-LICENSE.txt` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime): `libonnxruntime` | 1.28.2 | MIT | `onnxruntime-LICENSE.txt` |
+| [onnxruntime_go](https://github.com/yalue/onnxruntime_go): the Go bindings of ONNX Runtime, in `incant` | v1.32.1 | MIT | `onnxruntime_go-LICENSE.txt` |
 | [malgo](https://github.com/gen2brain/malgo): microphone capture in `incant` | v0.11.27 | Unlicense | `malgo-LICENSE.txt` |
 | [golang.org/x/sys](https://github.com/golang/sys): naming a client's process on macOS, in `incant` | v0.51.0 | BSD-3-Clause | `golang-x-sys-LICENSE.txt` |
 | [Silero VAD](https://github.com/snakers4/silero-vad): `silero_vad.onnx`, downloaded by `incant model add` with the first command model | as published by Sherpa-ONNX | MIT | `silero-vad-LICENSE.txt` |

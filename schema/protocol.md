@@ -173,8 +173,9 @@ client never sent.
 - `tags` are the tags of the grammar's templates and rules
   (`grammar.md`, `when`) that are on; every other one is off. None is
   on until a client sends this. On its own, `tags` compiles nothing and
-  is answered at once. The next phrase is parsed with them, and a phrase
-  the recognizer hears as something that is off is rejected. A client
+  is answered at once. The next phrase to end is parsed with them, one
+  being said included, and a phrase the recognizer hears as something
+  that is off is rejected. A client
   that turns commands on and off as the user works (by buffer, window or
   mode) sends them all in the grammar once, and switches them this way.
   The tags are kept by the grammar's name, across changes to the grammar,

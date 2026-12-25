@@ -14,12 +14,15 @@ import (
 // hotwordsEngine decodes open-vocabulary with every vocabulary word boosted.
 // The final text still has to match a template exactly.
 func hotwordsEngine(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (decoder, bool, error) {
-	c, err := onlineConfig(cfg)
+	model, err := transducerConfig(cfg)
 	if err != nil {
 		return nil, false, err
 	}
-	if c.ModelConfig.Transducer.Encoder == "" {
-		return nil, false, fmt.Errorf("hotwords need a transducer model, %s is not one", cfg.ModelDir)
+	c := sherpa.OnlineRecognizerConfig{
+		FeatConfig:     sherpa.FeatureConfig{SampleRate: Rate, FeatureDim: 80},
+		ModelConfig:    model,
+		MaxActivePaths: 4,
+		EnableEndpoint: 0, // endpointing is done with the VAD
 	}
 	vocabFile := filepath.Join(dir, "bpe.vocab")
 	if err := tv.WriteSentencepieceVocab(vocabFile); err != nil {

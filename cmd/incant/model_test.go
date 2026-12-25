@@ -22,6 +22,7 @@ import (
 
 	"github.com/Chris-Peralta/incant/grammar"
 	"github.com/Chris-Peralta/incant/internal/daemon"
+	"github.com/Chris-Peralta/incant/internal/fixture"
 	"github.com/Chris-Peralta/incant/internal/protocol"
 	"github.com/Chris-Peralta/incant/internal/recognizer"
 )
@@ -49,11 +50,16 @@ func newStore(t *testing.T) *store {
 }
 
 // model makes a model's directory, of files with these names, in dir.
+// Its model.onnx is a CTC model's, streaming if the name says so.
 func (s *store) model(dir, name string, files ...string) string {
 	p := filepath.Join(dir, name)
 	for _, f := range files {
 		os.MkdirAll(filepath.Dir(filepath.Join(p, f)), 0o755)
-		os.WriteFile(filepath.Join(p, f), []byte(f), 0o644)
+		content := []byte(f)
+		if f == "model.onnx" {
+			content = fixture.ONNX(fixture.CTCMetadata(strings.Contains(name, "streaming")))
+		}
+		os.WriteFile(filepath.Join(p, f), content, 0o644)
 	}
 	return p
 }
@@ -149,8 +155,8 @@ func TestListShowsEachModelWithItsModeAndTheChosenOnes(t *testing.T) {
 		{"*", "a-streaming-ctc", "ctc", "command model, ctc mode"},
 		{"a-streaming-zipformer", "hotwords"},
 		{"some-transducer", "hotwords/offline/dictation"},
-		{"a-ctc", "ctc/offline"},
-		{"a-small-zipformer", "ctc"},
+		{"a-ctc", "offline"},
+		{"a-small-zipformer", "unknown (no mode in incant " + version + ")"},
 		{"*", "parakeet-big", "dictation", "dictation model"},
 		{"notes", "unknown (no mode in incant " + version + ")"},
 		{vadName, "vad"},
@@ -195,13 +201,22 @@ func TestSetRefusesWhatCannotHear(t *testing.T) {
 	s.model(s.models, "a-ctc", ctcFiles...)
 	s.model(s.models, "a-transducer", transducerFiles...)
 	s.model(s.models, "notes", "README.md")
+	s.model(s.models, "a-small-zipformer", "ctc-epoch-30.onnx", "tokens.txt")
+	giga := s.model(s.models, "giga-am", ctcFiles...)
+	meta := fixture.CTCMetadata(false)
+	meta["is_giga_am"] = "1"
+	os.WriteFile(filepath.Join(giga, "model.onnx"), fixture.ONNX(meta), 0o644)
+	updateConfig(func(c *config) { c.Model, c.Mode = "a-transducer", "hotwords" })
 	for _, c := range []struct {
 		args []string
 		says string
 	}{
 		{[]string{"set", "absent"}, "incant model add absent"},
 		{[]string{"set", "notes"}, "a newer Incant may run"},
+		{[]string{"set", "a-small-zipformer"}, "NeMo CTC"},
+		{[]string{"set", "giga-am"}, "GigaAM"},
 		{[]string{"set", "a-transducer"}, "-mode"},
+		{[]string{"set", "-mode", "ctc", "a-ctc"}, "only offline"},
 		{[]string{"set", "-mode", "ctc", "a-transducer"}, "only hotwords or offline"},
 		{[]string{"set", "-dictation", "a-ctc"}, "encoder*.onnx"},
 	} {
@@ -210,11 +225,25 @@ func TestSetRefusesWhatCannotHear(t *testing.T) {
 		}
 	}
 	checkModel = func(recognizer.Config) error { return fmt.Errorf("the tokens cannot spell %q", "wake") }
-	if out, err := s.incant("", "set", "-mode", "ctc", "a-ctc"); err == nil || !strings.Contains(out, "cannot spell") {
+	if out, err := s.incant("", "set", "a-ctc"); err == nil || !strings.Contains(out, "cannot spell") {
 		t.Errorf("a model that fails to load: %v, %s", err, out)
 	}
-	if c := s.config(); c.Model != "" {
+	if c := s.config(); c.Model != "a-transducer" || c.Mode != "hotwords" {
 		t.Errorf("saved %+v", c)
+	}
+}
+
+func TestACTCModelSetWithoutAModeRunsInItsOwn(t *testing.T) {
+	s := newStore(t)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	for name, mode := range map[string]string{"a-streaming-ctc": "ctc", "a-ctc": "offline"} {
+		s.model(s.models, name, ctcFiles...)
+		if out, err := s.incant("", "set", name); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if c := s.config(); c.Model != name || c.Mode != mode {
+			t.Errorf("set %s: %+v, want the %s mode", name, c, mode)
+		}
 	}
 }
 
@@ -452,6 +481,9 @@ func TestSearchFiltersAndGuessesFromTheName(t *testing.T) {
 		{"sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", 482e6},
 		{"sherpa-onnx-zipformer-en-2023-04-01.tar.bz2", 300e6},
 		{"sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2", 80e6},
+		{"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2", 98e6},
+		{"sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19.tar.bz2", 200e6},
+		{"sherpa-onnx-streaming-zipformer-ctc-small-2024-03-18.tar.bz2", 90e6},
 		{"sherpa-onnx-non-streaming-ctc-en.tar.bz2", 80e6},
 		{"sherpa-onnx-rk3588-streaming-zipformer-en.tar.bz2", 90e6},
 		{"sherpa-onnx-streaming-ctc-en-qnn.tar.bz2", 90e6},
@@ -478,22 +510,30 @@ func TestSearchFiltersAndGuessesFromTheName(t *testing.T) {
 		"sherpa-onnx-streaming-zipformer-en-20M-2023-02-17":      "hotwords",
 		"sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8":             "dictation",
 		"sherpa-onnx-zipformer-en-2023-04-01":                    "dictation",
-		vadName:                                                  "vad",
+		"sherpa-onnx-nemo-ctc-en-conformer-small":                "offline",
+		"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8":   "offline",
+		vadName: "vad",
 	} {
 		if !row(name, g) {
 			t.Errorf("no %s guessed %s:\n%s", name, g, out)
 		}
 	}
-	for _, hidden := range []string{"conformer-small", "non-streaming", "rk3588", "qnn", "checksum", "model.onnx"} {
+	for _, hidden := range []string{"giga-am", "zipformer-ctc", "non-streaming", "rk3588", "qnn", "checksum", "model.onnx"} {
 		if strings.Contains(out, hidden) {
 			t.Errorf("shows %s:\n%s", hidden, out)
 		}
 	}
-	if !strings.Contains(out, "2 more") || !strings.Contains(out, "* sherpa-onnx-streaming-zipformer-en-20M") {
+	for _, l := range strings.Split(out, "\n") {
+		measured := slices.ContainsFunc([]string{"480ms", "0.6b-v2", "110m"}, func(s string) bool { return strings.Contains(l, s) })
+		if strings.HasSuffix(l, " checked") != measured {
+			t.Errorf("checked, or not, wrongly: %s", l)
+		}
+	}
+	if !strings.Contains(out, "3 more") || !strings.Contains(out, "* sherpa-onnx-streaming-zipformer-en-20M") {
 		t.Errorf("the hidden count or the installed mark:\n%s", out)
 	}
 	out, _ = s.incant("", "search", "-mirror", srv.URL, "-all", "CTC")
-	if !strings.Contains(out, "conformer-small") || strings.Contains(out, "zipformer") || strings.Contains(out, "qnn") {
+	if !strings.Contains(out, "giga-am") || strings.Contains(out, "zipformer-en") || strings.Contains(out, "qnn") {
 		t.Errorf("-all and a query:\n%s", out)
 	}
 	if n := asked("assets.json"); n != 1 {
@@ -700,14 +740,13 @@ func TestACommandSaidWhileASwappedModelBuildsIsHeardOnceItIsBuilt(t *testing.T) 
 	}
 }
 
-func TestTheSwitchMarginDefaultsByModeAndModel(t *testing.T) {
+func TestTheSwitchMarginDefaultsByMode(t *testing.T) {
 	for _, c := range []struct {
 		model string
 		args  []string
 		want  float32
 	}{
 		{"model.onnx", []string{"-mode", "ctc"}, -0.5},
-		{"ctc-epoch-30.onnx", []string{"-mode", "ctc"}, 0.05},
 		{"model.onnx", []string{"-mode", "offline"}, 0.05},
 		{"encoder.onnx", []string{"-mode", "hotwords"}, 0.05},
 		{"model.onnx", []string{"-mode", "ctc", "-switch-margin", "0.2"}, 0.2},

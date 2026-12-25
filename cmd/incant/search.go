@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,12 +42,19 @@ func guess(file string) string {
 		return ""
 	}
 	streaming := strings.Contains(name, "streaming") && !strings.Contains(name, "non-streaming")
+	transducer := strings.Contains(name, "transducer")
 	switch {
-	case streaming && strings.Contains(name, "ctc"):
-		return "ctc"
+	case strings.Contains(name, "ctc") && !transducer:
+		switch { // only NeMo's run, and of those not GigaAM's
+		case !strings.Contains(name, "nemo") || strings.Contains(name, "giga-am"):
+			return "?"
+		case streaming:
+			return "ctc"
+		}
+		return "offline"
 	case streaming && strings.Contains(name, "zipformer"):
 		return "hotwords"
-	case strings.Contains(name, "transducer"), strings.Contains(name, "parakeet"),
+	case transducer, strings.Contains(name, "parakeet"),
 		!streaming && strings.Contains(name, "zipformer"):
 		return "dictation"
 	}
@@ -87,12 +95,16 @@ func (m modelIO) search(args []string) error {
 		if have[name] {
 			mark = "*"
 		}
-		fmt.Fprintf(m.out, "%s %-78s %-9s %8s\n", mark, name, g, mb(a.Size))
+		note := ""
+		if slices.Contains(checked, name) {
+			note = "  checked"
+		}
+		fmt.Fprintf(m.out, "%s %-78s %-9s %8s%s\n", mark, name, g, mb(a.Size), note)
 	}
 	if hidden > 0 {
 		fmt.Fprintf(m.out, "%d more whose name suggests no mode: incant model search -all\n", hidden)
 	}
-	fmt.Fprintf(m.out, "* installed. Index of %s; add one with incant model add <name>\n", idx.Fetched.Local().Format("2006-01-02 15:04"))
+	fmt.Fprintf(m.out, "* installed. Modes are guessed from names: only the models marked checked are known to run.\nIndex of %s; add one with incant model add <name>\n", idx.Fetched.Local().Format("2006-01-02 15:04"))
 	return nil
 }
 

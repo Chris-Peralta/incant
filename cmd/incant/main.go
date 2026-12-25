@@ -47,7 +47,7 @@ func (o *options) flags(fs *flag.FlagSet) {
 	fs.Float64Var(&o.silence, "trailing-silence", 0.9, "seconds of silence that end an utterance (hotwords, ctc, offline); must exceed the model lookahead")
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
-	fs.Func("switch-margin", "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest; negative starts before it, for a model that stamps tokens after their sound (default: -0.5 for a NeMo model in the ctc mode, else 0.05)", func(s string) error {
+	fs.Func("switch-margin", "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest; negative starts before it, for a model that stamps tokens after their sound (default: -0.5 in the ctc mode, else 0.05)", func(s string) error {
 		v, err := strconv.ParseFloat(s, 64)
 		o.margin = &v
 		return err
@@ -296,11 +296,10 @@ func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Con
 	}
 	// -0.5 is measured on NeMo's streaming CTC, which stamps tokens late.
 	margin := 0.05
-	icefall, _ := filepath.Glob(filepath.Join(dir, "ctc*.onnx"))
 	switch {
 	case o.margin != nil:
 		margin = *o.margin
-	case mode == "ctc" && len(icefall) == 0:
+	case mode == "ctc":
 		margin = -0.5
 	}
 	return recognizer.Config{

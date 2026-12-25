@@ -3,6 +3,7 @@ package recognizer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,4 +208,111 @@ func TestTheWakePhrasesEndIsNotTheReplayMargin(t *testing.T) {
 	if ends[0].StartMs != ends[1].StartMs || ends[0].EndMs != ends[1].EndMs || ends[1].EndMs < ends[1].StartMs {
 		t.Errorf("the wake phrase spans %d-%d ms at margin 0.05, %d-%d ms at -0.5", ends[0].StartMs, ends[0].EndMs, ends[1].StartMs, ends[1].EndMs)
 	}
+}
+
+// TestSwitchesInMidSpeechLoseNothing switches vocabulary twice while the
+// fixture's command is spoken, a quarter of a second apart.
+func TestSwitchesInMidSpeechLoseNothing(t *testing.T) {
+	awake, _ := vocabularies(t)
+	f, err := vocabulary.Load(fixture.Path("vocabulary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := Vocabulary{Seq: 2, Grammar: f.Vocabulary("mixed", awake.Base), Base: awake.Base}
+	for mode, name := range map[string]string{
+		"ctc":     "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
+		"offline": "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			need(t, name)
+			r, err := New(Config{Mode: mode, ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+				Threads: 2, TrailingSilence: 0.9, Int8: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			samples := append(make([]float32, Rate/2), clip(t)...)
+			for at := Rate / 2; at < Rate*3/2; at += Rate / 5 {
+				r.(Restarter).Restart()
+				if err := r.SetVocabulary(awake); err != nil {
+					t.Fatal(err)
+				}
+				var heard []string
+				listen := func(s []float32) {
+					play(t, r, s, func(res Result) {
+						if !res.Rejected {
+							heard = append(heard, res.Text)
+						}
+					})
+				}
+				listen(samples[:at])
+				for i, v := range []Vocabulary{mixed, awake} {
+					if err := r.SetVocabulary(v); err != nil {
+						t.Fatal(err)
+					}
+					listen(samples[at+i*Rate/4 : at+(i+1)*Rate/4])
+				}
+				listen(samples[at+Rate/2:])
+				if len(heard) != 1 || heard[0] != "front pink sun" {
+					t.Errorf("switched %d ms in: heard %q", at*1000/Rate, heard)
+				}
+			}
+		})
+	}
+}
+
+// TestASwitchReportsNoPartialResultAgain switches every tenth of a second
+// while "front pink sun" is said.
+func TestASwitchReportsNoPartialResultAgain(t *testing.T) {
+	r, awake, _ := listener(t)
+	var heard []string
+	for part := range slices.Chunk(clip(t), Rate/10) {
+		if err := r.SetVocabulary(awake); err != nil {
+			t.Fatal(err)
+		}
+		results, err := AcceptAll(r, part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, res := range results {
+			if !res.Final && slices.Contains(heard, res.Text) {
+				t.Errorf("%q is reported again", res.Text)
+			}
+			heard = append(heard, res.Text)
+		}
+	}
+	if len(heard) == 0 || heard[len(heard)-1] != "front pink sun" {
+		t.Errorf("heard %q", heard)
+	}
+}
+
+// TestSpeechFromBeforeWakingIsNotRun wakes, without the wake phrase,
+// once "front pink sun" is said, before its end is heard.
+func TestSpeechFromBeforeWakingIsNotRun(t *testing.T) {
+	r, awake, asleep := listener(t)
+	if err := r.SetVocabulary(asleep); err != nil {
+		t.Fatal(err)
+	}
+	samples := clip(t)
+	unheard := func(res Result) { t.Errorf("heard %+v", res) }
+	play(t, r, samples[:Rate*3/2], unheard)
+	if err := r.SetVocabulary(awake); err != nil {
+		t.Fatal(err)
+	}
+	play(t, r, samples[Rate*3/2:], unheard)
+}
+
+// listener is the default model, with the margin it is used with.
+func listener(t *testing.T) (r Recognizer, awake, asleep Vocabulary) {
+	t.Helper()
+	const name = "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"
+	need(t, name)
+	r, err := New(Config{Mode: "ctc", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+		Threads: 1, TrailingSilence: 0.9, SwitchMargin: -0.5, FrontEnd: "normalize"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	awake, asleep = vocabularies(t)
+	return r, awake, asleep
 }

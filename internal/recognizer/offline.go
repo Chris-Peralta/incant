@@ -54,48 +54,30 @@ func offlineModel(dir string, threads int, int8 bool) (m sherpa.OfflineModelConf
 }
 
 // offlineEngines decodes each endpointed utterance whole, with a
-// non-streaming model. A CTC model decodes against the vocabulary's graph,
-// as in the ctc mode, and a transducer whose tokenizer is known hears the
-// vocabulary's words as hotwords: each needs a recognizer per vocabulary.
+// non-streaming model other than a CTC one (newCTC). A transducer whose
+// tokenizer is known hears the vocabulary's words as hotwords, which needs
+// a recognizer per vocabulary.
 // Other models decode freely, with one recognizer for every vocabulary.
 // Either way the words must then match a template.
 type offlineEngines struct {
 	cfg      Config
 	model    sherpa.OfflineModelConfig
-	kind     offlineKind
 	hotwords bool
 
 	mu   sync.Mutex
 	free *sherpa.OfflineRecognizer
 }
 
-func newOfflineEngines(cfg Config, tv *tokens.Vocab) (*offlineEngines, error) {
-	m, kind, err := offlineModel(cfg.ModelDir, cfg.Threads, cfg.Int8)
-	if err != nil {
-		return nil, err
-	}
+func newOfflineEngines(cfg Config, m sherpa.OfflineModelConfig, kind offlineKind, tv *tokens.Vocab) *offlineEngines {
 	transducer := kind == offlineTransducer
-	o := &offlineEngines{cfg: cfg, model: m, kind: kind, hotwords: transducer && tv.Exact}
+	o := &offlineEngines{cfg: cfg, model: m, hotwords: transducer && tv.Exact}
 	if transducer && !tv.Exact && cfg.Log != nil {
 		cfg.Log("the offline mode decodes %s freely: without its sentencepiece model (bpe.model, or -bpe-model) hotwords would be split unlike the model splits them", cfg.ModelDir)
 	}
-	return o, nil
+	return o
 }
 
 func (o *offlineEngines) build(cfg Config, v Vocabulary, m *grammar.Matcher, tv *tokens.Vocab, dir string) (decoder, bool, error) {
-	if o.kind == offlineCtc {
-		path, cached, err := ctcGraph(cfg, v, m, tv, dir)
-		if err != nil {
-			return nil, false, err
-		}
-		c := o.config()
-		c.CtcFstDecoderConfig = sherpa.OfflineCtcFstDecoderConfig{Graph: path, MaxActive: 3000}
-		rec := sherpa.NewOfflineRecognizer(&c)
-		if rec == nil {
-			return nil, false, fmt.Errorf("cannot load %s", cfg.ModelDir)
-		}
-		return offline{rec: rec, blank: "<blk>"}, cached, nil
-	}
 	if !o.hotwords {
 		o.mu.Lock()
 		defer o.mu.Unlock()
@@ -150,12 +132,20 @@ func (o *offlineEngines) release() {
 // offline decodes a segment only once it ends.
 type offline struct {
 	rec    *sherpa.OfflineRecognizer
-	shared bool   // with other vocabularies, so not closed with one
-	blank  string // a CTC model's blank, which sherpa's graph decoding keeps
+	shared bool // with other vocabularies, so not closed with one
 }
 
-func (o offline) newStream() segment { return &offlineSegment{rec: o.rec, blank: o.blank} }
+func (o offline) newStream() segment { return &offlineSegment{decode: o.decode} }
 func (offline) partials() bool       { return false }
+
+func (o offline) decode(audio []float32) hypothesis {
+	st := sherpa.NewOfflineStream(o.rec)
+	defer sherpa.DeleteOfflineStream(st)
+	st.AcceptWaveform(Rate, audio)
+	o.rec.Decode(st)
+	res := st.GetResult()
+	return hypothesis{text: grammar.Normalize(res.Text), times: res.Timestamps}
+}
 
 func (o offline) close() {
 	if !o.shared {
@@ -163,10 +153,10 @@ func (o offline) close() {
 	}
 }
 
+// offlineSegment keeps a segment's audio to decode it whole.
 type offlineSegment struct {
-	rec   *sherpa.OfflineRecognizer
-	blank string
-	audio []float32
+	decode func(audio []float32) hypothesis
+	audio  []float32
 }
 
 func (s *offlineSegment) accept(samples []float32) { s.audio = append(s.audio, samples...) }
@@ -177,26 +167,9 @@ func (s *offlineSegment) heard() hypothesis        { return hypothesis{} }
 // hear words in it.
 func (s *offlineSegment) end(skip, silent int64) func() hypothesis {
 	keep := max(int64(len(s.audio))-silent+int64(offlineTail*Rate), 0)
-	audio, rec, blank := s.audio[min(skip, keep):min(keep, int64(len(s.audio)))], s.rec, s.blank
-	return func() hypothesis {
-		st := sherpa.NewOfflineStream(rec)
-		defer sherpa.DeleteOfflineStream(st)
-		st.AcceptWaveform(Rate, audio)
-		rec.Decode(st)
-		res := st.GetResult()
-		if blank == "" || len(res.Timestamps) != len(res.Tokens) {
-			return hypothesis{text: grammar.Normalize(res.Text), times: res.Timestamps}
-		}
-		var text strings.Builder
-		var times []float32
-		for i, t := range res.Tokens {
-			if t != blank {
-				text.WriteString(strings.ReplaceAll(t, "▁", " "))
-				times = append(times, res.Timestamps[i])
-			}
-		}
-		return hypothesis{text: grammar.Normalize(text.String()), times: times}
-	}
+	audio := s.audio[min(skip, keep):min(keep, int64(len(s.audio)))]
+	decode := s.decode
+	return func() hypothesis { return decode(audio) }
 }
 
 const offlineTail = 0.1
@@ -205,18 +178,17 @@ func (s *offlineSegment) reset() { s.audio = nil }
 func (s *offlineSegment) close() {}
 
 func newOffline(cfg Config) (Recognizer, error) {
+	m, kind, err := offlineModel(cfg.ModelDir, cfg.Threads, cfg.Int8)
+	if err != nil {
+		return nil, err
+	}
+	if kind == offlineCtc {
+		return newCTC(cfg)
+	}
 	tv, err := loadVocab(cfg)
 	if err != nil {
 		return nil, err
 	}
-	o, err := newOfflineEngines(cfg, tv)
-	if err != nil {
-		return nil, err
-	}
-	a, err := newASR(cfg, o.build, o.release)
-	if err != nil {
-		return nil, err
-	}
-	a.spells = o.kind == offlineCtc
-	return a, nil
+	o := newOfflineEngines(cfg, m, kind, tv)
+	return newASR(cfg, o.build, o.release)
 }

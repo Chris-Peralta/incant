@@ -6,8 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,51 +31,50 @@ type Vocabulary struct {
 
 // key identifies the content of a vocabulary, ignoring Seq and every
 // name, so a reused vocabulary reuses its compiled recognizer however
-// its grammars are named: a grammar is known by its place among those
-// heard. Tags change nothing of what is built, so they are left out. JSON
-// writes map keys sorted.
+// its grammars are named. JSON writes map keys sorted.
 func (v Vocabulary) key() string {
-	parts := []any{untagged(v.Grammar), v.Base}
+	v = v.placed()
+	parts := []any{v.Grammar, v.Base}
 	if v.Asleep {
 		parts = []any{"asleep", v.Base}
 	} else if len(v.Listen) > 0 {
-		heard := v.heard()
-		place := func(n string) int { return slices.Index(heard, n) }
-		var grammars []any
-		for _, n := range heard {
-			g := untagged(v.Client[n])
-			uses := make([]int, len(g.Uses))
-			for i, u := range g.Uses {
-				uses[i] = place(u)
-			}
-			g.Uses = nil
-			grammars = append(grammars, []any{g, uses})
-		}
-		listen := make([]int, len(v.Listen))
-		for i, n := range v.Listen {
-			listen[i] = place(n)
-		}
-		parts = []any{listen, grammars, v.Base}
+		parts = []any{v.Listen, v.Client, v.Base}
 	}
 	b, _ := json.Marshal(parts)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
-// untagged is g without its tags.
-func untagged(g grammar.Grammar) grammar.Grammar {
-	g.Templates = slices.Clone(g.Templates)
-	for i := range g.Templates {
-		g.Templates[i].When = nil
-	}
-	g.Rules = maps.Clone(g.Rules)
-	for name, alts := range g.Rules {
-		alts = slices.Clone(alts)
-		for i := range alts {
-			alts[i].When = nil
+// placed is v with only the grammars heard, each named by its place among
+// them, and no other names.
+func (v Vocabulary) placed() Vocabulary {
+	heard := v.heard()
+	place := func(names []string) (out []string) {
+		for _, n := range names {
+			out = append(out, strconv.Itoa(slices.Index(heard, n)))
 		}
-		g.Rules[name] = alts
+		return out
 	}
-	return g
+	client := map[string]grammar.Grammar{}
+	for i, n := range heard {
+		g := v.Client[n]
+		g.Uses = place(g.Uses)
+		client[strconv.Itoa(i)] = g
+	}
+	v.Client, v.Listen, v.Name = client, place(v.Listen), ""
+	return v
+}
+
+// placedTags are the tags on by the names placed gives v's grammars, or
+// nil when on is.
+func (v Vocabulary) placedTags(on map[string][]string) map[string][]string {
+	if on == nil {
+		return nil
+	}
+	placed := map[string][]string{"": on[""]}
+	for i, n := range v.heard() {
+		placed[strconv.Itoa(i)] = on[n]
+	}
+	return placed
 }
 
 // heard are the grammars listened with and those they use, in order.
@@ -186,10 +185,11 @@ type Warmer interface {
 }
 
 // Tagger is implemented by recognizers that prefer what is on, as
-// grammar.Matcher's Switched has it, to what is off: every tag is on
+// grammar.Matcher's Switched has it, to what is off, or, with a CTC model,
+// hear what is off only when nothing that is on was said: every tag is on
 // until told. What only something off matches is not rejected, as it may
-// be on once its turn comes. It is told on the goroutine that listens,
-// and builds nothing.
+// be on once its turn comes. It is told on the goroutine that listens, and builds nothing: speech being
+// said is heard again from its start.
 type Tagger interface {
 	SetTags(on map[string][]string)
 }
@@ -292,7 +292,7 @@ func New(cfg Config) (Recognizer, error) {
 	case "hotwords":
 		return newASR(cfg, hotwordsEngine, nil)
 	case "ctc":
-		return newASR(cfg, ctcEngine, nil)
+		return newCTC(cfg)
 	case "offline":
 		return newOffline(cfg)
 	case "kws":

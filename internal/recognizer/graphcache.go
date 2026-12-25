@@ -55,39 +55,40 @@ func (c graphCache) key(cfg Config, v Vocabulary, garbage, free float32) string 
 
 func (c graphCache) path(key string) string { return filepath.Join(c.dir, key+".fst") }
 
-// get is the path of key's graph when it is cached, marked as used now.
-func (c graphCache) get(key string) (string, bool) {
+// get is key's graph when it is cached, marked as used now.
+func (c graphCache) get(key string) (*searchGraph, bool) {
 	p := c.path(key)
 	now := time.Now()
 	if os.Chtimes(p, now, now) != nil {
-		return "", false
+		return nil, false
 	}
-	return p, true
+	g, err := readSearchGraph(p)
+	return g, err == nil
 }
 
-// put caches g as key's graph and returns its path. Another process
-// may be writing the same graph: each writes its own file, and the last
-// rename wins with the same content.
-func (c graphCache) put(key string, g *fst) (string, error) {
+// put caches g as key's graph. Another process may be writing the same
+// graph: each writes its own file, and the last rename wins with the same
+// content.
+func (c graphCache) put(key string, g *searchGraph) error {
 	if err := os.MkdirAll(c.dir, 0o755); err != nil {
-		return "", err
+		return err
 	}
 	tmp, err := os.CreateTemp(c.dir, key+".*.tmp")
 	if err != nil {
-		return "", err
+		return err
 	}
 	tmp.Close()
 	if err := g.writeFile(tmp.Name()); err != nil {
 		os.Remove(tmp.Name())
-		return "", err
+		return err
 	}
 	p := c.path(key)
 	if err := os.Rename(tmp.Name(), p); err != nil {
 		os.Remove(tmp.Name())
-		return "", err
+		return err
 	}
 	c.prune()
-	return p, nil
+	return nil
 }
 
 // prune removes all but the keep graphs used last, and temporary files

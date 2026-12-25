@@ -28,11 +28,20 @@ type segment interface {
 	close()
 }
 
+// tagSegment is a segment that hears nothing said only with tags that are
+// off, by the grammars' places (Vocabulary.placedTags). Every tag is on
+// until told.
+type tagSegment interface {
+	segment
+	setTags(on map[string][]string)
+}
+
 // hypothesis is decoded text, with token times in seconds from the
 // start of its segment, when the model gives them.
 type hypothesis struct {
 	text  string
 	times []float32
+	every func() hypothesis // with every tag on; nil when it hears the same
 }
 
 // online decodes with a streaming model as audio arrives.

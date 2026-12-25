@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Chris-Peralta/incant/internal/recognizer"
+	"github.com/Chris-Peralta/incant/internal/scorer"
 )
 
 // The models chosen when the config names none, if installed: the
@@ -17,6 +20,13 @@ const (
 	defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 	vadName          = "silero_vad.onnx"
 )
+
+// checked are the models measured with commands or dictation.
+var checked = append([]string{
+	defaultModel, defaultDictation,
+	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000",
+	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
+}, offlineChecked...)
 
 // offlineChecked are the offline mode's checked models, which its
 // compatibility checks decode with.
@@ -39,11 +49,12 @@ type model struct {
 	modes []string
 	mode  string
 	size  int64
+	why   error // it is no CTC model Incant can run, if it looks like one
 }
 
 // layoutFiles name what a layout needs, for a refusal.
 var layoutFiles = map[string]string{
-	"ctc":        "model*.onnx or ctc*.onnx, and tokens.txt",
+	"ctc":        "model*.onnx of a NeMo CTC model, and tokens.txt",
 	"transducer": "encoder*.onnx, decoder*.onnx, joiner*.onnx and tokens.txt",
 	"moonshine":  "preprocess*.onnx, encode*.onnx, uncached_decode*.onnx, cached_decode*.onnx and tokens.txt, or encoder_model.ort, decoder_model_merged.ort and tokens.txt",
 }
@@ -69,7 +80,7 @@ func readModel(path string) model {
 	lower := strings.ToLower(m.name)
 	streaming := strings.Contains(lower, "streaming") && !strings.Contains(lower, "non-streaming")
 	switch {
-	case !file("tokens.txt") || file("voices.bin"): // a TTS model has voices
+	case !file("tokens.txt"):
 	case strings.Contains(lower, "kws"):
 		m.layout, m.modes = "kws", []string{"kws"}
 	case has("encoder") && has("decoder") && has("joiner"):
@@ -77,10 +88,20 @@ func readModel(path string) model {
 	case has("preprocess") && has("encode") && has("uncached_decode") && has("cached_decode"),
 		file("encoder_model.ort") && file("decoder_model_merged.ort"):
 		m.layout, m.modes = "moonshine", []string{"offline", "dictation"}
-	case has("model") && !streaming:
-		m.layout, m.modes = "ctc", []string{"ctc", "offline"}
-	case has("model"), has("ctc"): // ctc*.onnx: an icefall Zipformer CTC model
-		m.layout, m.modes = "ctc", []string{"ctc"}
+	case has("model"):
+		var info scorer.Info
+		p, err := recognizer.CTCModel(path, true)
+		if err == nil {
+			info, err = scorer.Describe(p)
+		}
+		switch {
+		case err != nil:
+			m.why = err
+		case info.Streaming:
+			m.layout, m.modes = "ctc", []string{"ctc"}
+		default:
+			m.layout, m.modes = "ctc", []string{"offline"}
+		}
 	}
 	switch {
 	case len(m.modes) == 1:
@@ -112,8 +133,12 @@ func diskSize(path string) int64 {
 // else the one its name or layout picks.
 func (m model) commandMode(mode string) (string, error) {
 	if m.layout == "unknown" || m.layout == "vad" {
-		return "", fmt.Errorf("incant %s has no mode for %s, which a newer Incant may run: a command model has %s; a transducer (%s) or Moonshine (%s)",
-			version, m.path, layoutFiles["ctc"], layoutFiles["transducer"], layoutFiles["moonshine"])
+		why := ""
+		if m.why != nil {
+			why = fmt.Sprintf(" (%v)", m.why)
+		}
+		return "", fmt.Errorf("incant %s has no mode for %s, which a newer Incant may run%s: a command model has %s; a transducer (%s) or Moonshine (%s)",
+			version, m.path, why, layoutFiles["ctc"], layoutFiles["transducer"], layoutFiles["moonshine"])
 	}
 	can := slices.DeleteFunc(slices.Clone(m.modes), func(s string) bool { return !slices.Contains(commandModes, s) })
 	switch {

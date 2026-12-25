@@ -8,5 +8,7 @@ github.com/k2-fsa/sherpa-onnx-go-windows/v2 v2.0.4 h1:adG6n5TKRBVWX1lcUFwq74ytrx
 github.com/k2-fsa/sherpa-onnx-go-windows/v2 v2.0.4/go.mod h1:4T8q8/N4uaTxf7acMYaJrafG69HJRdlDRDstAODHz2Q=
 github.com/k2-fsa/sherpa-onnx-go/v2 v2.0.4 h1:E2mKpeF6JtkOgMAThzwHnglap1zXOzePbeppY/Ma51I=
 github.com/k2-fsa/sherpa-onnx-go/v2 v2.0.4/go.mod h1:z20ScY/1Vuj/zAWC9wsTVKxsKf13kakUVBU8ynYPzLo=
+github.com/yalue/onnxruntime_go v1.32.1 h1:bjvmp0ONztctKBOkaU6hgphVoKPH3GTZAJvFfPHdtcI=
+github.com/yalue/onnxruntime_go v1.32.1/go.mod h1:b4X26A8pekNb1ACJ58wAXgNKeUCGEAQ9dmACut9Sm/4=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

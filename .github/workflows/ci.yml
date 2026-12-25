@@ -24,6 +24,22 @@ jobs:
       # Incant's own measurement directory, rendered clean and scored
       # against its gates by the tools a command set measures with.
       - run: tools/measure.sh testdata/minimal commands
+  # Linux on ARM: the tests, and the built engine decoding a clip.
+  linux-arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - uses: actions/cache@v4
+        with:
+          path: testdata/external/models
+          key: models-${{ hashFiles('tools/fetch-testdata/manifest.txt') }}
+      - run: tools/fetch-testdata/fetch.sh models
+      - run: tools/check.sh
+      - run: tools/build-dist.sh
+      - run: tools/smoke-dist.sh
   # The daemon and relay packages on Windows: a detached daemon
   # listening on a Unix socket, a client connecting to it, and the
   # socket's directory admitting no other user. The recognizer, whose

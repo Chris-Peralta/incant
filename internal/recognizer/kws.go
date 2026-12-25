@@ -35,12 +35,9 @@ func newKWS(cfg Config) (*kws, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := modelConfig(cfg)
+	m, err := transducerConfig(cfg)
 	if err != nil {
 		return nil, err
-	}
-	if m.Transducer.Encoder == "" {
-		return nil, fmt.Errorf("kws needs a transducer model, %s is not one", cfg.ModelDir)
 	}
 	// The spotter needs some keyword at creation; streams replace it.
 	placeholder, err := tv.Encode("hello")

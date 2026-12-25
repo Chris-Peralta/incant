@@ -151,6 +151,15 @@ Not all models will be tested are guaranteed to work with all clients.
 The above models are streaming models which will send partial responses
 (see protocol.md).
 
+These command models have been tested:
+
+- `sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms`
+- `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000`, and its `-int8` build
+- `sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8`
+- `sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27`
+
+Other NeMo CTC models may work. CTC models of other kinds will not run.
+
 ## Linux
 
 Incant records from the default input of PipeWire, PulseAudio or ALSA.
@@ -252,6 +261,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 - [Sherpa-ONNX Go bindings](https://github.com/k2-fsa/sherpa-onnx-go) (Apache-2.0):
   the recognizer, keyword spotter, VAD and the TTS used to make test audio.
+- [onnxruntime_go](https://github.com/yalue/onnxruntime_go) (MIT): runs CTC models on
+  the ONNX Runtime library that Sherpa-ONNX ships.
 - [malgo](https://github.com/gen2brain/malgo): microphone capture through
   [miniaudio](https://miniaud.io/), with nothing to install at build time.
 - [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys): the daemon's platform calls.
@@ -261,7 +272,7 @@ sha256sum -c --ignore-missing SHA256SUMS
   memory. `incant connect -dictation-model none` turns it off.
 - Offline models, optional, for the offline mode (above), and fetched
   for its tests: [Parakeet TDT CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)
-  (NVIDIA, CC BY 4.0; transducer int8 export by sherpa-onnx) and
+  (NVIDIA, CC BY 4.0; CTC exports and transducer int8 export by sherpa-onnx) and
   [Moonshine](https://github.com/moonshine-ai/moonshine) tiny (MIT;
   quantized export by sherpa-onnx).
 - [Silero VAD](https://github.com/snakers4/silero-vad) model: endpointing for the open-vocabulary, CTC and offline modes,
