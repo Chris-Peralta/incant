@@ -104,11 +104,9 @@ type engine struct {
 	mic        microphone // nil with file input
 	stopSource context.CancelFunc
 	samples    <-chan []float32
-	// answerBy ends the wait for phrases sent as requests: until the
-	// owner answers every one, or this passes, audio waits, so speech
-	// after a command that switches grammars is heard with what it
-	// switched to.
-	answerBy   time.Time
+	// answerHold is how long audio waits for the answer to a phrase, so
+	// speech after a command that switches grammars is heard with what
+	// it switched to.
 	answerHold time.Duration
 	muted      bool
 	pushToTalk bool
@@ -158,7 +156,7 @@ type buildResult struct {
 }
 
 func newEngine(logger *log.Logger) *engine {
-	return &engine{logger: logger, base: base.Default(), logWords: true, hungAfter: 30 * time.Second, answerHold: 2 * time.Second,
+	return &engine{logger: logger, base: base.Default(), logWords: true, hungAfter: 30 * time.Second, answerHold: time.Second,
 		stores: map[string]*clientStore{}, parsers: map[string]*parser{}, builds: make(chan buildResult, 1),
 		overlapsSeen: map[string]bool{}, overlapsSent: map[string]bool{}, overlapsFound: make(chan overlapsResult, 1)}
 }
@@ -1386,12 +1384,21 @@ func (e *engine) hear(s []float32) {
 // dropped first.
 const maxHeld = 30
 
-// awaitingAnswer says audio waits for an owner's answer to a phrase.
+// awaitingAnswer says audio waits for the answer to a phrase. Each has a
+// wait of its own: one may be of a command whose prompt a later one answers.
 func (e *engine) awaitingAnswer() bool {
-	if !time.Now().Before(e.answerBy) {
-		return false
+	now := time.Now()
+	for _, o := range e.hearingOwners() {
+		if o.hung {
+			continue
+		}
+		for _, p := range o.pending {
+			if now.Before(p.holdUntil) {
+				return true
+			}
+		}
 	}
-	return slices.ContainsFunc(e.hearingOwners(), func(o *session) bool { return !o.hung && len(o.pending) > 0 })
+	return false
 }
 
 // drain gives the recognizer the audio held, unless it is still held,

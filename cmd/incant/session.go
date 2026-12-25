@@ -35,9 +35,10 @@ type session struct {
 }
 
 type pendingPhrase struct {
-	words string // the phrase as the log may hold it
-	sent  time.Time
-	chain *chainSend
+	words     string // the phrase as the log may hold it
+	sent      time.Time
+	holdUntil time.Time // when audio stops waiting for its answer
+	chain     *chainSend
 }
 
 func newSession(conn *protocol.Conn, identity string, trusted bool) *session {

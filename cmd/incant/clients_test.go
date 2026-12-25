@@ -450,6 +450,83 @@ func TestAChainsRunWaitsForAnEarlierUtterancesRunToItsClient(t *testing.T) {
 	}
 }
 
+func TestOneClientsPromptHoldsNoSpeechOnceAnotherAnswers(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	emacs.e.answerHold = time.Millisecond
+	emacs.say(rec, "chuck air") // its command waits on the user
+	if got := phrases(t, emacs.backlogged()); len(got) != 1 {
+		t.Fatalf("emacs got %+v", got)
+	}
+	time.Sleep(5 * time.Millisecond)
+	emacs.e.answerHold = time.Hour
+	emacs.say(rec, "focus browser")
+	if got := phrases(t, computer.backlogged()); len(got) != 1 {
+		t.Fatalf("the computer got %+v", got)
+	}
+	emacs.say(rec, "focus terminal")
+	if got := phrases(t, computer.received()); len(got) != 0 {
+		t.Fatalf("before the answer: %+v", got)
+	}
+	computer.answer(0)
+	if got := phrases(t, computer.received()); len(got) != 1 || got[0].Text != "focus terminal" {
+		t.Errorf("after the answer: %+v", got)
+	}
+}
+
+func TestSpeechWaitsForEachRunOfAChain(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	emacs.e.answerHold = time.Hour
+	emacs.say(rec, "chuck air then focus browser")
+	emacs.backlogged()
+	emacs.say(rec, "focus terminal")
+	emacs.answer(0)
+	if got := phrases(t, computer.backlogged()); len(got) != 1 || got[0].Text != "focus browser" {
+		t.Fatalf("the chain's second run: %+v", got)
+	}
+	computer.answer(0)
+	if got := phrases(t, computer.received()); len(got) != 1 || got[0].Text != "focus terminal" {
+		t.Errorf("after the chain: %+v", got)
+	}
+}
+
+func TestALateRunOfAnEarlierChainEndsNoWaitForALaterPhrase(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	emacs.e.answerHold = time.Millisecond
+	emacs.say(rec, "chuck air then focus browser")
+	time.Sleep(5 * time.Millisecond)
+	emacs.e.answerHold = time.Hour
+	emacs.say(rec, "take air")
+	if got := phrases(t, emacs.backlogged()); len(got) != 2 {
+		t.Fatalf("emacs got %+v", got)
+	}
+	emacs.answer(0)
+	if got := phrases(t, computer.backlogged()); len(got) != 1 || got[0].Text != "focus browser" {
+		t.Fatalf("the chain's second run: %+v", got)
+	}
+	computer.answer(0)
+	emacs.say(rec, "chuck air")
+	if got := phrases(t, emacs.received()); len(got) != 0 {
+		t.Fatalf("before the answer to the later phrase: %+v", got)
+	}
+	emacs.answer(1)
+	if got := phrases(t, emacs.received()); len(got) != 1 || got[0].Text != "chuck air" {
+		t.Errorf("after it: %+v", got)
+	}
+}
+
+func TestSpeechWaitsNoLongerForAClientThatLeft(t *testing.T) {
+	emacs, computer, rec := referenceClients(t)
+	emacs.e.answerHold = time.Hour
+	emacs.say(rec, "chuck air")
+	emacs.e.left(emacs.s)
+	computer.settle()
+	computer.received()
+	computer.say(rec, "focus terminal")
+	if got := phrases(t, computer.received()); len(got) != 1 {
+		t.Errorf("after emacs left, the computer got %+v", got)
+	}
+}
+
 func TestLimitsAndGlobalOrderAreReadAgainWithoutARestart(t *testing.T) {
 	emacs, computer, _ := referenceClients(t)
 	c := emacs.e.config

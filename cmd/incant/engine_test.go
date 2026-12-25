@@ -834,6 +834,36 @@ func TestALateAnswerToAnEarlierPhraseKeepsSpeechWaitingForTheLast(t *testing.T) 
 	}
 }
 
+func TestAnAnswerInAPromptEndsTheWaitThoughThePromptsCommandWaits(t *testing.T) {
+	rec := &fakeRecognizer{built: map[string]bool{}}
+	c := newClient(t, rec)
+	c.initialize(protocol.InitializeParams{})
+	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+	c.e.answerHold = time.Millisecond
+	prompt := c.heard(rec, "chuck air", false) // its command waits on the user
+	time.Sleep(5 * time.Millisecond)
+	c.e.answerHold = time.Hour
+	for range 2 {
+		inside := c.heard(rec, "take air", false)
+		if !slices.Equal(methods(inside), []string{"phrase"}) {
+			t.Fatalf("said in the prompt: %v", methods(inside))
+		}
+		if got := c.heard(rec, "chuck air", false); len(got) != 0 {
+			t.Fatalf("before the answer: %v", methods(got))
+		}
+		c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: inside[0].ID, Result: json.RawMessage(`null`)})
+		next := c.received()
+		if !slices.Equal(methods(next), []string{"phrase"}) {
+			t.Fatalf("after the answer: %v", methods(next))
+		}
+		c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: next[0].ID, Error: &protocol.Error{Code: 1, Message: "refused"}})
+	}
+	c.e.handle(c.s, protocol.Message{JSONRPC: "2.0", ID: prompt[0].ID, Result: json.RawMessage(`null`)})
+	if got := c.heard(rec, "chuck air", false); !slices.Equal(methods(got), []string{"phrase"}) {
+		t.Errorf("once the prompt closed: %v", methods(got))
+	}
+}
+
 func TestParseNamesTheTemplateARejectionCameClosestTo(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)

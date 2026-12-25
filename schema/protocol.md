@@ -431,11 +431,12 @@ nothing to run replies at once. The client of `incant stdio
 until it sends `initialize`. This is because its standard input may be
 carrying audio, so it has no way to reply.
 
-Speech after a phrase waits until every phrase sent has been answered,
-but for at most 2 seconds after the last one. A command that switches
-grammars sends `setContext` or `set` `focused` before its reply, so the
-speech after it is heard with the new grammars. If a command waits on
-the user, the speech is heard once the wait ends. The speech is held,
+Speech after a phrase waits until that phrase has been answered, but for
+at most 1 second after it was sent. A phrase unanswered for longer, as of
+a command that waits on the user, holds up nothing more. A command that
+switches grammars sends `setContext` or `set` `focused` before its reply,
+so the speech after it is heard with the new grammars. If a command waits
+on the user, the speech is heard once the wait ends. The speech is held,
 not dropped.
 
 ### state

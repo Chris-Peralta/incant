@@ -483,8 +483,8 @@ func (e *engine) sendRun(c *chainSend) {
 			return
 		}
 		// As the log may hold it now: input may be no longer secret by its answer.
-		s.pending[id] = pendingPhrase{words: e.words(ph.Text), sent: time.Now(), chain: c}
-		e.answerBy = time.Now().Add(e.answerHold)
+		now := time.Now()
+		s.pending[id] = pendingPhrase{words: e.words(ph.Text), sent: now, holdUntil: now.Add(e.answerHold), chain: c}
 		c.waiting, c.waitID = s, id
 	}
 }
