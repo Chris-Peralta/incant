@@ -28,6 +28,7 @@ type kws struct {
 	streamStart int64
 	fed         int64
 	phraseEnd   int64
+	pausedAt    int64 // nothing before this is heard again
 }
 
 func newKWS(cfg Config) (*kws, error) {
@@ -112,7 +113,7 @@ func (k *kws) SetVocabulary(v Vocabulary) error {
 	if k.phraseEnd > 0 && k.phraseEnd < from {
 		from = k.phraseEnd
 	}
-	replay := k.ring.since(from)
+	replay := k.ring.since(max(from, k.pausedAt))
 	k.streamStart = k.ring.total - int64(len(replay))
 	k.fed, k.phraseEnd = 0, 0
 	_, err = k.feed(replay)
@@ -166,5 +167,12 @@ func (k *kws) Close() error {
 func (k *kws) Restart() {
 	k.ring = newRing(4)
 	k.dither = newDitherer()
-	k.phraseEnd = 0
+	k.phraseEnd, k.pausedAt = 0, 0
+}
+
+func (k *kws) Paused() {
+	k.pausedAt = k.ring.total
+	if k.stream != nil {
+		k.spotter.Reset(k.stream)
+	}
 }

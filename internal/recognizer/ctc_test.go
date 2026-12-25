@@ -130,7 +130,7 @@ func TestCtcGraphAcceptsPhrasesFreely(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestCtcGraphTakesAnySpeechInDictationMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, 8, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, 8, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestCtcGraphChainsCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestCtcGraphEndsDictationBeforeACommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestCtcGraphReadsARepeatedTokenAcrossAJoinOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, 4, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, 4, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestCtcGraphReadsARepeatedTokenAcrossWordsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	const garbage = 100
-	g, err := buildCtcGraph(m.Graph(), tv, garbage, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, garbage, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestCtcGraphTakesWildcards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rg, err := buildCtcGraph(repeats.Graph(), tv, garbage, 2)
+	rg, err := buildCtcGraph(repeats.Graph(), tv, garbage, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestCtcGraphTakesWildcards(t *testing.T) {
 	if c := rg.cost(frames(t, tv, "spell done")); c < garbage {
 		t.Errorf("no letters: cost %v, want garbage", c)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, garbage, 2)
+	g, err := buildCtcGraph(m.Graph(), tv, garbage, 0, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

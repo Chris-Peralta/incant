@@ -49,8 +49,8 @@ func fileHash(p string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
-func (c graphCache) key(cfg Config, v Vocabulary, garbage, free float32) string {
-	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%g\x00%g", built(cfg), v.key(), cfg.ModelDir, garbage, free)))
+func (c graphCache) key(cfg Config, v Vocabulary, garbage, entry, free, freeEntry float32) string {
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%g\x00%g\x00%g\x00%g", built(cfg), v.key(), cfg.ModelDir, garbage, entry, free, freeEntry)))
 }
 
 func (c graphCache) path(key string) string { return filepath.Join(c.dir, key+".fst") }

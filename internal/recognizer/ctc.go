@@ -225,20 +225,20 @@ func (c *ctcSegment) close() {
 // ctcGraph returns v's CTC decoding graph, built unless an earlier build
 // cached it (cached).
 func ctcGraph(cfg Config, v Vocabulary, tv *tokens.Vocab) (g *searchGraph, cached bool, err error) {
-	garbage := cfg.GarbageCost
+	garbage, entry, freeEntry := cfg.GarbageCost, float32(0), float32(0)
 	if !v.literalOnly() {
 		// Awake, a false command is cheap and a dropped one is not; asleep,
 		// a false wake re-enables editing, so the wake graph keeps the
-		// stricter cost.
-		garbage = cfg.AwakeGarbageCost
-		if garbage == 0 {
-			garbage = 8
-		}
+		// stricter cost. A token of other speech costs what a dictated one
+		// does, or long speech would be heard as "say ...".
+		garbage = cmp.Or(cfg.AwakeGarbageCost, 2)
+		entry = cmp.Or(cfg.AwakeGarbageEntry, 10)
+		freeEntry = cmp.Or(cfg.FreeEntry, 7)
 	}
 	cache := graphCache{dir: cfg.GraphCache, keep: cmp.Or(cfg.GraphCacheKeep, 4)}
 	var key string
 	if cfg.GraphCache != "" {
-		key = cache.key(cfg, v, garbage, cfg.FreeCost)
+		key = cache.key(cfg, v, garbage, entry, cfg.FreeCost, freeEntry)
 		if g, ok := cache.get(key); ok {
 			return g, true, nil
 		}
@@ -249,7 +249,7 @@ func ctcGraph(cfg Config, v Vocabulary, tv *tokens.Vocab) (g *searchGraph, cache
 		if err != nil {
 			return err
 		}
-		f, err := buildCtcGraph(m.GatedGraph(), tv, garbage, cfg.FreeCost)
+		f, err := buildCtcGraph(m.GatedGraph(), tv, garbage, entry, cfg.FreeCost, freeEntry)
 		if err != nil {
 			return err
 		}
@@ -273,10 +273,11 @@ func ctcGraph(cfg Config, v Vocabulary, tv *tokens.Vocab) (g *searchGraph, cache
 // trie whose token states repeat on their own label and may pass through
 // a blank state before the next token. A word's last token state leads
 // into the trie of the state the word reaches. A garbage state accepts
-// any token at garbageCost per frame, so speech that is not a command has
-// somewhere to go. Free states, such as after "say", lead into dictation:
-// any tokens at freeCost per token frame, the first starting a word. A
-// free start state, as in dictation mode, leads there from the root.
+// any token at garbageCost per frame, and garbageEntry once, so speech
+// that is not a command has somewhere to go. Free states, such as after
+// "say", lead into dictation: any tokens at freeCost per token frame, and
+// freeEntry once, the first starting a word. A free start state, as in
+// dictation mode, leads there from the root.
 // Dictation that the chain's ender may end has a loop of its own, which
 // also leads into the trie of the word graph's Ender state, though not on
 // the token it just read, which only a blank repeats. A word reaching a
@@ -291,7 +292,14 @@ func ctcGraph(cfg Config, v Vocabulary, tv *tokens.Vocab) (g *searchGraph, cache
 // A gate of the word graph is an epsilon arc to the hub of the state it
 // leads to, or, where more than words may follow, to a state that leads on
 // as the end of a word does.
-func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost float32) (*fst, error) {
+func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, garbageEntry, freeCost, freeEntry float32) (*fst, error) {
+	// Free text after a command's words costs freeEntry, but not while a
+	// command may be free text alone: that would take the words too.
+	always, dictation := freeStarts(words)
+	charged := make([]bool, len(words.Next))
+	if freeEntry != 0 && !always {
+		words, charged = splitCharged(words)
+	}
 	blank := blankOf(tv) + 1
 	f := newFst()
 	root := f.addState()
@@ -318,9 +326,6 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		if from.state != from.blankState && from.token != to.token {
 			f.addArc(from.state, fstArc{ilabel: to.token, weight: to.cost, next: to.state})
 		}
-	}
-	firstsOf := func(top *node) []*node {
-		return append(slices.Collect(maps.Values(top.children)), top.wild...)
 	}
 	if freeCost == 0 {
 		// Free enough that "say" plus speech beats garbage, costly enough
@@ -479,6 +484,23 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 				slices.ContainsFunc(tries[to].wild, func(n *node) bool { return n.token == token })
 		})
 	}
+	// enter leads to where free text begins at word-graph state s.
+	enter := func(from, to int32, s int) {
+		if !charged[s] {
+			f.addArc(from, fstArc{next: to})
+			return
+		}
+		f.addArc(from, fstArc{weight: freeEntry, next: to})
+		for _, open := range dictation {
+			at := from
+			for _, gate := range open[:len(open)-1] {
+				next := f.addState()
+				f.addArc(at, fstArc{gate: places[gate], next: next})
+				at = next
+			}
+			f.addArc(at, fstArc{gate: places[open[len(open)-1]], next: to})
+		}
+	}
 	leads := func(s int) bool { return len(tries[s].children)+len(tries[s].wild)+len(gates[s]) > 0 }
 	hubs := map[[2]int]int32{} // by word-graph state and the first token each leaves out, or -1
 	var hubAt func(s int, except int32) int32
@@ -508,10 +530,18 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		h, ok := hubs[key]
 		if !ok {
 			h = f.addState()
-			for _, first := range firstsOf(tries[s]) {
-				if first.token != except {
-					f.addArc(h, fstArc{ilabel: first.token, weight: first.cost, next: first.state})
+			lead := func(from int32, firsts []*node) {
+				for _, first := range firsts {
+					if first.token != except {
+						f.addArc(from, fstArc{ilabel: first.token, weight: first.cost, next: first.state})
+					}
 				}
+			}
+			lead(h, slices.Collect(maps.Values(tries[s].children)))
+			if len(tries[s].wild) > 0 {
+				w := f.addState()
+				enter(h, w, s)
+				lead(w, tries[s].wild)
 			}
 			hubs[key] = h
 			pass(h, s, except)
@@ -520,14 +550,41 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 	}
 	pass(root, 0, -1)
 	hub := func(except int32) int32 { return hubAt(words.Command, except) }
+	// wordsAt is hubAt for the words alone, without the free text there.
+	wordHubs := map[[2]int]int32{}
+	var wordsAt func(s int, except int32) int32
+	wordsAt = func(s int, except int32) int32 {
+		if !anyFrom(s, func(to int) bool { return tries[to].children[except] != nil }) {
+			except = -1
+		}
+		key := [2]int{s, int(except)}
+		h, ok := wordHubs[key]
+		if !ok {
+			h = f.addState()
+			wordHubs[key] = h
+			for _, first := range tries[s].children {
+				if first.token != except {
+					f.addArc(h, fstArc{ilabel: first.token, weight: first.cost, next: first.state})
+				}
+			}
+			for _, g := range gates[s] {
+				f.addArc(h, fstArc{gate: g.gate, next: wordsAt(g.to, except)})
+			}
+		}
+		return h
+	}
 	// A one-token word goes on without a blank, as a word's last token
 	// does, but not to a wildcard or, past a gate, to dictation: that would
 	// take a hub per token.
 	for _, x := range exits {
-		if leads(x.to) && !anyFrom(x.to, func(s int) bool {
-			return len(tries[s].wild) > 0 || s != x.to && (words.Free[s] || words.Endable[s])
-		}) {
-			f.addArc(x.one.state, fstArc{next: hubAt(x.to, x.one.token)})
+		if leads(x.to) {
+			to := hubAt
+			if anyFrom(x.to, func(s int) bool {
+				return len(tries[s].wild) > 0 || s != x.to && (words.Free[s] || words.Endable[s])
+			}) {
+				to = wordsAt
+			}
+			f.addArc(x.one.state, fstArc{next: to(x.to, x.one.token)})
 		}
 		if words.Link[x.to] {
 			f.addArc(x.one.state, fstArc{next: hub(x.one.token)})
@@ -591,7 +648,7 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 			return h
 		}
 		for _, n := range from {
-			f.addArc(n.state, fstArc{next: freeHub(n.token)})
+			enter(n.state, freeHub(n.token), n.to)
 		}
 		for id := 0; id < tv.Size(); id++ {
 			label := int32(id + 1)
@@ -631,8 +688,132 @@ func buildCtcGraph(words *grammar.Graph, tv *tokens.Vocab, garbageCost, freeCost
 		if int32(id+1) == blank {
 			continue
 		}
-		f.addArc(root, fstArc{ilabel: int32(id + 1), weight: garbageCost, next: g})
+		f.addArc(root, fstArc{ilabel: int32(id + 1), weight: garbageEntry + garbageCost, next: g})
 		f.addArc(g, fstArc{ilabel: int32(id + 1), weight: garbageCost, next: g})
 	}
 	return f, nil
+}
+
+// splitCharged is words with each state that commands reach both with and
+// without free text before it made two, and the states where free text is
+// the first after a command's words.
+func splitCharged(words *grammar.Graph) (*grammar.Graph, []bool) {
+	n := len(words.Next)
+	starts := make([]bool, n) // of a command, after a separator say
+	ahead := make([]bool, n)  // free text may follow in the same command
+	for s, next := range words.Next {
+		starts[s] = s == 0
+		if len(words.Next[words.Command]) > 0 && !starts[s] {
+			starts[s] = true
+			for w := range words.Next[words.Command] {
+				if _, ok := next[w]; !ok {
+					starts[s] = false
+					break
+				}
+			}
+		}
+		ahead[s] = words.Free[s] || words.Endable[s] || slices.ContainsFunc(slices.Collect(maps.Keys(next)), grammar.IsWildcard)
+	}
+	for changed := true; changed; {
+		changed = false
+		for s, next := range words.Next {
+			for _, to := range next {
+				if !ahead[s] && ahead[to] && !starts[to] {
+					ahead[s], changed = true, true
+				}
+			}
+		}
+	}
+	type mode int
+	const (
+		paid  mode = iota // free text came before, or none can come
+		fresh             // no word of the command yet
+		owed              // words, and no free text
+	)
+	type at struct {
+		s int
+		mode
+	}
+	out := &grammar.Graph{Ender: -1}
+	var charged []bool
+	var from []at
+	ids := map[at]int{}
+	state := func(s int, m mode) int {
+		switch {
+		case starts[s]:
+			m = fresh
+		case !ahead[s]:
+			m = paid
+		}
+		a := at{s, m}
+		id, ok := ids[a]
+		if !ok {
+			id = len(from)
+			ids[a] = id
+			from = append(from, a)
+			charged = append(charged, m == owed)
+			out.Next = append(out.Next, map[string]int{})
+			out.Final = append(out.Final, words.Final[s])
+			out.Free = append(out.Free, words.Free[s])
+			out.Endable = append(out.Endable, words.Endable[s])
+			out.Link = append(out.Link, words.Link[s])
+		}
+		return id
+	}
+	state(0, fresh)
+	out.Command = state(words.Command, fresh)
+	if words.Ender >= 0 {
+		out.Ender = state(words.Ender, fresh)
+	}
+	for i := 0; i < len(from); i++ {
+		for w, to := range words.Next[from[i].s] {
+			m := from[i].mode
+			switch {
+			case grammar.IsWildcard(w):
+				m = paid
+			case m == fresh && !grammar.IsGate(w):
+				m = owed
+			}
+			out.Next[i][w] = state(to, m)
+		}
+	}
+	return out, charged
+}
+
+// freeStarts is whether a command may be nothing but free text, as in
+// dictation, and the gates that must all be open for each that has some.
+func freeStarts(words *grammar.Graph) (always bool, gates [][]string) {
+	alone := func(s int) bool {
+		seen := []int{s}
+		for i := 0; i < len(seen); i++ {
+			s := seen[i]
+			if words.Free[s] || words.Endable[s] || i > 0 && (words.Final[s] || words.Link[s]) {
+				return true
+			}
+			for w, to := range words.Next[s] {
+				if grammar.IsWildcard(w) && !slices.Contains(seen, to) {
+					seen = append(seen, to)
+				}
+			}
+		}
+		return false
+	}
+	var follow func(s int, open []string, past []int)
+	follow = func(s int, open []string, past []int) {
+		if alone(s) {
+			gates = append(gates, open)
+			return
+		}
+		for w, to := range words.Next[s] {
+			if grammar.IsGate(w) && !slices.Contains(past, to) {
+				follow(to, append(slices.Clone(open), w), append(slices.Clone(past), to))
+			}
+		}
+	}
+	follow(0, nil, []int{0})
+	if len(gates) == 1 && len(gates[0]) == 0 {
+		return true, nil
+	}
+	slices.SortFunc(gates, slices.Compare)
+	return false, gates
 }

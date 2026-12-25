@@ -22,8 +22,10 @@ func tagsGrammar() grammar.Grammar {
 			"extra": {{Text: "gizmo", When: []string{"extra"}}},
 			"maybe": {{Text: "[<color>]", When: []string{"color"}}},
 			"prose": {{Text: "<text>", When: []string{"prose"}}},
+			"chat":  {{Text: "<text>", When: []string{"prose"}}, {Text: "goodbye"}},
 		},
 		Templates: []grammar.Template{
+			{ID: "chat", Text: "<chat>", When: []string{"chat"}, Chain: "alone"},
 			{ID: "clear", Text: "shell clear", When: []string{"shell", "clear"}},
 			{ID: "home", Text: "shell home"},
 			{ID: "colored", Text: "<color> <thing>", When: []string{"color"}},
@@ -96,7 +98,7 @@ func TestARuleThatIsOffIsHeardAsIfItWereNotThere(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := buildCtcGraph(m.GatedGraph(), tv, 8, 0)
+		f, err := buildCtcGraph(m.GatedGraph(), tv, 2, 10, 2, 7)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +110,7 @@ func TestARuleThatIsOffIsHeardAsIfItWereNotThere(t *testing.T) {
 		"rinse", "rinse blue red", "call home hello world"}
 	rnd := rand.New(rand.NewPCG(1, 2))
 	heard := map[string]bool{}
-	for _, on := range [][]string{{}, {"extra"}, {"color"}, {"prose"}, {"talk"}, {"clear"}, {"extra", "color"}, {"extra", "color", "prose", "talk", "shell"}} {
+	for _, on := range [][]string{{}, {"extra"}, {"color"}, {"prose"}, {"talk"}, {"clear"}, {"extra", "color"}, {"chat"}, {"chat", "prose"}, {"extra", "color", "prose", "talk", "shell"}} {
 		exact := graph(without(tagsGrammar(), on))
 		if len(exact.gates) > 0 {
 			t.Fatal("a grammar without tags has gates")
@@ -228,7 +230,7 @@ func TestTaggedDictationAfterAnyWordKeepsTheGraphSmall(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := buildCtcGraph(m.GatedGraph(), tv, 8, 0)
+		f, err := buildCtcGraph(m.GatedGraph(), tv, 2, 10, 2, 7)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,7 +352,7 @@ func TestARuleSwitchedInUnbrokenSpeechIsHeardFromThereOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := buildCtcGraph(m.GatedGraph(), tv, 8, 0)
+	f, err := buildCtcGraph(m.GatedGraph(), tv, 2, 10, 2, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +390,7 @@ func TestSwitchingRulesInUnbrokenSpeechKeepsMemorySmall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := buildCtcGraph(m.GatedGraph(), tv, 8, 0)
+	f, err := buildCtcGraph(m.GatedGraph(), tv, 2, 10, 2, 7)
 	if err != nil {
 		t.Fatal(err)
 	}

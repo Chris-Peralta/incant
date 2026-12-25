@@ -177,6 +177,14 @@ type Restarter interface {
 	Restart()
 }
 
+// Pauser is implemented by recognizers that keep audio to hear again. It is
+// told that no audio follows for a while: what was being said is
+// forgotten, and what comes next is new speech. A phrase already ended is
+// still a result.
+type Pauser interface {
+	Paused()
+}
+
 // Warmer is implemented by recognizers that can build a vocabulary's
 // recognizer in the background, ahead of a switch to it, so the switch
 // is immediate.
@@ -245,12 +253,14 @@ type Config struct {
 	// Endpointing for the hotwords, ctc and offline modes.
 	TrailingSilence float32 // seconds of silence that end an utterance after speech
 
-	HotwordsScore    float32 // hotwords
-	KeywordsScore    float32 // kws
-	Threshold        float32 // kws trigger threshold
-	GarbageCost      float32 // ctc: per-token cost of the non-command path while asleep (default 4)
-	AwakeGarbageCost float32 // ctc: the same for vocabularies with slots (default 8)
-	FreeCost         float32 // ctc: per-token cost of dictated words (default 2)
+	HotwordsScore     float32 // hotwords
+	KeywordsScore     float32 // kws
+	Threshold         float32 // kws trigger threshold
+	GarbageCost       float32 // ctc: per-token cost of the non-command path while asleep (default 4)
+	AwakeGarbageCost  float32 // ctc: the same for vocabularies with slots (default 2)
+	AwakeGarbageEntry float32 // ctc: what the same costs once (default 10)
+	FreeCost          float32 // ctc: per-token cost of dictated words (default 2)
+	FreeEntry         float32 // ctc: awake, what dictated words after a command's cost once (default 7)
 
 	// DictationModel is a Parakeet or Moonshine model directory. When set,
 	// dictated words are transcribed by it instead of the command graph.

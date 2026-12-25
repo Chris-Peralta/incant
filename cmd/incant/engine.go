@@ -891,6 +891,7 @@ func (e *engine) relisten() *protocol.Error {
 		e.unheard, e.holding = false, false
 		e.heldAudio, e.heldSamples = nil, 0
 		e.listening, e.listened, e.heardListen = false, "", nil
+		e.paused()
 		return nil
 	}
 	awake := e.vocabulary(names)
@@ -1401,7 +1402,9 @@ func (e *engine) drain() {
 		next := e.heldAudio[0]
 		e.heldAudio = e.heldAudio[1:]
 		e.heldSamples -= len(next)
-		if e.listening {
+		if next == nil {
+			e.paused()
+		} else if e.listening {
 			e.accept(next)
 		}
 	}
@@ -1650,6 +1653,19 @@ func (e *engine) stopInput() {
 		e.stopSource = nil
 	}
 	e.samples = nil
+	if len(e.heldAudio) > 0 {
+		e.heldAudio = append(e.heldAudio, nil) // after what is held
+	} else {
+		e.paused()
+	}
+}
+
+// paused tells the recognizer that no audio follows for now, so that what
+// was being said does not go on, or run, once it does.
+func (e *engine) paused() {
+	if p, ok := e.rec.(recognizer.Pauser); ok {
+		p.Paused()
+	}
 }
 
 // record writes the input to a new WAV file, readable only by the

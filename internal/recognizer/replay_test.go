@@ -316,3 +316,38 @@ func listener(t *testing.T) (r Recognizer, awake, asleep Vocabulary) {
 	awake, asleep = vocabularies(t)
 	return r, awake, asleep
 }
+
+// TestWhatWasSaidBeforeAPauseIsNotHeardAfterIt stops listening partway
+// through "front pink sun", then hears only silence, with a switch of
+// vocabulary and without.
+func TestWhatWasSaidBeforeAPauseIsNotHeardAfterIt(t *testing.T) {
+	r, awake, _ := listener(t)
+	again := awake
+	again.Seq = 3
+	for _, switches := range []bool{true, false} {
+		for at := Rate; at <= 2*Rate; at += Rate / 4 {
+			if err := r.SetVocabulary(awake); err != nil {
+				t.Fatal(err)
+			}
+			var heard []string
+			listen := func(s []float32) {
+				play(t, r, s, func(res Result) { heard = append(heard, res.Text) })
+			}
+			listen(append(make([]float32, Rate/2), clip(t)...)[:at])
+			r.(Pauser).Paused()
+			if switches {
+				if err := r.SetVocabulary(again); err != nil {
+					t.Fatal(err)
+				}
+			}
+			listen(make([]float32, 2*Rate))
+			if len(heard) > 0 {
+				t.Errorf("paused at %d ms, switched %v: heard %q", at*1000/Rate, switches, heard)
+			}
+			listen(clip(t))
+			if len(heard) != 1 || heard[0] != "front pink sun" {
+				t.Errorf("paused at %d ms, switched %v: heard %q afterwards", at*1000/Rate, switches, heard)
+			}
+		}
+	}
+}

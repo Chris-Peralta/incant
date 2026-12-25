@@ -69,6 +69,7 @@ type asr struct {
 	segStart    int64 // stream sample where the current utterance segment begins
 	partial     string
 	phraseEnd   int64 // absolute sample just after the last emitted phrase
+	pausedAt    int64 // nothing before this is heard again
 	asleep      bool  // the vocabulary is
 	replaying   bool  // audio heard before: partial results are of the past, or of a phrase's end
 	// carry is what followed the wake phrase in an utterance decoded
@@ -299,7 +300,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 		apply()
 		a.out.signal()
 	}
-	from, tail := a.speechStart(), a.phraseEnd > 0
+	from, tail := a.speechStart(), a.phraseEnd > a.pausedAt
 	switch {
 	case tail:
 		from = min(a.phraseEnd, a.ring.total)
@@ -307,7 +308,7 @@ func (a *asr) SetVocabulary(v Vocabulary) error {
 		from = a.ring.total
 	}
 	a.asleep = v.Asleep
-	replay := a.ring.since(max(from, a.ring.total-replayLimit*Rate))
+	replay := a.ring.since(max(from, a.pausedAt, a.ring.total-replayLimit*Rate))
 	a.streamStart = a.ring.total - int64(len(replay))
 	a.fed, a.segStart, a.partial = 0, 0, ""
 	a.phraseEnd = 0
@@ -647,6 +648,20 @@ func (a *asr) Restart() {
 	a.carry = nil
 	a.ring = newRing(ringSeconds)
 	a.dither = newDitherer()
-	a.phraseEnd = 0
+	a.phraseEnd, a.pausedAt = 0, 0
 	a.vad.reset()
+}
+
+// Paused forgets the present utterance, but not one that has ended.
+func (a *asr) Paused() {
+	a.pausedAt = a.ring.total
+	a.carry = nil
+	if a.stream != nil {
+		// A stream reset keeps sound it has not decoded yet.
+		a.stream.close()
+		a.stream = a.cur.dec.newStream()
+		a.tagStream()
+		a.streamStart, a.fed, a.segStart, a.partial = a.pausedAt, 0, 0, ""
+		a.vad.reset()
+	}
 }

@@ -175,7 +175,7 @@ func dictationGraph(t *testing.T) ctcDecoder {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := buildCtcGraph(m.Graph(), tv, 8, 0)
+	g, err := buildCtcGraph(m.Graph(), tv, 8, 0, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

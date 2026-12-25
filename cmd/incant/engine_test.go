@@ -28,6 +28,7 @@ import (
 // fakeRecognizer hears what a test says it heard, and counts what it
 // was asked to build.
 type fakeRecognizer struct {
+	pausedAt  []int      // the samples fed when it was told no audio follows
 	mu        sync.Mutex // builds run off the engine's loop
 	built     map[string]bool
 	builds    int
@@ -159,6 +160,8 @@ func (f *fakeRecognizer) Accept(s []float32) ([]recognizer.Result, error) {
 	f.heard = nil
 	return out, nil
 }
+
+func (f *fakeRecognizer) Paused() { f.pausedAt = append(f.pausedAt, f.fed) }
 
 func (f *fakeRecognizer) Close() error {
 	f.mu.Lock()
@@ -851,6 +854,46 @@ func TestParseNamesTheTemplateARejectionCameClosestTo(t *testing.T) {
 	c.ok("parse", protocol.ParseParams{Text: "call bob now"}, &r)
 	if r.Closest != nil || len(r.Commands) != 1 {
 		t.Errorf("call bob now: %+v", r)
+	}
+}
+
+// TestTheRecognizerIsToldWhenListeningStops lest speech cut off then runs
+// once listening goes on.
+func TestTheRecognizerIsToldWhenListeningStops(t *testing.T) {
+	start := func() (*client, *fakeRecognizer) {
+		rec := &fakeRecognizer{built: map[string]bool{}}
+		c := newClient(t, rec)
+		if err := c.e.openMicrophone(&fakeMic{}); err != nil {
+			t.Fatal(err)
+		}
+		c.initialize(protocol.InitializeParams{})
+		c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
+		c.e.audio(make([]float32, 1600))
+		rec.pausedAt = nil
+		return c, rec
+	}
+	c, rec := start()
+	c.ok("set", protocol.SetParams{Muted: ptr(true)}, nil)
+	if !slices.Equal(rec.pausedAt, []int{1600}) {
+		t.Errorf("muted: told at %v", rec.pausedAt)
+	}
+	c, rec = start()
+	c.e.left(c.s)
+	if !slices.Equal(rec.pausedAt, []int{1600}) {
+		t.Errorf("its client gone: told at %v", rec.pausedAt)
+	}
+	// What waits for a build was said before the pause.
+	c, rec = start()
+	c.e.holding = true
+	c.e.audio(make([]float32, 800))
+	c.ok("set", protocol.SetParams{Muted: ptr(true)}, nil)
+	if len(rec.pausedAt) > 0 {
+		t.Errorf("audio held: told at %v, before it is heard", rec.pausedAt)
+	}
+	c.e.holding = false
+	c.e.drain()
+	if !slices.Equal(rec.pausedAt, []int{2400}) {
+		t.Errorf("audio held: told at %v", rec.pausedAt)
 	}
 }
 
