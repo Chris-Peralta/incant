@@ -1750,12 +1750,12 @@ func TestAHungOwnerGetsNoPhraseAndIncantSleepsUntilItAnswers(t *testing.T) {
 func TestAnOwnerWaitingOnTheUserAnswersPingsAndIsNotHung(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}}
 	c := newClient(t, rec)
-	c.e.hungAfter, c.e.answerHold = 100*time.Millisecond, time.Millisecond
+	c.e.hungAfter, c.e.answerHold = time.Second, time.Millisecond
 	c.initialize(protocol.InitializeParams{})
 	c.ok("setGrammar", protocol.SetGrammarParams{Name: "awake", Grammar: ptr(awake(t))}, nil)
 	c.heard(rec, "chuck air", false) // its command waits in a prompt, unanswered
 	for range 3 {
-		time.Sleep(60 * time.Millisecond)
+		time.Sleep(600 * time.Millisecond)
 		c.e.checkHung()
 		got := c.received()
 		if !slices.Equal(methods(got), []string{"ping"}) {
