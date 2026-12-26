@@ -1535,6 +1535,27 @@ func TestTagsOutliveAFirstGrammarThatFails(t *testing.T) {
 	}
 }
 
+func TestReleasingFeedsAKeywordSpotterTheSilenceItNeeds(t *testing.T) {
+	for _, k := range []struct {
+		mode   string
+		asleep bool
+	}{{"ctc", true}, {"kws", false}} {
+		rec := &fakeRecognizer{built: map[string]bool{}}
+		c := newClient(t, rec)
+		c.e.silence, c.e.caps.Mode = 0.3, k.mode
+		c.initialize(protocol.InitializeParams{})
+		c.ok("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")}, nil)
+		c.ok("set", protocol.SetParams{Asleep: &k.asleep, PushToTalk: ptr(true), Held: ptr(true)}, nil)
+		c.settle()
+		before := rec.fed
+		c.now("set", protocol.SetParams{Held: ptr(false)})
+		c.settle()
+		if silence := float64(rec.fed-before) / recognizer.Rate; silence <= recognizer.SpotSilence {
+			t.Errorf("%s, asleep %v: %g s of silence heard", k.mode, k.asleep, silence)
+		}
+	}
+}
+
 func TestReleasingDuringTheFirstBuildEndsTheUtterance(t *testing.T) {
 	rec := &fakeRecognizer{built: map[string]bool{}, hold: make(chan struct{})}
 	c := newClient(t, rec)
@@ -1547,6 +1568,32 @@ func TestReleasingDuringTheFirstBuildEndsTheUtterance(t *testing.T) {
 	c.settle()
 	if rec.fed <= 160 {
 		t.Errorf("%d samples heard: no silence ended the utterance", rec.fed)
+	}
+}
+
+func TestReleasingDuringABuildFeedsTheSilenceTheNextModelNeeds(t *testing.T) {
+	for _, swapFirst := range []bool{true, false} {
+		rec := &fakeRecognizer{built: map[string]bool{}, hold: make(chan struct{})}
+		next := &fakeRecognizer{built: map[string]bool{}}
+		c := newClient(t, rec)
+		c.e.silence = 0.3
+		c.initialize(protocol.InitializeParams{})
+		c.ok("set", protocol.SetParams{PushToTalk: ptr(true), Held: ptr(true)}, nil)
+		c.send("setGrammar", protocol.SetGrammarParams{Name: "apps", Grammar: appGrammar("chrome")})
+		c.e.audio(make([]float32, 160))
+		swap := func() { c.e.swapRecognizer(next, protocol.Capabilities{Mode: "ctc"}, "streaming", 0.9) }
+		if swapFirst {
+			swap()
+		}
+		c.now("set", protocol.SetParams{Held: ptr(false)})
+		if !swapFirst {
+			swap()
+		}
+		close(rec.hold)
+		c.settle()
+		if silence := float64(next.fed-160) / recognizer.Rate; silence <= 0.9 {
+			t.Errorf("swapped before the release %v: %g s of silence heard", swapFirst, silence)
+		}
 	}
 }
 

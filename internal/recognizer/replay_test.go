@@ -219,13 +219,10 @@ func TestSwitchesInMidSpeechLoseNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	mixed := Vocabulary{Seq: 2, Grammar: f.Vocabulary("mixed", awake.Base), Base: awake.Base}
-	for mode, name := range map[string]string{
-		"ctc":     "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
-		"offline": "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
-	} {
-		t.Run(mode, func(t *testing.T) {
+	for kind, name := range ctcModels {
+		t.Run(kind, func(t *testing.T) {
 			need(t, name)
-			r, err := New(Config{Mode: mode, ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+			r, err := New(Config{Mode: "ctc", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
 				Threads: 2, TrailingSilence: 0.9, Int8: true})
 			if err != nil {
 				t.Fatal(err)

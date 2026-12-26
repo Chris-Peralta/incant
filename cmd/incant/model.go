@@ -269,7 +269,7 @@ func (m modelIO) set(args []string) error {
 	if err != nil {
 		return err
 	}
-	o := options{threads: 1, silence: 0.9, frontEnd: "none", graphCache: "none", dict: "none", wake: "none"}
+	o := options{threads: 1, frontEnd: "none", graphCache: "none", dict: "none", wake: "none"}
 	switch {
 	case *dictation:
 		if err := md.fitsDictation(); err != nil {
@@ -323,9 +323,30 @@ func (m modelIO) choose(dictation, wake bool, name, mode string) error {
 		fmt.Fprintf(m.out, "wake model: %s\n", name)
 	default:
 		fmt.Fprintf(m.out, "command model: %s, %s mode\n", name, mode)
+		m.tellSilence(mode, modelPath(name))
 	}
 	m.tellDaemon()
 	return nil
+}
+
+// tellSilence says what trailing silence a streaming model gets, and
+// warns when the running daemon's flag is too short for it.
+func (m modelIO) tellSilence(mode, dir string) {
+	if _, streaming := streams(mode, dir); !streaming {
+		return
+	}
+	var o options
+	fs := flag.NewFlagSet("", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	o.flags(fs)
+	if st, err := daemonStatus(); err == nil {
+		fs.Parse(st.Args)
+	}
+	if short := o.shortSilence(mode, dir); short != "" {
+		fmt.Fprintf(m.out, "warning: %s\n", short)
+		return
+	}
+	fmt.Fprintf(m.out, "trailing silence: %g s\n", o.trailingSilence(mode, dir))
 }
 
 // tellDaemon says when a running daemon hears with the models chosen.
@@ -623,6 +644,7 @@ func (m modelIO) setIfNone(md model) error {
 			return nil
 		}
 		fmt.Fprintf(m.out, "command model: %s, %s mode\n", md.name, mode)
+		m.tellSilence(mode, md.path)
 		return updateConfig(func(c *config) { c.Model, c.Mode = md.name, mode })
 	}
 	if md.fitsDictation() == nil {

@@ -13,10 +13,10 @@ import (
 )
 
 // The models chosen when the config names none, if installed: the
-// command model the Phase 0 gate chose, the dictation model, and the
+// command model that measured best, the dictation model, and the
 // keyword spotting model that hears the wake phrase.
 const (
-	defaultModel     = "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"
+	defaultModel     = "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000"
 	defaultMode      = "ctc"
 	defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 	defaultWake      = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
@@ -27,7 +27,7 @@ const (
 // phrase.
 var checked = append([]string{
 	defaultModel, defaultDictation, defaultWake,
-	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000",
+	"sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
 	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
 }, offlineChecked...)
 
@@ -92,18 +92,14 @@ func readModel(path string) model {
 		file("encoder_model.ort") && file("decoder_model_merged.ort"):
 		m.layout, m.modes = "moonshine", []string{"offline", "dictation"}
 	case has("model"):
-		var info scorer.Info
 		p, err := recognizer.CTCModel(path, true)
 		if err == nil {
-			info, err = scorer.Describe(p)
+			_, err = scorer.Describe(p)
 		}
-		switch {
-		case err != nil:
+		if err != nil {
 			m.why = err
-		case info.Streaming:
+		} else {
 			m.layout, m.modes = "ctc", []string{"ctc"}
-		default:
-			m.layout, m.modes = "ctc", []string{"offline"}
 		}
 	}
 	switch {
@@ -218,6 +214,10 @@ func (c config) chosen() choice {
 	if ch.model == "" {
 		ch.model, ch.mode = defaultModel, defaultMode
 	}
+	// Configs saved before the ctc mode ran every CTC model say offline.
+	if ch.mode == "offline" && readModel(modelPath(ch.model)).layout == "ctc" {
+		ch.mode = "ctc"
+	}
 	if ch.dictation == "" && exists(modelPath(defaultDictation)) {
 		ch.dictation = defaultDictation
 	}
@@ -236,7 +236,7 @@ func (c config) chosen() choice {
 // pinned are the SHA-256s of the files the README has users add, which
 // no release or mirror can change.
 var pinned = map[string]string{
-	defaultModel + ".tar.bz2":     "065bd64116b3dc82574a60b08d57e4f14a8c16300098215f284f72046c3f5dff",
+	defaultModel + ".tar.bz2":     "c3305c7f9ca024ede34c091dba69a2970152553af49c68035f72a942bbfbe645",
 	defaultDictation + ".tar.bz2": "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
 	defaultWake + ".tar.bz2":      "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
 	vadName:                       "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",

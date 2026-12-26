@@ -12,18 +12,17 @@ import (
 	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
-// ctcModels are a streaming model and one that scores whole segments, by
-// the mode each runs.
+// ctcModels are a streaming model and one that scores whole segments.
 var ctcModels = map[string]string{
-	"ctc":     "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
-	"offline": "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
+	"streaming": "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
+	"offline":   "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
 }
 
-func ctcListener(t *testing.T, mode, cache string) Recognizer {
+func ctcListener(t *testing.T, kind, cache string) Recognizer {
 	t.Helper()
-	name := ctcModels[mode]
+	name := ctcModels[kind]
 	need(t, name)
-	r, err := New(Config{Mode: mode, ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+	r, err := New(Config{Mode: "ctc", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
 		Threads: 1, TrailingSilence: 0.9, Int8: true, GraphCache: cache})
 	if err != nil {
 		t.Fatal(err)
@@ -49,9 +48,9 @@ func hears(t *testing.T, r Recognizer, v Vocabulary, samples []float32) []string
 
 func TestRecognizersWithDifferentVocabulariesDoNotAffectEachOther(t *testing.T) {
 	awake, asleep := vocabularies(t)
-	for mode := range ctcModels {
-		t.Run(mode, func(t *testing.T) {
-			a, b := ctcListener(t, mode, ""), ctcListener(t, mode, "")
+	for kind := range ctcModels {
+		t.Run(kind, func(t *testing.T) {
+			a, b := ctcListener(t, kind, ""), ctcListener(t, kind, "")
 			if err := a.SetVocabulary(awake); err != nil {
 				t.Fatal(err)
 			}
@@ -78,9 +77,9 @@ func TestRecognizersWithDifferentVocabulariesDoNotAffectEachOther(t *testing.T) 
 
 func TestVocabulariesOfOneRecognizerEachHearTheirOwn(t *testing.T) {
 	awake, asleep := vocabularies(t)
-	for mode := range ctcModels {
-		t.Run(mode, func(t *testing.T) {
-			r := ctcListener(t, mode, "")
+	for kind := range ctcModels {
+		t.Run(kind, func(t *testing.T) {
+			r := ctcListener(t, kind, "")
 			for range 2 {
 				if got := hears(t, r, awake, clip(t)); len(got) != 1 || got[0] != "front pink sun" {
 					t.Errorf("awake, heard %q", got)
@@ -116,7 +115,7 @@ func TestAGraphFromTheCacheHearsTheSameAndADamagedOneIsBuiltAgain(t *testing.T) 
 				t.Fatal(err)
 			}
 		}
-		r := ctcListener(t, "ctc", cache)
+		r := ctcListener(t, "streaming", cache)
 		b, err := r.(Builder).Build(awake)
 		if err != nil || b.GraphCached != c.cached {
 			t.Errorf("%s: %+v, %v", c.name, b, err)
@@ -127,13 +126,13 @@ func TestAGraphFromTheCacheHearsTheSameAndADamagedOneIsBuiltAgain(t *testing.T) 
 	}
 }
 
-func TestAModelRunsOnlyItsOwnMode(t *testing.T) {
-	for mode, other := range map[string]string{"ctc": "offline", "offline": "ctc"} {
-		need(t, ctcModels[mode])
-		r, err := New(Config{Mode: other, ModelDir: filepath.Join(models, ctcModels[mode]), VADModel: filepath.Join(models, "silero_vad.onnx"), Int8: true})
+func TestTheOfflineModeRefusesACTCModel(t *testing.T) {
+	for kind, name := range ctcModels {
+		need(t, name)
+		r, err := New(Config{Mode: "offline", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"), Int8: true})
 		if err == nil {
 			r.Close()
-			t.Errorf("%s ran the %s mode", ctcModels[mode], other)
+			t.Errorf("ran the %s model", kind)
 		}
 	}
 }

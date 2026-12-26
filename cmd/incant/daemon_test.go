@@ -407,6 +407,29 @@ func TestARelayOfAnotherBuildRestartsAnIdleDaemon(t *testing.T) {
 	}
 }
 
+func TestAFlagGivenItsDefaultIsNoOtherFlags(t *testing.T) {
+	h := newHome(t)
+	first := h.relay(h.exe, nil, "-parse-only", "-threads=2")
+	first.initialize(protocol.InitializeParams{Role: protocol.Observer})
+	pid := h.pid()
+	first.close()
+	time.Sleep(200 * time.Millisecond)
+	second := h.relay(h.exe, nil, "-parse-only")
+	second.initialize(protocol.InitializeParams{Role: protocol.Observer})
+	if h.pid() != pid {
+		t.Error("the daemon was restarted")
+	}
+}
+
+func TestARelayPassesOptionalFlagsToTheDaemon(t *testing.T) {
+	h := newHome(t)
+	h.relay(h.exe, nil, "-parse-only", "-switch-margin=0.2", "-trailing-silence=0.3").initialize(protocol.InitializeParams{Role: protocol.Observer})
+	st, _ := h.incant("status")
+	if !strings.Contains(st, "-switch-margin=0.2 -trailing-silence=0.3") {
+		t.Errorf("%s", st)
+	}
+}
+
 func TestTheDaemonExitsWhenIdleOrItsSessionEnds(t *testing.T) {
 	h := newHome(t)
 	daemon := h.command(h.exe, nil, "daemon", "-parse-only", "-idle-exit=1s")

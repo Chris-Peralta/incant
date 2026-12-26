@@ -29,7 +29,8 @@ func daemonFlags(name string, args []string) (daemonArgs []string, detach string
 	fs.StringVar(&detach, "detach", "auto", "how to start a daemon: systemd (a systemd-run --user unit, stopped with the session), setsid, or auto (systemd where there is a user manager)")
 	parseFlags(fs, args)
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name != "detach" {
+		// A flag given its default asks for the daemon one without it does.
+		if f.Name != "detach" && f.Value.String() != f.DefValue {
 			daemonArgs = append(daemonArgs, "-"+f.Name+"="+f.Value.String())
 		}
 	})

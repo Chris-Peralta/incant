@@ -183,7 +183,7 @@ func newOffline(cfg Config) (Recognizer, error) {
 		return nil, err
 	}
 	if kind == offlineCtc {
-		return newCTC(cfg)
+		return nil, fmt.Errorf("%s: a CTC model runs the ctc mode, not offline", cfg.ModelDir)
 	}
 	tv, err := loadVocab(cfg)
 	if err != nil {

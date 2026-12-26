@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -155,7 +156,7 @@ func TestListShowsEachModelWithItsModeAndTheChosenOnes(t *testing.T) {
 		{"*", "a-streaming-ctc", "ctc", "command model, ctc mode"},
 		{"a-streaming-zipformer", "hotwords"},
 		{"some-transducer", "hotwords/offline/dictation"},
-		{"a-ctc", "offline"},
+		{"a-ctc", "ctc"},
 		{"a-small-zipformer", "unknown (no mode in incant " + version + ")"},
 		{"*", "parakeet-big", "dictation", "dictation model"},
 		{"notes", "unknown (no mode in incant " + version + ")"},
@@ -216,7 +217,7 @@ func TestSetRefusesWhatCannotHear(t *testing.T) {
 		{[]string{"set", "a-small-zipformer"}, "NeMo CTC"},
 		{[]string{"set", "giga-am"}, "GigaAM"},
 		{[]string{"set", "a-transducer"}, "-mode"},
-		{[]string{"set", "-mode", "ctc", "a-ctc"}, "only offline"},
+		{[]string{"set", "-mode", "offline", "a-ctc"}, "only ctc"},
 		{[]string{"set", "-mode", "ctc", "a-transducer"}, "only hotwords or offline"},
 		{[]string{"set", "-dictation", "a-ctc"}, "encoder*.onnx"},
 	} {
@@ -233,16 +234,28 @@ func TestSetRefusesWhatCannotHear(t *testing.T) {
 	}
 }
 
-func TestACTCModelSetWithoutAModeRunsInItsOwn(t *testing.T) {
+func TestACTCModelStreamingOrNotIsSetInTheCTCMode(t *testing.T) {
 	s := newStore(t)
 	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
-	for name, mode := range map[string]string{"a-streaming-ctc": "ctc", "a-ctc": "offline"} {
+	for _, name := range []string{"a-streaming-ctc", "a-ctc"} {
 		s.model(s.models, name, ctcFiles...)
 		if out, err := s.incant("", "set", name); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
-		if c := s.config(); c.Model != name || c.Mode != mode {
-			t.Errorf("set %s: %+v, want the %s mode", name, c, mode)
+		if c := s.config(); c.Model != name || c.Mode != "ctc" {
+			t.Errorf("set %s: %+v, want the ctc mode", name, c)
+		}
+	}
+}
+
+func TestAConfigSavedWithACTCModelInTheOfflineModeStillHears(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	s.model(s.models, "a-transducer", transducerFiles...)
+	for name, mode := range map[string]string{"a-ctc": "ctc", "a-transducer": "offline"} {
+		cfg, caps, err := (&options{}).recognizerConfig(config{Model: name, Mode: "offline"}, discard)
+		if err != nil || cfg.Mode != mode || caps.Mode != mode {
+			t.Errorf("%s: %v, runs %q and tells clients %q, want %q", name, err, cfg.Mode, caps.Mode, mode)
 		}
 	}
 }
@@ -657,8 +670,8 @@ func TestSearchFiltersAndGuessesFromTheName(t *testing.T) {
 		"sherpa-onnx-streaming-zipformer-en-20M-2023-02-17":      "hotwords",
 		"sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8":             "dictation",
 		"sherpa-onnx-zipformer-en-2023-04-01":                    "dictation",
-		"sherpa-onnx-nemo-ctc-en-conformer-small":                "offline",
-		"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8":   "offline",
+		"sherpa-onnx-nemo-ctc-en-conformer-small":                "ctc",
+		"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8":   "ctc",
 		"sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20":          "kws",
 		vadName: "vad",
 	} {
@@ -698,7 +711,7 @@ func swapping(t *testing.T, o *options, next recognizer.Recognizer, err error) (
 // swappingTo is swapping, the config choosing to.
 func swappingTo(t *testing.T, to config, o *options, next recognizer.Recognizer, err error) (*client, *loop) {
 	s := newStore(t)
-	for _, name := range []string{"first", "second"} {
+	for _, name := range []string{"first", "second", "streaming"} {
 		s.model(s.models, name, ctcFiles...)
 	}
 	s.model(s.models, "dictation", transducerFiles...)
@@ -796,19 +809,21 @@ func TestADaemonWhoseFlagsChooseItsModelKeepsIt(t *testing.T) {
 	}
 }
 
-func TestSetSaysWhenTheDaemonsFlagsKeepItsModel(t *testing.T) {
+// runDaemonWith keeps a parse-only daemon with these flags running for the test.
+func runDaemonWith(t *testing.T, flags ...string) {
+	t.Helper()
 	h := newHome(t)
 	for _, kv := range h.env() {
 		if k, v, _ := strings.Cut(kv, "="); k == daemon.RuntimeVar || strings.HasPrefix(k, "INCANT_") {
 			t.Setenv(k, v)
 		}
 	}
-	cmd := h.command(h.exe, nil, "connect", "-parse-only", "-detach=setsid", "-model=/a/model")
+	cmd := h.command(h.exe, nil, append([]string{"connect", "-parse-only", "-detach=setsid"}, flags...)...)
 	in, _ := cmd.StdinPipe()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { in.Close(); cmd.Wait() }()
+	t.Cleanup(func() { in.Close(); cmd.Wait() })
 	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
 		if _, err := daemonStatus(); err == nil {
 			break
@@ -817,6 +832,132 @@ func TestSetSaysWhenTheDaemonsFlagsKeepItsModel(t *testing.T) {
 			t.Fatal("no daemon")
 		}
 	}
+}
+
+func TestSettingAStreamingModelSaysTheTrailingSilence(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-streaming-ctc", ctcFiles...)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	if out, err := s.incant("", "set", "a-ctc"); err != nil || strings.Contains(out, "trailing silence") {
+		t.Errorf("offline: %v:\n%s", err, out)
+	}
+	if out, err := s.incant("", "set", "a-streaming-ctc"); err != nil || strings.Contains(out, "warning") || !strings.Contains(out, "trailing silence: 0.9 s") {
+		t.Errorf("streaming: %v:\n%s", err, out)
+	}
+}
+
+func TestSettingAStreamingModelWarnsOfADaemonsShortTrailingSilence(t *testing.T) {
+	for silence, warns := range map[string]bool{"0.3": true, "0.9": false, "1.2": false} {
+		t.Run(silence, func(t *testing.T) {
+			runDaemonWith(t, "-trailing-silence="+silence)
+			var out bytes.Buffer
+			if err := (modelIO{out: &out}).choose(false, false, "a-streaming-ctc", "ctc"); err != nil {
+				t.Fatal(err)
+			}
+			if got := out.String(); strings.Contains(got, "warning") != warns || !strings.Contains(got, silence+" s") {
+				t.Errorf("%s", got)
+			}
+		})
+	}
+}
+
+func TestATrailingSilenceNotAboveZeroIsRefused(t *testing.T) {
+	for _, v := range []string{"0", "-1", "NaN", "Inf"} {
+		var o options
+		fs := flag.NewFlagSet("stdio", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		o.flags(fs)
+		if err := fs.Parse([]string{"-trailing-silence", v}); err == nil {
+			t.Errorf("took %s", v)
+		}
+	}
+}
+
+func TestTheTrailingSilenceDefaultsToWhatTheModelNeeds(t *testing.T) {
+	s := newStore(t)
+	streaming := func(name, window string) string {
+		m := fixture.CTCMetadata(true)
+		m["window_size"] = window
+		p := s.model(s.models, name, "tokens.txt")
+		os.WriteFile(filepath.Join(p, "model.onnx"), fixture.ONNX(m), 0o644)
+		return p
+	}
+	for _, c := range []struct {
+		mode, dir string
+		args      []string
+		want      float32
+	}{
+		{"ctc", s.model(s.models, "a-ctc", ctcFiles...), nil, 0.3},
+		{"offline", s.model(s.models, "a-transducer", transducerFiles...), nil, 0.3},
+		{"ctc", streaming("streaming-80", "25"), nil, 0.5},
+		{"ctc", streaming("streaming-480", "65"), nil, 0.9},
+		{"ctc", streaming("streaming-1040", "121"), nil, 1.46},
+		{"hotwords", s.model(s.models, "a-streaming-transducer", transducerFiles...), nil, 0.9},
+		{"ctc", streaming("streaming-given", "65"), []string{"-trailing-silence", "0.3"}, 0.3},
+	} {
+		var o options
+		fs := flag.NewFlagSet("stdio", flag.ContinueOnError)
+		o.flags(fs)
+		if err := fs.Parse(append(c.args, "-mode", c.mode, "-model", c.dir, "-dictation-model", "none")); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := o.recognizerConfig(config{}, discard)
+		if err != nil || cfg.TrailingSilence != c.want {
+			t.Errorf("%s %v: %v s, %v; want %v", filepath.Base(c.dir), c.args, cfg.TrailingSilence, err, c.want)
+		}
+	}
+}
+
+// silenceWarnings are the warnings of the trailing silence a client got.
+func silenceWarnings(t *testing.T, ms []protocol.Message) (out []string) {
+	for _, m := range ms {
+		if m.Method == "log" {
+			if l := params[protocol.Log](t, m); l.Code == "trailing_silence" && l.Level == "warning" {
+				out = append(out, l.Message)
+			}
+		}
+	}
+	return out
+}
+
+func TestSwappingToAStreamingModelWarnsOfAShortTrailingSilence(t *testing.T) {
+	shorter, short, enough := 0.2, 0.3, 0.9
+	for _, c := range []struct {
+		model   string
+		silence *float64
+		warns   int
+	}{{"streaming", &short, 1}, {"streaming", &enough, 0}, {"streaming", nil, 0}, {"second", &shorter, 0}} {
+		cl, l := swappingTo(t, config{Model: c.model, Mode: "ctc"}, &options{silence: c.silence}, &fakeRecognizer{built: map[string]bool{}}, nil)
+		cl.received()
+		l.swapped(<-l.swaps)
+		cl.settle()
+		if got := silenceWarnings(t, cl.received()); len(got) != c.warns {
+			t.Errorf("%s, %d warnings wanted: %q", c.model, c.warns, got)
+		}
+	}
+}
+
+func TestAClientIsWarnedOfAShortTrailingSilenceWhenItConnects(t *testing.T) {
+	s := newStore(t)
+	dir := s.model(s.models, "a-streaming-ctc", ctcFiles...)
+	short := 0.3
+	for silence, want := range map[*float64]int{&short: 1, nil: 0} {
+		c := newClient(t, &fakeRecognizer{built: map[string]bool{}})
+		l := &loop{e: c.e, logger: discard, open: func(recognizer.Config) (recognizer.Recognizer, error) {
+			return &fakeRecognizer{built: map[string]bool{}}, nil
+		}}
+		l.start(&options{modelDir: dir, silence: silence})
+		c.received()
+		l.greet(c.s)
+		if got := silenceWarnings(t, c.received()); len(got) != want || want > 0 && !strings.Contains(got[0], "is 0.3 s") {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
+func TestSetSaysWhenTheDaemonsFlagsKeepItsModel(t *testing.T) {
+	runDaemonWith(t, "-model=/a/model")
 	var out bytes.Buffer
 	modelIO{out: &out}.tellDaemon()
 	if !strings.Contains(out.String(), "-model=/a/model") || !strings.Contains(out.String(), "keeps them") {
@@ -888,28 +1029,29 @@ func TestACommandSaidWhileASwappedModelBuildsIsHeardOnceItIsBuilt(t *testing.T) 
 	}
 }
 
-func TestTheSwitchMarginDefaultsByMode(t *testing.T) {
+func TestTheSwitchMarginDefaultsToWhatTheModelNeeds(t *testing.T) {
+	s := newStore(t)
+	streaming, whole := s.model(s.models, "a-streaming-ctc", ctcFiles...), s.model(s.models, "a-ctc", ctcFiles...)
+	transducer := s.model(s.models, "a-transducer", transducerFiles...)
 	for _, c := range []struct {
-		model string
-		args  []string
-		want  float32
+		dir  string
+		args []string
+		want float32
 	}{
-		{"model.onnx", []string{"-mode", "ctc"}, -0.5},
-		{"model.onnx", []string{"-mode", "offline"}, 0.05},
-		{"encoder.onnx", []string{"-mode", "hotwords"}, 0.05},
-		{"model.onnx", []string{"-mode", "ctc", "-switch-margin", "0.2"}, 0.2},
+		{streaming, []string{"-mode", "ctc"}, -0.5},
+		{whole, []string{"-mode", "ctc"}, 0.05},
+		{transducer, []string{"-mode", "hotwords"}, 0.05},
+		{streaming, []string{"-mode", "ctc", "-switch-margin", "0.2"}, 0.2},
 	} {
-		dir := t.TempDir()
-		os.WriteFile(filepath.Join(dir, c.model), nil, 0o644)
 		var o options
 		fs := flag.NewFlagSet("stdio", flag.ContinueOnError)
 		o.flags(fs)
-		if err := fs.Parse(append(c.args, "-model", dir, "-dictation-model", "none")); err != nil {
+		if err := fs.Parse(append(c.args, "-model", c.dir, "-dictation-model", "none")); err != nil {
 			t.Fatal(err)
 		}
 		cfg, _, err := o.recognizerConfig(config{}, discard)
 		if err != nil || cfg.SwitchMargin != c.want {
-			t.Errorf("%s %v: margin %v, %v; want %v", c.model, c.args, cfg.SwitchMargin, err, c.want)
+			t.Errorf("%s %v: margin %v, %v; want %v", filepath.Base(c.dir), c.args, cfg.SwitchMargin, err, c.want)
 		}
 	}
 }

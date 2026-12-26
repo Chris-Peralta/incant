@@ -257,7 +257,7 @@ func TestModelsAreToldApart(t *testing.T) {
 	}{
 		"segments":             {metadata: segment, want: Info{FrameSeconds: 0.04}},
 		"unnormalized":         {metadata: with(segment, "normalize_type", "NA"), want: Info{FrameSeconds: 0.04}},
-		"streaming":            {metadata: streams, want: Info{Streaming: true, FrameSeconds: 0.08}},
+		"streaming":            {metadata: streams, want: Info{Streaming: true, FrameSeconds: 0.08, WindowSeconds: 0.65}},
 		"another kind":         {metadata: with(segment, "model_type", "zipformer2"), refused: true},
 		"no kind":              {metadata: with(segment, "model_type", "-"), refused: true},
 		"GigaAM":               {metadata: with(segment, "is_giga_am", "1"), refused: true},

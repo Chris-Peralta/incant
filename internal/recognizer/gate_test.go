@@ -179,9 +179,9 @@ func run(t *testing.T, r Recognizer, v Vocabulary, tags []string, samples []floa
 func on(tags ...string) map[string][]string { return map[string][]string{"g": tags} }
 
 func TestWhatARuleThatIsOffWouldTakeIsHeardAsWhatIsOn(t *testing.T) {
-	for mode := range ctcModels {
-		t.Run(mode, func(t *testing.T) {
-			r := ctcListener(t, mode, "")
+	for kind := range ctcModels {
+		t.Run(kind, func(t *testing.T) {
+			r := ctcListener(t, kind, "")
 			hear := func(v Vocabulary, tags ...string) string {
 				r.(Tagger).SetTags(on(tags...))
 				if err := r.SetVocabulary(v); err != nil {
@@ -215,9 +215,9 @@ func TestWhatARuleThatIsOffWouldTakeIsHeardAsWhatIsOn(t *testing.T) {
 // TestACommandThatIsOffIsLeftToTheEngineWithACTCModel turns no rule on:
 // a phrase before it, still to be answered, may.
 func TestACommandThatIsOffIsLeftToTheEngineWithACTCModel(t *testing.T) {
-	for mode := range ctcModels {
-		t.Run(mode, func(t *testing.T) {
-			r := ctcListener(t, mode, "")
+	for kind := range ctcModels {
+		t.Run(kind, func(t *testing.T) {
+			r := ctcListener(t, kind, "")
 			r.(Tagger).SetTags(on())
 			if got := hears(t, r, frontGrammar("front pink sun", "git"), clip(t)); len(got) != 1 || got[0] != "front pink sun" {
 				t.Errorf("heard %q", got)
@@ -250,11 +250,11 @@ func TestTaggedDictationAfterAnyWordKeepsTheGraphSmall(t *testing.T) {
 // are the same but for their names, whose tags differ, in one recognizer
 // and in one that finds the first's graph cached.
 func TestAGrammarNamedOtherwiseKeepsItsTags(t *testing.T) {
-	for mode := range ctcModels {
-		t.Run(mode, func(t *testing.T) {
+	for kind := range ctcModels {
+		t.Run(kind, func(t *testing.T) {
 			cache := t.TempDir()
 			for range 2 {
-				r := ctcListener(t, mode, cache)
+				r := ctcListener(t, kind, cache)
 				r.(Tagger).SetTags(map[string][]string{"h": {"git"}})
 				for _, c := range []struct{ name, want string }{{"g", ""}, {"h", "front pink sun"}, {"g", ""}} {
 					v := frontGrammar("front pink sun", "git")
@@ -303,7 +303,7 @@ func TestASegmentIsHeardWithTheTagsOnWhenItEnded(t *testing.T) {
 // of a second of "front pink sun" is said.
 func TestARuleSwitchedInMidSpeechIsHeardFromItsStart(t *testing.T) {
 	samples := clip(t)
-	r := ctcListener(t, "ctc", "")
+	r := ctcListener(t, "streaming", "")
 	v := frontGrammar("front pink sun", "git")
 	for _, c := range []struct {
 		from, to []string

@@ -43,7 +43,7 @@ ln -sf ~/.local/opt/incant/incant ~/.local/bin/incant   # ~/.local/bin must be o
 incant version
 
 # The command model and silero VAD)
-incant model add sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+incant model add sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
 
 # Optional kws model, use for faster wake-up and less while asleep cpu:
 incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
@@ -52,7 +52,7 @@ incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 incant model add sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 
 # add already chose them; setting them again checks that each loads
-incant model set sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+incant model set sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
 incant model set -dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 
 # Testing
@@ -91,13 +91,13 @@ echo 'export PATH="$HOME/Applications/incant/Incant.app/Contents/MacOS:$PATH"' >
 
 incant version
 
-incant model add sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+incant model add sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
 # Optional kws model, use for faster wake-up and less while asleep cpu:
 incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 # Optional dictation model:
 incant model add sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 
-incant model set sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+incant model set sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
 incant model set -dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 incant model list   # the chosen ones are marked *
 
@@ -145,11 +145,11 @@ You choose one from `incant model -h`
 Recommended defaults:
 
 ```
-incant model add sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+incant model add sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
 incant model add sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 
-incant model set sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+incant model set sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
 incant model set -dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 incant model set -wake sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 ```
@@ -162,13 +162,13 @@ incant model set -wake none
 ```
 
 Not all models will be tested are guaranteed to work with all clients.
-The above models are streaming models which will send partial responses
-(see protocol.md).
+The default command model is not a streaming model, so it sends no partial
+responses (see protocol.md).
 
 These command models have been tested:
 
-- `sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms`
 - `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000`, and its `-int8` build
+- `sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms`
 - `sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8`
 - `sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27`
 
@@ -280,6 +280,9 @@ sha256sum -c --ignore-missing SHA256SUMS
 - [malgo](https://github.com/gen2brain/malgo): microphone capture through
   [miniaudio](https://miniaud.io/), with nothing to install at build time.
 - [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys): the daemon's platform calls.
+- [Parakeet TDT CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)
+  (NVIDIA, CC BY 4.0; CTC exports by sherpa-onnx): the default command
+  model. About 430 MB to download.
 - [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
   (NVIDIA, CC BY 4.0; int8 export by sherpa-onnx),
   optional: transcribes dictation. About 480 MB to download and 1 GB of
@@ -288,8 +291,7 @@ sha256sum -c --ignore-missing SHA256SUMS
   (Apache-2.0; exported by its makers), optional: hears the wake phrase
   while asleep. 18 MB to download.
 - Offline models, optional, for the offline mode (above), and fetched
-  for its tests: [Parakeet TDT CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)
-  (NVIDIA, CC BY 4.0; CTC exports and transducer int8 export by sherpa-onnx) and
+  for its tests: Parakeet TDT CTC 110M's transducer (int8 export by sherpa-onnx) and
   [Moonshine](https://github.com/moonshine-ai/moonshine) tiny (MIT;
   quantized export by sherpa-onnx).
 - [Silero VAD](https://github.com/snakers4/silero-vad) model: endpointing for the open-vocabulary, CTC and offline modes,

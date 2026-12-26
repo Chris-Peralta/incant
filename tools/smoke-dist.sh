@@ -45,9 +45,10 @@ decode() {
     cat "$dir/stdout"; tail -20 "$dir/stderr"; exit 1
   fi
 }
-decode ctc
+decode default
+decode ctc -mode ctc -model "$models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"
 # The offline mode, with its transducer, which the models group holds.
 decode offline -mode offline -model "$models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8"
-# The same mode with a CTC model, Parakeet's int8 build.
-decode "offline ctc" -mode offline -model "$models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"
+# The ctc mode with a model that is not streaming, Parakeet's int8 build.
+decode "offline ctc" -mode ctc -model "$models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"
 echo "dist works on $(uname -s)/$(uname -m)"

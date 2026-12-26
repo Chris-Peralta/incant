@@ -472,7 +472,8 @@ models it can load.
 
 `log` codes include `mic_unavailable`, `mic_silent` (only digital
 silence for 3 s), `input_unavailable`, `model_unavailable`,
-`bad_vocabulary`, `unspellable` (a warning), `recognizer_failed`,
+`bad_vocabulary`, `unspellable` (a warning), `trailing_silence` (a
+warning: too short for the streaming model), `recognizer_failed`,
 `record_failed`, `config`, `client_hung`, `overlap`, and three `info`
 codes:
 

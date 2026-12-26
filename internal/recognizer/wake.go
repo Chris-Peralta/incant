@@ -16,8 +16,8 @@ import (
 const (
 	wakeThreshold = 0.02
 	wakeScore     = 2
-	// spotSilence is how many seconds of silence stop the spotter.
-	spotSilence = 0.9
+	// SpotSilence is how many seconds of silence stop the spotter.
+	SpotSilence = 0.9
 	// spotLookahead is how many seconds of audio past what it has decoded
 	// the spotter was given when it fires, and spotMargin how many before
 	// that the audio replayed to the next vocabulary starts.
@@ -199,7 +199,7 @@ func (a *asr) spot(s *spotting, samples []float32) {
 		a.woke, a.echoUntil = s.phrase, at+int64(echoLimit*Rate)
 		a.out.add(Result{Text: s.phrase, Final: true, Seq: a.seq, StartMs: ms(at), EndMs: ms(at)})
 	}
-	if a.vad.silentFor() >= int64(spotSilence*Rate) {
+	if a.vad.silentFor() >= int64(SpotSilence*Rate) {
 		s.reset()
 		a.vad.mark()
 		// The VAD may not have noticed yet that speech began again.

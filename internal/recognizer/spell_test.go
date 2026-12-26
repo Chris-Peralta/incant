@@ -13,16 +13,16 @@ import (
 )
 
 func ctcBuilder(t *testing.T) Builder {
-	return builder(t, "ctc", "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms")
+	return builder(t, "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms")
 }
 
-func builder(t *testing.T, mode, model string) Builder {
+func builder(t *testing.T, model string) Builder {
 	models := filepath.Join("..", "..", "testdata", "external", "models")
 	dir := filepath.Join(models, model)
 	if _, err := os.Stat(dir); err != nil {
 		t.Skip("model not downloaded:", err)
 	}
-	r, err := New(Config{Mode: mode, ModelDir: dir, VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1, Int8: true})
+	r, err := New(Config{Mode: "ctc", ModelDir: dir, VADModel: filepath.Join(models, "silero_vad.onnx"), Threads: 1, Int8: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,11 +31,8 @@ func builder(t *testing.T, mode, model string) Builder {
 }
 
 func TestListEntriesTheModelCannotSpellAreLeftOutNamingEach(t *testing.T) {
-	for _, c := range []struct{ mode, model string }{
-		{"ctc", "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"},
-		{"offline", "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"},
-	} {
-		t.Run(c.mode, func(t *testing.T) { leftOut(t, builder(t, c.mode, c.model)) })
+	for kind, model := range ctcModels {
+		t.Run(kind, func(t *testing.T) { leftOut(t, builder(t, model)) })
 	}
 }
 

@@ -50,13 +50,11 @@ func guess(file string) string {
 	case releaseOf(name) == "kws-models":
 		return "kws"
 	case strings.Contains(name, "ctc") && !transducer:
-		switch { // only NeMo's run, and of those not GigaAM's
-		case !strings.Contains(name, "nemo") || strings.Contains(name, "giga-am"):
+		// Only NeMo's run, and of those not GigaAM's.
+		if !strings.Contains(name, "nemo") || strings.Contains(name, "giga-am") {
 			return "?"
-		case streaming:
-			return "ctc"
 		}
-		return "offline"
+		return "ctc"
 	case streaming && strings.Contains(name, "zipformer"):
 		return "hotwords"
 	case transducer, strings.Contains(name, "parakeet"),

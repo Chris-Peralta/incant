@@ -4,8 +4,9 @@ package scorer
 
 // Info is what a model is.
 type Info struct {
-	Streaming    bool
-	FrameSeconds float64 // of audio to a row
+	Streaming     bool
+	FrameSeconds  float64 // of audio to a row
+	WindowSeconds float64 // of audio to a run, streaming
 }
 
 type Config struct {

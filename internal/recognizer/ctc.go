@@ -2,7 +2,6 @@ package recognizer
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -22,8 +21,8 @@ type ctcModel struct {
 	log  func(format string, args ...any)
 }
 
-// newCTC runs a streaming model as the ctc mode, and one that scores
-// whole segments as the offline mode.
+// newCTC runs a streaming model as audio arrives, and any other on whole
+// segments.
 func newCTC(cfg Config) (Recognizer, error) {
 	path, err := CTCModel(cfg.ModelDir, cfg.Int8)
 	if err != nil {
@@ -32,9 +31,6 @@ func newCTC(cfg Config) (Recognizer, error) {
 	info, err := scorer.Describe(path)
 	if err != nil {
 		return nil, err
-	}
-	if info.Streaming != (cfg.Mode == "ctc") {
-		return nil, fmt.Errorf("%s cannot run the %s mode", cfg.ModelDir, cfg.Mode)
 	}
 	model, err := scorer.Open(scorer.Config{Model: path, Tokens: filepath.Join(cfg.ModelDir, "tokens.txt"), Threads: cfg.Threads})
 	if err != nil {

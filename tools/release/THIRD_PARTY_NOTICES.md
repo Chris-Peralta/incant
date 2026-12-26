@@ -14,7 +14,7 @@ downloads. Their full license texts are in `licenses/`.
 | [malgo](https://github.com/gen2brain/malgo): microphone capture in `incant` | v0.11.27 | Unlicense | `malgo-LICENSE.txt` |
 | [golang.org/x/sys](https://github.com/golang/sys): naming a client's process on macOS, in `incant` | v0.51.0 | BSD-3-Clause | `golang-x-sys-LICENSE.txt` |
 | [Silero VAD](https://github.com/snakers4/silero-vad): `silero_vad.onnx`, downloaded by `incant model add` with the first command model | as published by Sherpa-ONNX | MIT | `silero-vad-LICENSE.txt` |
-| NVIDIA NeMo streaming FastConformer CTC, 480 ms: `sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms`, the default command model, downloaded by `incant model add` | | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
+| [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m): `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000`, the default command model, downloaded by `incant model add` | | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2): `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, the default dictation model, downloaded by `incant model add` | v2 | CC BY 4.0 | `cc-by-4.0-legalcode.txt` |
 
 Both NVIDIA models were made by NVIDIA and changed by Sherpa-ONNX,

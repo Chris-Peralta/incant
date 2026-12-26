@@ -168,7 +168,7 @@ type shape struct {
 }
 
 func (s shape) info() Info {
-	return Info{Streaming: s.window > 0, FrameSeconds: float64(s.subsampling*hop) / rate}
+	return Info{Streaming: s.window > 0, FrameSeconds: float64(s.subsampling*hop) / rate, WindowSeconds: float64(s.window*hop) / rate}
 }
 
 // Describe reads what a model is from its file, without loading it. It

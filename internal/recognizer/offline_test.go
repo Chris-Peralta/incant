@@ -17,12 +17,12 @@ import (
 
 var models = filepath.Join("..", "..", "testdata", "external", "models")
 
-// offlineModels are the small models the offline mode is checked with:
-// a transducer, a CTC model and a model that is neither.
-var offlineModels = []string{
-	"sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
-	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
-	"sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27",
+// offlineModels are the small models that decode a segment once it ends,
+// and their modes: a transducer, a CTC model and a model that is neither.
+var offlineModels = map[string]string{
+	"sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8": "offline",
+	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8":        "ctc",
+	"sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27":          "offline",
 }
 
 func need(t *testing.T, names ...string) {
@@ -74,10 +74,10 @@ func play(t *testing.T, r Recognizer, samples []float32, heard func(Result)) {
 
 func TestOfflineModelsHearTheFixturesCommand(t *testing.T) {
 	awake, asleep := vocabularies(t)
-	for _, name := range offlineModels {
+	for name, mode := range offlineModels {
 		t.Run(name, func(t *testing.T) {
 			need(t, name)
-			r, err := New(Config{Mode: "offline", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+			r, err := New(Config{Mode: mode, ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
 				Threads: 2, TrailingSilence: 0.9, Int8: true})
 			if err != nil {
 				t.Fatal(err)
@@ -294,10 +294,10 @@ func TestACommandAfterTheWakePhraseComesWithoutMoreAudio(t *testing.T) {
 func TestOfflineModelsHearACommandAfterAPause(t *testing.T) {
 	awake, _ := vocabularies(t)
 	const pause = 6
-	for _, name := range offlineModels {
+	for name, mode := range offlineModels {
 		t.Run(name, func(t *testing.T) {
 			need(t, name)
-			r, err := New(Config{Mode: "offline", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+			r, err := New(Config{Mode: mode, ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
 				Threads: 2, TrailingSilence: 0.9, Int8: true})
 			if err != nil {
 				t.Fatal(err)

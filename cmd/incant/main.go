@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,9 +33,35 @@ type options struct {
 
 	realtime, fast, parseOnly bool
 	threads                   int
-	silence, thresh, score    float64
+	thresh, score             float64
+	silence                   *float64 // nil: what the model needs
 	margin                    *float64 // nil: the mode's default
 	hungAfter                 time.Duration
+}
+
+// optionalFloat is a flag that says whether it was given.
+type optionalFloat struct {
+	to       **float64
+	positive bool // refuses others
+}
+
+func (f optionalFloat) String() string {
+	if f.to == nil || *f.to == nil {
+		return ""
+	}
+	return strconv.FormatFloat(**f.to, 'g', -1, 64)
+}
+
+func (f optionalFloat) Set(s string) error {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	if f.positive && !(v > 0 && v <= math.MaxFloat32) {
+		return errors.New("must be above 0")
+	}
+	*f.to = &v
+	return nil
 }
 
 func (o *options) flags(fs *flag.FlagSet) {
@@ -44,14 +71,10 @@ func (o *options) flags(fs *flag.FlagSet) {
 	fs.StringVar(&o.vadModel, "vad-model", "", "Silero VAD model for the hotwords, ctc and offline modes (default: silero_vad.onnx in the models directory)")
 	fs.IntVar(&o.threads, "threads", 2, "recognizer threads")
 	fs.StringVar(&o.frontEnd, "front-end", "normalize", "process input before recognition: highpass, normalize, both joined by +, or none")
-	fs.Float64Var(&o.silence, "trailing-silence", 0.9, "seconds of silence that end an utterance (hotwords, ctc, offline); must exceed the model lookahead")
+	fs.Var(optionalFloat{to: &o.silence, positive: true}, "trailing-silence", "`seconds` of silence that end an utterance (hotwords, ctc, offline; default: what the model needs, 0.3 for one that is not streaming)")
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
-	fs.Func("switch-margin", "seconds after a phrase's last token where replay starts on a vocabulary switch, at the earliest; negative starts before it, for a model that stamps tokens after their sound (default: -0.5 in the ctc mode, else 0.05)", func(s string) error {
-		v, err := strconv.ParseFloat(s, 64)
-		o.margin = &v
-		return err
-	})
+	fs.Var(optionalFloat{to: &o.margin}, "switch-margin", "`seconds` after a phrase's last token where replay starts on a vocabulary switch, at the earliest; negative starts before it, for a model that stamps tokens after their sound (default: -0.5 for a streaming CTC model, else 0.05)")
 	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words, for this run (default: the one incant model set chose, else "+defaultDictation+" if installed; none: use the command graph)")
 	fs.StringVar(&o.wake, "wake-model", "", "keyword spotting model directory that hears the wake phrase while asleep, for this run (default: the one incant model set chose, else "+defaultWake+" if installed; none: use the command model)")
 	fs.StringVar(&o.graphCache, "graph-cache", "", "directory keeping built graphs across runs (default: incant/graphs in the user's cache directory; none: keep none)")
@@ -160,7 +183,7 @@ func runStdio(args []string) int {
 	}
 	logger := log.New(os.Stderr, "incant: ", log.Lmicroseconds)
 	e := newEngine(logger)
-	e.silence, e.hungAfter = o.silence, o.hungAfter
+	e.hungAfter = o.hungAfter
 	if c, err := loadConfig(); err == nil {
 		e.config = c
 		e.base = e.baseOf(c.Base)
@@ -310,15 +333,14 @@ func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Con
 	}
 	// -0.5 is measured on NeMo's streaming CTC, which stamps tokens late.
 	margin := 0.05
-	switch {
-	case o.margin != nil:
+	if o.margin != nil {
 		margin = *o.margin
-	case mode == "ctc":
+	} else if _, streaming := streams(mode, dir); streaming && mode == "ctc" {
 		margin = -0.5
 	}
 	return recognizer.Config{
 		Mode: mode, ModelDir: dir, BPEModel: o.bpe, VADModel: vad, Int8: true, Threads: o.threads,
-		TrailingSilence: float32(o.silence), Threshold: float32(o.thresh), KeywordsScore: float32(o.score),
+		TrailingSilence: float32(o.trailingSilence(mode, dir)), Threshold: float32(o.thresh), KeywordsScore: float32(o.score),
 		SwitchMargin: float32(margin), DictationModel: dict, WakeModel: wake, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
 	}, protocol.Capabilities{Recognizer: "sherpa", Mode: mode, FrontEnd: o.frontEnd, Dictation: dict != ""}, nil
 }

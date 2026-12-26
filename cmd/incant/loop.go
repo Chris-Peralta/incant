@@ -35,6 +35,9 @@ type loop struct {
 	// failed is why the daemon could not load its models at start: it
 	// tells each client and loads them again once the config changes.
 	failed error
+	// silence warns each client of a trailing silence too short for the
+	// model hearing, or is "".
+	silence string
 	// onTick runs every second, for the daemon's own checks; it returns
 	// a reason to exit, or "".
 	onTick func() string
@@ -47,11 +50,13 @@ type loaded struct {
 
 // swapped is a recognizer loaded to replace the one hearing.
 type swapped struct {
-	rec  recognizer.Recognizer
-	caps protocol.Capabilities
-	dir  string
-	n    int // which load it is
-	err  error
+	rec     recognizer.Recognizer
+	caps    protocol.Capabilities
+	dir     string
+	silence float64
+	short   string // the warning of it, or ""
+	n       int    // which load it is
+	err     error
 }
 
 // start loads the models off the loop, unless the engine only parses.
@@ -71,12 +76,22 @@ func (l *loop) start(o *options) error {
 		l.load <- loaded{err: err}
 		return nil
 	}
-	l.e.caps, l.e.modelDir = caps, cfg.ModelDir
+	l.e.caps, l.e.modelDir, l.e.silence = caps, cfg.ModelDir, o.trailingSilence(cfg.Mode, cfg.ModelDir)
+	l.warnOfSilence(o.shortSilence(cfg.Mode, cfg.ModelDir))
 	go func() {
 		rec, err := l.open(cfg)
 		l.load <- loaded{rec, err}
 	}()
 	return nil
+}
+
+// warnOfSilence tells the clients, and those that come later, of a
+// trailing silence too short for the model.
+func (l *loop) warnOfSilence(short string) {
+	l.silence = short
+	if short != "" {
+		l.e.log("warning", "trailing_silence", "%s", short)
+	}
 }
 
 // swapModels loads the models the config chooses now, off the loop,
@@ -122,8 +137,19 @@ func (l *loop) swapModels() {
 				}
 			}
 		}
-		l.swaps <- swapped{rec: rec, caps: caps, dir: cfg.ModelDir, n: n, err: err}
+		l.swaps <- swapped{rec: rec, caps: caps, dir: cfg.ModelDir, n: n, err: err,
+			silence: o.trailingSilence(cfg.Mode, cfg.ModelDir), short: o.shortSilence(cfg.Mode, cfg.ModelDir)}
 	}()
+}
+
+// greet tells a client that came what is wrong with the models.
+func (l *loop) greet(s *session) {
+	switch {
+	case l.failed != nil:
+		l.e.send(s, "log", protocol.Log{Level: "error", Code: "model_unavailable", Message: l.failed.Error()})
+	case l.silence != "":
+		l.e.send(s, "log", protocol.Log{Level: "warning", Code: "trailing_silence", Message: l.silence})
+	}
 }
 
 // swapped takes a recognizer loaded by swapModels, unless a later load
@@ -139,7 +165,8 @@ func (l *loop) swapped(sw swapped) {
 		e.log("error", "model_unavailable", "loading %s: %v; still hearing with %s", sw.dir, sw.err, e.modelDir)
 	default:
 		e.log("info", "model", "hearing with %s (%s mode)", sw.dir, sw.caps.Mode)
-		e.swapRecognizer(sw.rec, sw.caps, sw.dir)
+		e.swapRecognizer(sw.rec, sw.caps, sw.dir, sw.silence)
+		l.warnOfSilence(sw.short)
 	}
 }
 
@@ -267,8 +294,8 @@ func (l *loop) run(closed func(event) bool) int {
 				l.queued = append(l.queued, ev)
 			default:
 				e.handle(ev.s, ev.m)
-				if l.failed != nil && ev.m.Method == "initialize" {
-					e.send(ev.s, "log", protocol.Log{Level: "error", Code: "model_unavailable", Message: l.failed.Error()})
+				if ev.m.Method == "initialize" {
+					l.greet(ev.s)
 				}
 			}
 		case ld := <-l.load:

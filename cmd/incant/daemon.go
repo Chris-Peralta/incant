@@ -111,7 +111,7 @@ func runDaemon(args []string) int {
 
 	e := newEngine(logger)
 	e.daemon, e.args, e.started = true, args, time.Now()
-	e.silence, e.hungAfter = o.silence, o.hungAfter
+	e.hungAfter = o.hungAfter
 	stamp := ""
 	var l *loop
 	reload := func() {

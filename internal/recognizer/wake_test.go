@@ -19,15 +19,15 @@ const (
 )
 
 // sleeper hears the wake phrase with the keyword spotting model named and
-// commands with a model of mode, and is asleep.
-func sleeper(t *testing.T, mode, wake string) (r Recognizer, awake, asleep Vocabulary) {
+// commands with a CTC model of kind, streaming or offline, and is asleep.
+func sleeper(t *testing.T, kind, wake string) (r Recognizer, awake, asleep Vocabulary) {
 	t.Helper()
 	name, margin := "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms", float32(-0.5)
-	if mode == "offline" {
+	if kind == "offline" {
 		name, margin = "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", 0.05
 	}
 	need(t, name, wake)
-	r, err := New(Config{Mode: mode, ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
+	r, err := New(Config{Mode: "ctc", ModelDir: filepath.Join(models, name), VADModel: filepath.Join(models, "silero_vad.onnx"),
 		WakeModel: filepath.Join(models, wake), Threads: 2, TrailingSilence: 0.9, SwitchMargin: margin, FrontEnd: "normalize", Int8: true})
 	if err != nil {
 		t.Fatal(err)
@@ -85,9 +85,9 @@ func wakes(t *testing.T, r Recognizer, awake Vocabulary, want []string, parts ..
 }
 
 func TestACommandRightAfterTheWakePhraseIsHeardOnce(t *testing.T) {
-	for _, mode := range []string{"ctc", "offline"} {
-		t.Run(mode, func(t *testing.T) {
-			r, awake, asleep := sleeper(t, mode, englishWake)
+	for _, kind := range []string{"streaming", "offline"} {
+		t.Run(kind, func(t *testing.T) {
+			r, awake, asleep := sleeper(t, kind, englishWake)
 			for _, gap := range []float64{0, 0.15, 0.3, 2} {
 				r.(Restarter).Restart()
 				set(t, r, asleep)
@@ -99,7 +99,7 @@ func TestACommandRightAfterTheWakePhraseIsHeardOnce(t *testing.T) {
 }
 
 func TestSleepingAndWakingAgain(t *testing.T) {
-	r, awake, asleep := sleeper(t, "ctc", englishWake)
+	r, awake, asleep := sleeper(t, "streaming", englishWake)
 	for range 3 {
 		wakes(t, r, awake, []string{"wake up", "front pink sun"}, quiet(1), spoken(t, "wake-up"), quiet(1.5), spoken(t, "front-pink-sun"), quiet(1.5))
 		set(t, r, asleep)
@@ -108,7 +108,7 @@ func TestSleepingAndWakingAgain(t *testing.T) {
 }
 
 func TestTheWakePhraseAloneRunsNoFixedPhrase(t *testing.T) {
-	r, awake, asleep := sleeper(t, "ctc", englishWake)
+	r, awake, asleep := sleeper(t, "streaming", englishWake)
 	f := vocabulary.File{Templates: map[string][]string{"awake": {"up", "down", "stop"}}}
 	awake.Grammar = f.Vocabulary("awake", awake.Base)
 	for i := range 24 {
@@ -119,7 +119,7 @@ func TestTheWakePhraseAloneRunsNoFixedPhrase(t *testing.T) {
 }
 
 func TestTheWakePhraseIsHeardAfterAnySilence(t *testing.T) {
-	r, awake, asleep := sleeper(t, "ctc", englishWake)
+	r, awake, asleep := sleeper(t, "streaming", englishWake)
 	for i := range 8 {
 		r.(Restarter).Restart()
 		set(t, r, asleep)
@@ -130,7 +130,7 @@ func TestTheWakePhraseIsHeardAfterAnySilence(t *testing.T) {
 }
 
 func TestTheWakePhraseIsHeardAfterOtherSpeech(t *testing.T) {
-	r, awake, asleep := sleeper(t, "ctc", englishWake)
+	r, awake, asleep := sleeper(t, "streaming", englishWake)
 	for i := range 12 {
 		gap := 0.15 * float64(i)
 		t.Run(fmt.Sprintf("%.2f s", gap), func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestTheWakePhraseIsHeardAfterOtherSpeech(t *testing.T) {
 func TestARenamedWakePhraseWakes(t *testing.T) {
 	for _, model := range []string{englishWake, chineseWake} {
 		t.Run(model, func(t *testing.T) {
-			r, awake, asleep := sleeper(t, "ctc", model)
+			r, awake, asleep := sleeper(t, "streaming", model)
 			wakes(t, r, awake, []string{"wake up"}, quiet(1), spoken(t, "wake-up"), quiet(2))
 			awake.Base.Wake, asleep.Base.Wake = "front pink sun", "front pink sun"
 			set(t, r, asleep)
@@ -154,7 +154,7 @@ func TestARenamedWakePhraseWakes(t *testing.T) {
 }
 
 func TestAWakePhraseSaidPartlyBeforeAPauseDoesNotWake(t *testing.T) {
-	r, awake, _ := sleeper(t, "ctc", englishWake)
+	r, awake, _ := sleeper(t, "streaming", englishWake)
 	s := spoken(t, "wake-up")
 	wakes(t, r, awake, nil, quiet(1), s[:len(s)*2/3])
 	r.(Pauser).Paused()

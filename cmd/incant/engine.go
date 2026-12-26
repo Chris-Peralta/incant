@@ -937,7 +937,7 @@ func (e *engine) finished(r buildResult) {
 	e.building = false
 	if n := e.next; n != nil {
 		e.next = nil
-		e.swapRecognizer(n.rec, n.caps, n.dir)
+		e.swapRecognizer(n.rec, n.caps, n.dir, n.silence)
 	}
 	var held []*change
 	for _, c := range e.waiting {
@@ -969,24 +969,25 @@ func (e *engine) finished(r buildResult) {
 
 // nextRecognizer is a recognizer waiting to replace the engine's.
 type nextRecognizer struct {
-	rec  recognizer.Recognizer
-	caps protocol.Capabilities
-	dir  string
+	rec     recognizer.Recognizer
+	caps    protocol.Capabilities
+	dir     string
+	silence float64
 }
 
 // swapRecognizer hears with rec in place of the recognizer hearing,
 // which it closes, once no build runs on that one. What the clients
 // hear stays: rec is given the engine's vocabulary.
-func (e *engine) swapRecognizer(rec recognizer.Recognizer, caps protocol.Capabilities, dir string) {
+func (e *engine) swapRecognizer(rec recognizer.Recognizer, caps protocol.Capabilities, dir string, silence float64) {
 	if e.building {
 		if e.next != nil {
 			e.next.rec.Close()
 		}
-		e.next = &nextRecognizer{rec, caps, dir}
+		e.next = &nextRecognizer{rec, caps, dir, silence}
 		return
 	}
 	old := e.rec
-	e.rec, e.modelDir = rec, dir
+	e.rec, e.modelDir, e.silence = rec, dir, silence
 	if e.caps.Mode != caps.Mode || e.caps.Dictation != caps.Dictation {
 		e.caps.Mode, e.caps.Dictation = caps.Mode, caps.Dictation
 		e.changed("capabilities")
@@ -1341,7 +1342,7 @@ func (e *engine) audio(s []float32) {
 			e.recording = nil
 		}
 	}
-	if !e.listening && !e.holding || e.pushToTalk && !e.held {
+	if len(s) == 0 || !e.listening && !e.holding || e.pushToTalk && !e.held {
 		return
 	}
 	e.hear(s)
@@ -1412,6 +1413,9 @@ func (e *engine) drain() {
 		if next == nil {
 			e.paused()
 		} else if e.listening {
+			if len(next) == 0 {
+				next = e.releaseSilence()
+			}
 			e.accept(next)
 		}
 	}
@@ -1556,10 +1560,23 @@ func (e *engine) mute(muted bool) *protocol.Error {
 func (e *engine) hold(held bool) {
 	e.held = held
 	if !held && (e.listening || e.holding) {
-		// Silence past the endpoint ends the utterance now.
-		e.hear(make([]float32, int((e.silence+0.2)*recognizer.Rate)))
+		e.hear(released)
 	}
 	e.changed("held")
+}
+
+// released, among the audio held, stands for the silence of a release: the
+// recognizer that hears it, maybe not the one hearing now, says how much.
+var released = []float32{}
+
+// releaseSilence is silence past the endpoint, which ends the utterance
+// now. A keyword spotter, as asleep, has no endpoint and needs its own.
+func (e *engine) releaseSilence() []float32 {
+	silence := e.silence
+	if e.asleep || e.caps.Mode == "kws" {
+		silence = max(silence, recognizer.SpotSilence)
+	}
+	return make([]float32, int((silence+0.2)*recognizer.Rate))
 }
 
 func (e *engine) setMicrophone(id string) *protocol.Error {
