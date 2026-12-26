@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -30,18 +31,26 @@ import (
 // discard is a logger for what no one reads.
 var discard = log.New(io.Discard, "", 0)
 
-const releases = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+const releases = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+
+// releaseOf is the release a file is in.
+func releaseOf(file string) string {
+	if strings.Contains(file, "-kws-") {
+		return "kws-models"
+	}
+	return "asr-models"
+}
 
 const modelUsage = `usage: incant model <command> [flags]
 
-Models come from Sherpa-ONNX's asr-models release, or are unpacked by
-hand into a models directory.
+Models come from Sherpa-ONNX's asr-models and kws-models releases, or are
+unpacked by hand into a models directory.
 
 Commands:
-  search   list the release's models: incant model search [-all] [-refresh] [query]
+  search   list the releases' models: incant model search [-all] [-refresh] [query]
   add      download a model: incant model add [-yes] <name>
   list     list the models installed and those chosen
-  set      choose the command model, or with -dictation the dictation model: incant model set [-dictation] [-mode m] <name>
+  set      choose the command model, with -dictation the dictation model, or with -wake the one that hears the wake phrase: incant model set [-dictation | -wake] [-mode m] <name>; none turns those two off
   remove   delete a model Incant downloaded: incant model remove <name>
 
 Run incant model <command> -h for a command's flags.
@@ -164,14 +173,17 @@ func (m modelIO) list(args []string) error {
 				mark, role = "*", fmt.Sprintf("command model, %s mode", ch.mode)
 			case ch.dictation != "" && md.path == modelPath(ch.dictation):
 				mark, role = "*", "dictation model"
+			case ch.wake != "" && md.path == modelPath(ch.wake):
+				mark, role = "*", "wake model"
 			}
 			fmt.Fprintf(m.out, "%s %-62s %-34s %8s  %s\n", mark, md.name, modesOf(md), mb(md.size), role)
 		}
 	}
 	if !found {
 		fmt.Fprintf(m.out, "No models installed. The command model (430 MB to download):\n  incant model add %s\n"+
+			"Optional, the wake model (18 MB to download; hears the wake phrase sooner and with less CPU):\n  incant model add %s\n"+
 			"Optional, the dictation model (480 MB to download, 1 GB of memory while listening):\n  incant model add %s\n",
-			defaultModel, defaultDictation)
+			defaultModel, defaultWake, defaultDictation)
 	} else if !exists(modelPath(ch.model)) {
 		fmt.Fprintf(m.out, "The command model chosen, %s, is not installed: incant model add %s\n", ch.model, ch.model)
 	}
@@ -200,16 +212,21 @@ func firstErr(err, otherwise error) error {
 
 // checkModel loads a model with cfg, failing with Sherpa-ONNX's reason,
 // and builds the asleep vocabulary, so tokens that cannot spell the
-// wake phrase fail too. Tests replace it.
+// wake phrase fail too. With a wake model, it checks that alone. Tests
+// replace it.
 var checkModel = func(cfg recognizer.Config) error {
+	c, _ := loadConfig()
+	b := base.Default().Changed(c.Base)
+	if cfg.WakeModel != "" {
+		return recognizer.CheckWake(cfg.WakeModel, b.Wake)
+	}
 	rec, err := recognizer.New(cfg)
 	if err != nil {
 		return err
 	}
 	defer rec.Close()
-	c, _ := loadConfig()
-	if b, ok := rec.(recognizer.Builder); ok {
-		_, err = b.Build(recognizer.Vocabulary{Asleep: true, Base: base.Default().Changed(c.Base)})
+	if br, ok := rec.(recognizer.Builder); ok {
+		_, err = br.Build(recognizer.Vocabulary{Asleep: true, Base: b})
 	}
 	return err
 }
@@ -218,21 +235,31 @@ var checkModel = func(cfg recognizer.Config) error {
 const swapHelp = `incant model set swaps a running daemon's model with its clients connected,
 nothing to stop: the model before keeps hearing until the new one is loaded,
 and stays if the new one fails to load (the daemon's log says why).
-The exception: a daemon started with -mode, -model or -dictation-model keeps
-its model, and changing those flags takes effect only once every client has
-disconnected and one connects again.`
+The exception: a daemon started with -mode, -model, -dictation-model or
+-wake-model keeps its models, and changing those flags takes effect only once every client has
+disconnected and one connects again.
+
+incant model set -dictation none and incant model set -wake none turn that
+model off: the command model then hears dictation, or the wake phrase.`
 
 func (m modelIO) set(args []string) error {
 	fs := flag.NewFlagSet("set", flag.ContinueOnError)
 	dictation := fs.Bool("dictation", false, "set the dictation model, not the command model")
+	wake := fs.Bool("wake", false, "set the model that hears the wake phrase while asleep, not the command model")
 	mode := fs.String("mode", "", "the mode the command model runs, when it may run more than one: ctc, hotwords or offline")
-	usage := "incant model set [-dictation] [-mode m] <name>"
+	usage := "incant model set [-dictation | -wake] [-mode m] <name>"
 	name, err := m.flags(fs, args, usage, swapHelp)
 	if err != nil {
 		return err
 	}
 	if name == "" {
 		return fmt.Errorf("name a model; usage: %s", usage)
+	}
+	if *dictation && *wake {
+		return fmt.Errorf("choose one of -dictation and -wake; usage: %s", usage)
+	}
+	if name == none && (*dictation || *wake) {
+		return m.choose(*dictation, *wake, none, "")
 	}
 	md, ok := installed(name)
 	if !ok {
@@ -242,13 +269,19 @@ func (m modelIO) set(args []string) error {
 	if err != nil {
 		return err
 	}
-	o := options{threads: 1, silence: 0.9, frontEnd: "none", graphCache: "none", dict: "none"}
-	if *dictation {
+	o := options{threads: 1, silence: 0.9, frontEnd: "none", graphCache: "none", dict: "none", wake: "none"}
+	switch {
+	case *dictation:
 		if err := md.fitsDictation(); err != nil {
 			return err
 		}
 		o.dict = md.path
-	} else {
+	case *wake:
+		if err := md.fitsWake(); err != nil {
+			return err
+		}
+		o.wake = md.path
+	default:
 		if o.mode, err = md.commandMode(*mode); err != nil {
 			return err
 		}
@@ -265,20 +298,31 @@ func (m modelIO) set(args []string) error {
 	if err := checkModel(cfg); err != nil {
 		return fmt.Errorf("%s cannot run: %v", name, err)
 	}
-	err = updateConfig(func(c *config) {
-		if *dictation {
+	return m.choose(*dictation, *wake, name, o.mode)
+}
+
+// choose saves name as the dictation, wake or else command model.
+func (m modelIO) choose(dictation, wake bool, name, mode string) error {
+	err := updateConfig(func(c *config) {
+		switch {
+		case dictation:
 			c.Dictation = name
-		} else {
-			c.Model, c.Mode = name, o.mode
+		case wake:
+			c.Wake = name
+		default:
+			c.Model, c.Mode = name, mode
 		}
 	})
 	if err != nil {
 		return err
 	}
-	if *dictation {
+	switch {
+	case dictation:
 		fmt.Fprintf(m.out, "dictation model: %s\n", name)
-	} else {
-		fmt.Fprintf(m.out, "command model: %s, %s mode\n", name, o.mode)
+	case wake:
+		fmt.Fprintf(m.out, "wake model: %s\n", name)
+	default:
+		fmt.Fprintf(m.out, "command model: %s, %s mode\n", name, mode)
 	}
 	m.tellDaemon()
 	return nil
@@ -299,7 +343,7 @@ func (m modelIO) tellDaemon() {
 			strings.Join(st.Args, " "))
 		return
 	}
-	fmt.Fprintln(m.out, "The running daemon loads it within 2 s, hearing with the model before until it is loaded.")
+	fmt.Fprintln(m.out, "The running daemon changes over within 2 s, hearing as before until then.")
 }
 
 func (m modelIO) remove(args []string) error {
@@ -332,7 +376,9 @@ func (m modelIO) remove(args []string) error {
 	case name == ch.model:
 		return fmt.Errorf("%s is the command model: set another first", name)
 	case name == ch.dictation:
-		return fmt.Errorf("%s is the dictation model: set another first", name)
+		return fmt.Errorf("%s is the dictation model: set another first, or none (incant model set -dictation none)", name)
+	case name == ch.wake:
+		return fmt.Errorf("%s is the wake model: set another first, or none (incant model set -wake none)", name)
 	case name == vadName && exists(modelPath(ch.model)):
 		return fmt.Errorf("the command model %s needs the VAD", ch.model)
 	}
@@ -374,12 +420,13 @@ func lockModels(dir string, report func(string)) (func(), error) {
 	return func() { lock.Close() }, nil
 }
 
-// source is where archives come from: the release, or a mirror's URL
+// source is where archives come from: their releases, or a mirror's URL
 // or directory.
 type source string
 
-func (s source) open(file string) (io.ReadCloser, int64, error) {
-	url := releases + file
+// open opens a file of release.
+func (s source) open(release, file string) (io.ReadCloser, int64, error) {
+	url := releases + release + "/" + file
 	switch {
 	case s == "":
 	case strings.HasPrefix(string(s), "http://") || strings.HasPrefix(string(s), "https://"):
@@ -418,7 +465,7 @@ func (s source) check() error {
 func (s source) url(file string) string {
 	switch {
 	case s == "":
-		return releases + file
+		return releases + releaseOf(file) + "/" + file
 	case strings.HasPrefix(string(s), "http://") || strings.HasPrefix(string(s), "https://"):
 		return strings.TrimSuffix(string(s), "/") + "/" + file
 	}
@@ -442,9 +489,9 @@ func httpGet(url string) (*http.Response, error) {
 	return resp, nil
 }
 
-// sums are the release's checksum.txt: each file's SHA-256.
-func (s source) sums() (map[string]string, error) {
-	r, _, err := s.open("checksum.txt")
+// sums are a release's checksum.txt: each file's SHA-256.
+func (s source) sums(release string) (map[string]string, error) {
+	r, _, err := s.open(release, "checksum.txt")
 	if err != nil {
 		return nil, fmt.Errorf("the release's checksum.txt: %v", err)
 	}
@@ -490,7 +537,7 @@ func (m modelIO) add(args []string) error {
 	}
 	name = strings.TrimSuffix(name, ".tar.bz2")
 	if name == "" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
-		return fmt.Errorf("name a model of Sherpa-ONNX's asr-models release (incant model search lists them); usage: %s", usage)
+		return fmt.Errorf("name a model of Sherpa-ONNX's asr-models or kws-models release (incant model search lists them); usage: %s", usage)
 	}
 	if md, ok := installed(name); ok {
 		fmt.Fprintf(m.out, "have %s\n", md.path)
@@ -500,18 +547,26 @@ func (m modelIO) add(args []string) error {
 	if err := src.check(); err != nil {
 		return err
 	}
-	sums, err := src.sums()
+	release := releaseOf(assetOf(name))
+	sums, err := src.sums(release)
 	if err != nil {
 		return err
 	}
 	if _, ok := sums[assetOf(name)]; !ok {
-		return fmt.Errorf("%s is not in Sherpa-ONNX's asr-models release (incant model search lists them)", assetOf(name))
+		return fmt.Errorf("%s is not in Sherpa-ONNX's %s release (incant model search lists them)", assetOf(name), release)
 	}
 	// Every command model needs the VAD, and a model's role is known only
 	// once unpacked; a dictation model is no use without a command model.
 	names := []string{name}
 	if name != vadName && !exists(modelPath(vadName)) {
 		names = append(names, vadName)
+		if r := releaseOf(vadName); r != release {
+			more, err := src.sums(r)
+			if err != nil {
+				return err
+			}
+			maps.Copy(sums, more)
+		}
 	}
 	fmt.Fprintln(m.out, "incant model add will download:")
 	for _, n := range names {
@@ -571,12 +626,24 @@ func (m modelIO) setIfNone(md model) error {
 		return updateConfig(func(c *config) { c.Model, c.Mode = md.name, mode })
 	}
 	if md.fitsDictation() == nil {
-		if c.chosen().dictation != "" && c.chosen().dictation != md.name {
+		if c.Dictation == none || c.chosen().dictation != "" && c.chosen().dictation != md.name {
 			fmt.Fprintf(m.out, "To dictate with it: incant model set -dictation %s\n", md.name)
 			return nil
 		}
 		fmt.Fprintf(m.out, "dictation model: %s\n", md.name)
 		return updateConfig(func(c *config) { c.Dictation = md.name })
+	}
+	if md.fitsWake() == nil {
+		if c.Wake == none || c.chosen().wake != "" && c.chosen().wake != md.name {
+			fmt.Fprintf(m.out, "To hear the wake phrase with it: incant model set -wake %s\n", md.name)
+			return nil
+		}
+		if err := checkModel(recognizer.Config{WakeModel: md.path}); err != nil {
+			fmt.Fprintf(m.out, "Not set as the wake model: %v\n", err)
+			return nil
+		}
+		fmt.Fprintf(m.out, "wake model: %s\n", md.name)
+		return updateConfig(func(c *config) { c.Wake = md.name })
 	}
 	return nil
 }
@@ -590,7 +657,7 @@ func (m modelIO) fetch(src source, file, sum, dir string) error {
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	r, size, err := src.open(file)
+	r, size, err := src.open(releaseOf(file), file)
 	if err != nil {
 		return err
 	}

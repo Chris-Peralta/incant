@@ -9,6 +9,7 @@ import (
 
 	"github.com/Chris-Peralta/incant/base"
 	"github.com/Chris-Peralta/incant/grammar"
+	"github.com/Chris-Peralta/incant/vocabulary"
 )
 
 func ctcBuilder(t *testing.T) Builder {
@@ -76,6 +77,24 @@ func TestKeywordSpottingTellsTheListEntriesItLeftOut(t *testing.T) {
 	}
 	if !slices.Equal(entries, []string{"café", "++"}) {
 		t.Errorf("left out %q", entries)
+	}
+}
+
+func TestKeywordSpottingHearsOnlyTheVocabularysPhrases(t *testing.T) {
+	need(t, englishWake)
+	r, err := New(Config{Mode: "kws", ModelDir: filepath.Join(models, englishWake), Threads: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	for phrase, want := range map[string][]string{"hello": {"hello"}, "front pink sun": nil} {
+		f := vocabulary.File{Templates: map[string][]string{"awake": {phrase}}}
+		set(t, r, Vocabulary{Grammar: f.Vocabulary("awake", base.Default()), Base: base.Default()})
+		var heard []string
+		play(t, r, slices.Concat(quiet(1), spoken(t, "say-hello-world"), quiet(1.5)), func(res Result) { heard = append(heard, res.Text) })
+		if !slices.Equal(heard, want) {
+			t.Errorf("with the command %q, heard %q, want %q", phrase, heard, want)
+		}
 	}
 }
 

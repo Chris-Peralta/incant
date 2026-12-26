@@ -42,7 +42,12 @@ Required files:
   - `max_accuracy_drop`: how far the `ci` set's accuracy may fall below
     its baseline;
   - `max_false_wakes`: the most wake phrases that may be heard in the
-    negatives.
+    negatives;
+  - `min_wake_model_accuracy` and `max_wake_model_false_wakes`: the
+    lowest share of wake phrases heard and the most false wakes, for a
+    config with a wake model (`-wake` at the end of its name). They
+    replace the gates above. The regression checks them on the `ci`
+    set's asleep clips, if it has any.
 
   False commands on negatives while awake are reported, but never
   gated.

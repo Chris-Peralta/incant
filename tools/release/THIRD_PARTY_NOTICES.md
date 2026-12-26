@@ -23,8 +23,9 @@ add` downloads Sherpa-ONNX's releases of them, with every file of the
 archive, and does not change those exports.
 
 `incant model add` also downloads any other model from Sherpa-ONNX's
-`asr-models` release that the user names. Each such model is under its
-own license. `incant model set NAME` swaps a running daemon's model
+`asr-models` and `kws-models` releases that the user names, the default
+wake model (`sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01`, Apache-2.0)
+among them. Each such model is under its own license. `incant model set NAME` swaps a running daemon's model
 while its clients stay connected. A daemon started with `-mode`,
-`-model` or `-dictation-model` keeps its model until every client has
+`-model`, `-dictation-model` or `-wake-model` keeps its models until every client has
 disconnected and a new one connects.

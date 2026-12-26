@@ -13,17 +13,20 @@ import (
 )
 
 // The models chosen when the config names none, if installed: the
-// command model the Phase 0 gate chose, and the dictation model.
+// command model the Phase 0 gate chose, the dictation model, and the
+// keyword spotting model that hears the wake phrase.
 const (
 	defaultModel     = "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"
 	defaultMode      = "ctc"
 	defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+	defaultWake      = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 	vadName          = "silero_vad.onnx"
 )
 
-// checked are the models measured with commands or dictation.
+// checked are the models measured with commands, dictation or the wake
+// phrase.
 var checked = append([]string{
-	defaultModel, defaultDictation,
+	defaultModel, defaultDictation, defaultWake,
 	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000",
 	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
 }, offlineChecked...)
@@ -168,6 +171,14 @@ func (m model) fitsDictation() error {
 	return nil
 }
 
+// fitsWake says why m cannot hear the wake phrase, or nil.
+func (m model) fitsWake() error {
+	if m.layout != "kws" {
+		return fmt.Errorf("%s cannot be the wake model: it is a keyword spotting model of Sherpa-ONNX's kws-models release (incant model search kws lists them)", m.name)
+	}
+	return nil
+}
+
 // installedModels are the models in each models directory, the one
 // beside the binary first.
 func installedModels() map[string][]model {
@@ -194,17 +205,30 @@ func installed(name string) (model, bool) {
 }
 
 // choice is what the config chooses, or the defaults where it names
-// none: the command model, its mode, and the dictation model, empty
-// when none is set or installed.
-type choice struct{ model, mode, dictation string }
+// none: the command model, its mode, the dictation model and the wake
+// model, these two empty when set to none, or not set nor installed.
+type choice struct{ model, mode, dictation, wake string }
+
+// none, set as the dictation or wake model, keeps the default from being
+// chosen.
+const none = "none"
 
 func (c config) chosen() choice {
-	ch := choice{model: c.Model, mode: c.Mode, dictation: c.Dictation}
+	ch := choice{model: c.Model, mode: c.Mode, dictation: c.Dictation, wake: c.Wake}
 	if ch.model == "" {
 		ch.model, ch.mode = defaultModel, defaultMode
 	}
 	if ch.dictation == "" && exists(modelPath(defaultDictation)) {
 		ch.dictation = defaultDictation
+	}
+	if ch.wake == "" && exists(modelPath(defaultWake)) {
+		ch.wake = defaultWake
+	}
+	if ch.dictation == none {
+		ch.dictation = ""
+	}
+	if ch.wake == none {
+		ch.wake = ""
 	}
 	return ch
 }
@@ -214,6 +238,7 @@ func (c config) chosen() choice {
 var pinned = map[string]string{
 	defaultModel + ".tar.bz2":     "065bd64116b3dc82574a60b08d57e4f14a8c16300098215f284f72046c3f5dff",
 	defaultDictation + ".tar.bz2": "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+	defaultWake + ".tar.bz2":      "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
 	vadName:                       "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
 }
 

@@ -258,7 +258,7 @@ func (q *queueWriter) close() {
 // chosen, saying whether those changed.
 func (e *engine) configChanged(c config) (models bool) {
 	old := e.config
-	e.config.Model, e.config.Mode, e.config.Dictation = c.Model, c.Mode, c.Dictation
+	e.config.Model, e.config.Mode, e.config.Dictation, e.config.Wake = c.Model, c.Mode, c.Dictation, c.Wake
 	e.config.Approved, e.config.Debug, e.config.Limits, e.config.GlobalOrder = c.Approved, c.Debug, c.Limits, c.GlobalOrder
 	e.logWords = c.Debug
 	if !slices.Equal(old.Approved, c.Approved) {
@@ -279,7 +279,7 @@ func (e *engine) configChanged(c config) (models bool) {
 	}
 	// The config's fields, not chosen(): a default added since the daemon
 	// started is on disk for both.
-	return old.Model != c.Model || old.Mode != c.Mode || old.Dictation != c.Dictation
+	return old.Model != c.Model || old.Mode != c.Mode || old.Dictation != c.Dictation || old.Wake != c.Wake
 }
 
 func sameChange(a, b grammar.BaseChange) bool {

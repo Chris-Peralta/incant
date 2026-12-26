@@ -17,10 +17,12 @@ import (
 // (approvals, debug, the base) or by an owner (the microphone).
 type config struct {
 	// Model is the command model chosen, by name, and Mode the mode it
-	// runs; Dictation the dictation model. incant model set sets them.
+	// runs; Dictation the dictation model; Wake the one that hears the
+	// wake phrase; either may be none. incant model set sets them.
 	Model     string `json:"model,omitempty"`
 	Mode      string `json:"mode,omitempty"`
 	Dictation string `json:"dictation,omitempty"`
+	Wake      string `json:"wakeModel,omitempty"`
 	// Microphone is the device chosen, by name; empty for the default.
 	Microphone string `json:"microphone,omitempty"`
 	// Approved are the executables the user lets connect.

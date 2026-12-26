@@ -1,5 +1,6 @@
 # group  file  sha256  url
 models sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+models sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2 68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2
 models sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2 9c559283e8498d3fe95913c79ca1cb454bb26281ac2b102b41306c7d752765d9 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2
 models sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 c8676e5ff9ac2a85296e53ee0fd4d5fb1db6770e7a7647166eeafe349ade6834 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2
 models sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-80ms-int8.tar.bz2 479759fbd5c69c909e7175d7773105a1bfabf82fa533de68c546c89d85f234e8 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-80ms-int8.tar.bz2

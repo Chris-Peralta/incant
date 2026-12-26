@@ -266,6 +266,11 @@ type Config struct {
 	// dictated words are transcribed by it instead of the command graph.
 	DictationModel string
 
+	// WakeModel is a keyword spotting model's directory. When set, it
+	// hears the wake phrase asleep, in the ctc, offline and hotwords
+	// modes, in place of the command model, unless it cannot spell it.
+	WakeModel string
+
 	// When the vocabulary switches, audio replays from the end of the
 	// last phrase: where its silence began, and at least SwitchMargin
 	// seconds after its last token. A streaming model stamps a token

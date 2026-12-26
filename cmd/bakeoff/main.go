@@ -51,7 +51,7 @@ var (
 	fills       = fillFlag{}
 	templates   = flag.String("templates", "", "JSON file of templates added to the awake vocabulary, as a client's user adds them at runtime")
 	slotsFile   = flag.String("slots", "", "JSON file mapping runtime slots to words, added to them, as a client fills them at runtime")
-	awakeNeg    = flag.Bool("awake", true, "negatives: also run the awake vocabulary (false to measure only false wakes)")
+	awakeNeg    = flag.Bool("awake", true, "run the awake vocabulary on the negatives, and the ci set's commands (false to measure only wakes)")
 	asleepWake  = flag.String("asleep", "phrase", "negatives: wake vocabularies to run, phrase (the chosen one), candidates (all) or none")
 	earlyStop   = flag.Bool("early-stop", true, "stop feeding a clip's trailing silence once the recognizer is idle")
 	sample      = flag.Float64("sample", 1, "keep this fraction of each source's clips, the same ones every run")
@@ -106,7 +106,11 @@ func main() {
 				name += "-" + s
 			}
 		}
-		ok, err := gate(*commands, *configName, *set, filepath.Join(*outDir, *configName, name+".jsonl"), flag.Arg(1) == "update", os.Stdout)
+		cfg, err := loadConfig()
+		if err != nil {
+			log.Fatal(err)
+		}
+		ok, err := gate(*commands, *configName, cfg.WakeModel != "", *set, filepath.Join(*outDir, *configName, name+".jsonl"), flag.Arg(1) == "update", os.Stdout)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -179,7 +183,7 @@ func loadConfig() (namedConfig, error) {
 					return c, err
 				}
 			}
-			for _, p := range []*string{&c.ModelDir, &c.BPEModel, &c.VADModel, &c.DictationModel} {
+			for _, p := range []*string{&c.ModelDir, &c.BPEModel, &c.VADModel, &c.DictationModel, &c.WakeModel} {
 				if *p != "" && !filepath.IsAbs(*p) {
 					*p = filepath.Join(*root, *p)
 				}
@@ -306,6 +310,9 @@ func run(cfg namedConfig) error {
 	if *limit > 0 && len(jobs) > *limit {
 		jobs = jobs[:*limit]
 	}
+	if err := checkWakeModel(cfg.WakeModel, jobs); err != nil {
+		return err
+	}
 	dir := filepath.Join(*outDir, cfg.Name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -374,18 +381,42 @@ func run(cfg namedConfig) error {
 		return firstErr
 	}
 	cpu := cpuTime() - cpu0
+	perAudio := 0.0
+	if audio > 0 {
+		perAudio = cpu / audio
+	}
 	meta := map[string]any{
 		"config": cfg, "set": *set, "mic": *mic, "tag": *tag, "clips": len(jobs), "audio_s": audio,
 		"sample": *sample, "asleep": *asleepWake, "awake": *awakeNeg, "early_stop": *earlyStop,
-		"wall_s": time.Since(start).Seconds(), "cpu_s": cpu, "cpu_per_audio": cpu / audio,
+		"wall_s": time.Since(start).Seconds(), "cpu_s": cpu, "cpu_per_audio": perAudio,
 		"date": time.Now().Format(time.RFC3339),
 	}
 	data, err := json.MarshalIndent(meta, "", " ")
 	if err != nil {
 		return err
 	}
-	log.Printf("%s %s: %d clips, %.0f s audio, cpu/audio %.3f", cfg.Name, *set, len(jobs), audio, cpu/audio)
+	log.Printf("%s %s: %d clips, %.0f s audio, cpu/audio %.3f", cfg.Name, *set, len(jobs), audio, perAudio)
 	return os.WriteFile(filepath.Join(dir, name+".meta.json"), data, 0o644)
+}
+
+// checkWakeModel fails when the wake model in dir cannot hear a wake phrase
+// of jobs, which the recognizer would leave to the command model.
+func checkWakeModel(dir string, jobs []job) error {
+	if dir == "" {
+		return nil
+	}
+	checked := map[string]bool{}
+	for _, j := range jobs {
+		wake, asleep := strings.CutPrefix(j.vocab, "asleep:")
+		if !asleep || checked[wake] {
+			continue
+		}
+		checked[wake] = true
+		if err := recognizer.CheckWake(dir, wake); err != nil {
+			return fmt.Errorf("the wake model cannot hear %q: %w", wake, err)
+		}
+	}
+	return nil
 }
 
 func cpuTime() float64 {
@@ -454,12 +485,15 @@ func buildJobs(g *vocabulary.File) ([]job, error) {
 		}
 		var jobs []job
 		for _, c := range clips {
+			vocabs := []string{clipVocab(c)}
 			if c.Kind == "negative" {
-				jobs = append(jobs, job{clip: c, vocab: *awakeVocab})
-				jobs = append(jobs, job{clip: c, vocab: "asleep:" + g.Wake.Phrase})
-				continue
+				vocabs = []string{*awakeVocab, "asleep:" + g.Wake.Phrase}
 			}
-			jobs = append(jobs, job{clip: c, vocab: clipVocab(c)})
+			for _, v := range vocabs {
+				if *awakeNeg || strings.HasPrefix(v, "asleep:") {
+					jobs = append(jobs, job{clip: c, vocab: v})
+				}
+			}
 		}
 		return jobs, nil
 	default: // a generated set, as testaudio renders it

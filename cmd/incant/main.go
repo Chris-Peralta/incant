@@ -28,7 +28,7 @@ const levelSeconds = 5
 // options are the engine's flags, which stdio and the daemon take, and
 // connect passes to a daemon it starts.
 type options struct {
-	input, mode, modelDir, bpe, vadModel, frontEnd, record, dict, vocab, graphCache string
+	input, mode, modelDir, bpe, vadModel, frontEnd, record, dict, wake, vocab, graphCache string
 
 	realtime, fast, parseOnly bool
 	threads                   int
@@ -53,6 +53,7 @@ func (o *options) flags(fs *flag.FlagSet) {
 		return err
 	})
 	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words, for this run (default: the one incant model set chose, else "+defaultDictation+" if installed; none: use the command graph)")
+	fs.StringVar(&o.wake, "wake-model", "", "keyword spotting model directory that hears the wake phrase while asleep, for this run (default: the one incant model set chose, else "+defaultWake+" if installed; none: use the command model)")
 	fs.StringVar(&o.graphCache, "graph-cache", "", "directory keeping built graphs across runs (default: incant/graphs in the user's cache directory; none: keep none)")
 	fs.BoolVar(&o.parseOnly, "parse-only", false, "load no model and open no microphone: only take grammars and answer parse requests")
 	fs.DurationVar(&o.hungAfter, "hung-after", 30*time.Second, "how long an owner may answer nothing, a ping included, while a phrase waits, before it gets no more and Incant sleeps; 0 never")
@@ -285,6 +286,19 @@ func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Con
 	if dict != "" {
 		logger.Printf("dictation model %s", dict)
 	}
+	wake := o.wake
+	switch {
+	case wake == "none":
+		wake = ""
+	case wake == "" && ch.wake != "":
+		if wake = modelPath(ch.wake); !exists(wake) {
+			logger.Printf("the wake model %s is not installed: hearing the wake phrase with the command model", ch.wake)
+			wake = ""
+		}
+	}
+	if wake != "" {
+		logger.Printf("wake model %s", wake)
+	}
 	graphs := ""
 	if o.graphCache != "none" {
 		graphs = o.graphCache
@@ -305,14 +319,14 @@ func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Con
 	return recognizer.Config{
 		Mode: mode, ModelDir: dir, BPEModel: o.bpe, VADModel: vad, Int8: true, Threads: o.threads,
 		TrailingSilence: float32(o.silence), Threshold: float32(o.thresh), KeywordsScore: float32(o.score),
-		SwitchMargin: float32(margin), DictationModel: dict, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
+		SwitchMargin: float32(margin), DictationModel: dict, WakeModel: wake, FrontEnd: o.frontEnd, GraphCache: graphs, Log: logger.Printf,
 	}, protocol.Capabilities{Recognizer: "sherpa", Mode: mode, FrontEnd: o.frontEnd, Dictation: dict != ""}, nil
 }
 
 // flagsChooseModels says the flags choose a model or mode, which win
 // over the config.
 func (o *options) flagsChooseModels() bool {
-	return o.mode != "" || o.modelDir != "" || o.dict != ""
+	return o.mode != "" || o.modelDir != "" || o.dict != "" || o.wake != ""
 }
 
 func exists(path string) bool {

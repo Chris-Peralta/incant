@@ -42,7 +42,7 @@ func measured(t *testing.T, gates string, wakes int) (dir, results string) {
 func runGate(t *testing.T, dir, set, results string, update bool) (bool, string) {
 	t.Helper()
 	var out strings.Builder
-	ok, err := gate(dir, "c", set, results, update, &out)
+	ok, err := gate(dir, "c", false, set, results, update, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestUpdateWritesAFirstBaselineWithTheConfigMeasured(t *testing.T) {
 	path := filepath.Join(dir, "testdata", "ci", "baseline.json")
 	os.Remove(path)
 	var out strings.Builder
-	if ok, err := gate(dir, "new", "ci", results, true, &out); !ok || err != nil {
+	if ok, err := gate(dir, "new", false, "ci", results, true, &out); !ok || err != nil {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
 	var b Baseline
@@ -105,5 +105,28 @@ func TestUpdateWritesAFirstBaselineWithTheConfigMeasured(t *testing.T) {
 	}
 	if b.Accuracy != 0.5 || b.Config != "new" {
 		t.Errorf("baseline %+v", b)
+	}
+}
+
+func TestAWakeModelHasGatesOfItsOwn(t *testing.T) {
+	for gates, pass := range map[string]bool{
+		`"min_wake_model_accuracy": 0.5, "max_wake_model_false_wakes": 2`: true,
+		`"min_wake_model_accuracy": 0.6, "max_wake_model_false_wakes": 2`: false,
+		`"min_wake_model_accuracy": 0.5, "max_wake_model_false_wakes": 1`: false,
+	} {
+		dir, results := measured(t, `{"max_false_wakes": 0, "min_accuracy": 0.9, `+gates+`}`, 2)
+		var out strings.Builder
+		if ok, err := gate(dir, "c", true, "ci", results, false, &out); err != nil || ok != pass {
+			t.Errorf("%s: %v, %v:\n%s", gates, ok, err, out.String())
+		}
+	}
+}
+
+func TestARunWithNoClipsPassesTheGates(t *testing.T) {
+	dir, results := measured(t, `{"min_wake_model_accuracy": 0.9, "max_wake_model_false_wakes": 0}`, 0)
+	os.WriteFile(results, nil, 0o644)
+	var out strings.Builder
+	if ok, err := gate(dir, "c", true, "ci", results, false, &out); err != nil || !ok {
+		t.Errorf("%v, %v:\n%s", ok, err, out.String())
 	}
 }

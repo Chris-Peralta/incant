@@ -35,7 +35,8 @@ A client reaches it in one of three ways:
     no other client is connected, it restarts the daemon. If other
     clients are connected, it uses the daemon as long as it speaks the
     same protocol; otherwise it exits and names both versions.
-  - Flags given to it (`-mode`, `-front-end`, `-dictation-model`...)
+  - Flags given to it (`-mode`, `-front-end`, `-dictation-model`,
+    `-wake-model`...)
     are passed to the daemon when it starts one.
   - On macOS the daemon is `Incant.app`, which holds the microphone
     permission. Run the `incant` inside the app

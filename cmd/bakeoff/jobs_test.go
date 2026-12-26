@@ -33,3 +33,13 @@ func TestCISetDecodesEachClipWithItsVocabulary(t *testing.T) {
 		}
 	}
 }
+
+func TestARunFailsWhenItsWakeModelCannotHearTheWakePhrase(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "none")
+	if err := checkWakeModel(missing, []job{{vocab: "awake"}, {vocab: "asleep:wake up"}}); err == nil {
+		t.Error("a missing wake model passed")
+	}
+	if err := checkWakeModel("", []job{{vocab: "asleep:wake up"}}); err != nil {
+		t.Errorf("without a wake model: %v", err)
+	}
+}

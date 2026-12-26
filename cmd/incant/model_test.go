@@ -437,6 +437,152 @@ func TestRemoveRefusesTheChosenModelsAndTheVADTheyNeed(t *testing.T) {
 	}
 }
 
+func TestTheWakeModelAddedIsSetAndAnotherChangesWhichHears(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-streaming-ctc", ctcFiles...)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	updateConfig(func(c *config) { c.Model, c.Mode = "a-streaming-ctc", "ctc" })
+	hears := func() string {
+		t.Helper()
+		cfg, _, err := (&options{}).recognizerConfig(s.config(), discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Base(cfg.WakeModel)
+	}
+	if got := hears(); got != "." {
+		t.Errorf("with none installed %s hears the wake phrase", got)
+	}
+	const other = "an-kws-other"
+	for _, name := range []string{defaultWake, other} {
+		s.publish(name, transducerFiles...)
+		if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, name); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if got := hears(); got != defaultWake {
+		t.Errorf("%s hears the wake phrase, not the first added", got)
+	}
+	updateConfig(func(c *config) { c.Wake = "" })
+	if got := hears(); got != defaultWake {
+		t.Errorf("with none set %s hears the wake phrase, not the default", got)
+	}
+	if out, err := s.incant("", "set", "-wake", other); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got := hears(); got != other {
+		t.Errorf("%s hears the wake phrase, not the one set", got)
+	}
+	if out, _ := s.incant("", "list"); !strings.Contains(out, "wake model") {
+		t.Errorf("list marks no wake model:\n%s", out)
+	}
+	if out, err := s.incant("", "remove", other); err == nil {
+		t.Errorf("removed the wake model: %s", out)
+	}
+	if c := s.config(); c.Model != "a-streaming-ctc" || c.Dictation != "" {
+		t.Errorf("another model changed: %+v", c)
+	}
+}
+
+func TestAddLeavesAWakeModelThatCannotHearTheWakePhraseUnset(t *testing.T) {
+	s := newStore(t)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	const other = "a-kws-other"
+	s.publish(other, transducerFiles...)
+	s.publish(defaultWake, transducerFiles...)
+	checkModel = func(c recognizer.Config) error { return recognizer.CheckWake(c.WakeModel, "wake up") }
+	out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, other)
+	if err != nil || !strings.Contains(out, "spell") || s.config().Wake != "" {
+		t.Errorf("%v, set %q: %s", err, s.config().Wake, out)
+	}
+	checkModel = func(recognizer.Config) error { return nil }
+	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, defaultWake); err != nil || s.config().Wake != defaultWake {
+		t.Errorf("%v, set %q after the default: %s", err, s.config().Wake, out)
+	}
+}
+
+func TestNoneTurnsAnOptionalModelOffForGood(t *testing.T) {
+	for flag, name := range map[string]string{"-dictation": defaultDictation, "-wake": defaultWake} {
+		t.Run(flag, func(t *testing.T) {
+			s := newStore(t)
+			s.model(s.models, "a-streaming-ctc", ctcFiles...)
+			os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+			updateConfig(func(c *config) { c.Model, c.Mode = "a-streaming-ctc", "ctc" })
+			hears := func() string {
+				t.Helper()
+				cfg, _, err := (&options{}).recognizerConfig(s.config(), discard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return cfg.DictationModel + cfg.WakeModel
+			}
+			s.publish(name, transducerFiles...)
+			add := func() {
+				t.Helper()
+				if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, name); err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+			}
+			add()
+			if filepath.Base(hears()) != name {
+				t.Fatalf("hears with %q once added", hears())
+			}
+			if out, err := s.incant("", "remove", name); err == nil || !strings.Contains(out, "set "+flag+" none") {
+				t.Errorf("%v: %s", err, out)
+			}
+			if out, err := s.incant("", "set", flag, "none"); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if hears() != "" {
+				t.Errorf("hears with %q after none", hears())
+			}
+			if out, err := s.incant("", "remove", name); err != nil {
+				t.Errorf("%v: %s", err, out)
+			}
+			if add(); hears() != "" {
+				t.Errorf("adding it again turned it on: %q", hears())
+			}
+			if out, err := s.incant("", "set", flag, name); err != nil || filepath.Base(hears()) != name {
+				t.Errorf("%v, hears with %q: %s", err, hears(), out)
+			}
+		})
+	}
+}
+
+func TestTheCommandModelCannotBeNone(t *testing.T) {
+	s := newStore(t)
+	if out, err := s.incant("", "set", "none"); err == nil {
+		t.Errorf("set none: %s", out)
+	}
+}
+
+func TestSetWakeRefusesWhatCannotHearTheWakePhrase(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-streaming-ctc", ctcFiles...)
+	s.model(s.models, "a-kws-model", transducerFiles...)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	updateConfig(func(c *config) { c.Model, c.Mode = "a-streaming-ctc", "ctc" })
+	if out, err := s.incant("", "set", "-wake", "a-streaming-ctc"); err == nil || !strings.Contains(out, "keyword spotting") {
+		t.Errorf("%v: %s", err, out)
+	}
+	checkModel = func(c recognizer.Config) error { return recognizer.CheckWake(c.WakeModel, "wake up") }
+	if out, err := s.incant("", "set", "-wake", "a-kws-model"); err == nil || !strings.Contains(out, "spell") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if c := s.config(); c.Wake != "" {
+		t.Errorf("saved %+v", c)
+	}
+}
+
+func TestAWakeModelNoLongerInstalledLeavesTheCommandModelHearing(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	cfg, _, err := (&options{}).recognizerConfig(config{Model: "a-ctc", Mode: "ctc", Wake: "gone-kws-1"}, discard)
+	if err != nil || cfg.WakeModel != "" {
+		t.Errorf("%v, %+v", err, cfg)
+	}
+}
+
 func TestAModeTheChosenModelCannotRunIsRefused(t *testing.T) {
 	s := newStore(t)
 	s.model(s.models, defaultModel, ctcFiles...)
@@ -485,6 +631,7 @@ func TestSearchFiltersAndGuessesFromTheName(t *testing.T) {
 		{"sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19.tar.bz2", 200e6},
 		{"sherpa-onnx-streaming-zipformer-ctc-small-2024-03-18.tar.bz2", 90e6},
 		{"sherpa-onnx-non-streaming-ctc-en.tar.bz2", 80e6},
+		{"sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2", 33e6},
 		{"sherpa-onnx-rk3588-streaming-zipformer-en.tar.bz2", 90e6},
 		{"sherpa-onnx-streaming-ctc-en-qnn.tar.bz2", 90e6},
 		{vadName, 643854},
@@ -512,6 +659,7 @@ func TestSearchFiltersAndGuessesFromTheName(t *testing.T) {
 		"sherpa-onnx-zipformer-en-2023-04-01":                    "dictation",
 		"sherpa-onnx-nemo-ctc-en-conformer-small":                "offline",
 		"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8":   "offline",
+		"sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20":          "kws",
 		vadName: "vad",
 	} {
 		if !row(name, g) {

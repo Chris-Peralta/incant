@@ -72,6 +72,10 @@ type asr struct {
 	pausedAt    int64 // nothing before this is heard again
 	asleep      bool  // the vocabulary is
 	replaying   bool  // audio heard before: partial results are of the past, or of a phrase's end
+	// woke is the wake phrase the spotter heard last, and echoUntil where
+	// its end, heard again, is over.
+	woke      string
+	echoUntil int64
 	// carry is what followed the wake phrase in an utterance decoded
 	// whole, heard with the vocabulary switched to in answer to the wake
 	// phrase: before any more audio, and after the phrase was taken.
@@ -211,6 +215,15 @@ func (a *asr) build(v Vocabulary, ahead bool) (*asrEngine, error) {
 		return nil, err
 	}
 	start := time.Now()
+	if v.Asleep && a.cfg.WakeModel != "" {
+		s, err := newSpotter(a.cfg.WakeModel, v.Base.Wake)
+		if err == nil {
+			return &asrEngine{dec: s, dir: dir, built: Build{Took: time.Since(start), Unspelled: unspelled}}, nil
+		}
+		if a.cfg.Log != nil {
+			a.cfg.Log("the wake phrase is heard with the command model: %v", err)
+		}
+	}
 	cfg := a.cfg
 	cfg.ahead = ahead
 	dec, cached, err := a.factory(cfg, v, m, a.tv, dir)
@@ -364,16 +377,21 @@ func (a *asr) feed(samples []float32) {
 	if len(samples) == 0 {
 		return
 	}
+	if s, ok := a.stream.(*spotting); ok {
+		a.spot(s, samples)
+		return
+	}
 	a.stream.accept(samples)
 	a.fed += int64(len(samples))
 	a.vad.accept(samples)
 	h := a.stream.heard()
 	u := a.utterance(0)
-	if h.text != "" && h.text != a.partial && !a.replaying {
+	echo := u.echo(h.text)
+	if h.text != "" && h.text != a.partial && !a.replaying && !echo {
 		a.out.add(Result{Text: h.text, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(u.end)})
 	}
 	a.partial = h.text
-	if a.cur.early && h.text != "" {
+	if a.cur.early && h.text != "" && !echo {
 		if m, ok := a.tagged.on.Match(h.text); ok {
 			a.out.add(Result{Text: m.Text, Final: true, Seq: a.seq, StartMs: ms(u.first(h)), EndMs: ms(u.last(h))})
 			a.phraseEnd = u.last(h) + int64(a.cfg.SwitchMargin*Rate)
@@ -435,6 +453,9 @@ func (a *asr) endpoint(silent int64) {
 // its speech, with the audio redictation may need.
 func (a *asr) utterance(silent int64) *utterance {
 	u := &utterance{a: a, e: a.cur, tagged: a.tagged, seq: a.seq, start: a.streamStart + a.segStart, end: a.streamStart + a.fed, silent: silent}
+	if u.end-a.vad.silentFor() <= a.echoUntil {
+		u.woke = a.woke
+	}
 	if silent > 0 && a.dict != nil {
 		// From where the VAD first heard speech, not a token's time, which
 		// each model places after its sound by its own delay.
@@ -460,6 +481,7 @@ type utterance struct {
 	audio      []float32  // the speech and what led into it, for redictation
 	audioFrom  int64      // where audio starts
 	h          hypothesis // set when carried
+	woke       string     // the wake phrase, when the speech ends with it
 }
 
 // first is where h's first token fired; without times, the segment's start.
@@ -500,7 +522,7 @@ func (u *utterance) orEvery(h hypothesis) hypothesis {
 func (u *utterance) judge(h hypothesis) ([]Result, func()) {
 	a := u.a
 	none := func() {}
-	if h.text == "" {
+	if h.text == "" || u.echo(h.text) {
 		return nil, none
 	}
 	r := Result{Text: h.text, Final: true, Seq: u.seq, StartMs: ms(u.first(h)), EndMs: ms(u.last(h))}
@@ -648,7 +670,7 @@ func (a *asr) Restart() {
 	a.carry = nil
 	a.ring = newRing(ringSeconds)
 	a.dither = newDitherer()
-	a.phraseEnd, a.pausedAt = 0, 0
+	a.phraseEnd, a.pausedAt, a.echoUntil = 0, 0, 0
 	a.vad.reset()
 }
 

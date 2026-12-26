@@ -45,6 +45,9 @@ incant version
 # The command model and silero VAD)
 incant model add sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
 
+# Optional kws model, use for faster wake-up and less while asleep cpu:
+incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+
 # Optional, dictation model:
 incant model add sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 
@@ -89,6 +92,8 @@ echo 'export PATH="$HOME/Applications/incant/Incant.app/Contents/MacOS:$PATH"' >
 incant version
 
 incant model add sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
+# Optional kws model, use for faster wake-up and less while asleep cpu:
+incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 # Optional dictation model:
 incant model add sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
 
@@ -137,14 +142,23 @@ Incant does not come with preinstalled models.
 
 You choose one from `incant model -h`
 
-My defaults:
+Recommended defaults:
 
 ```
 incant model add sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
 incant model add sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
+incant model add sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 
 incant model set sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms
-incant model set sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
+incant model set -dictation sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
+incant model set -wake sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+```
+
+The dictation model and the wake model are optional. To turn one off:
+
+```
+incant model set -dictation none
+incant model set -wake none
 ```
 
 Not all models will be tested are guaranteed to work with all clients.
@@ -270,6 +284,9 @@ sha256sum -c --ignore-missing SHA256SUMS
   (NVIDIA, CC BY 4.0; int8 export by sherpa-onnx),
   optional: transcribes dictation. About 480 MB to download and 1 GB of
   memory. `incant connect -dictation-model none` turns it off.
+- [KWS Zipformer, GigaSpeech](https://www.modelscope.cn/pkufool/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01)
+  (Apache-2.0; exported by its makers), optional: hears the wake phrase
+  while asleep. 18 MB to download.
 - Offline models, optional, for the offline mode (above), and fetched
   for its tests: [Parakeet TDT CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)
   (NVIDIA, CC BY 4.0; CTC exports and transducer int8 export by sherpa-onnx) and

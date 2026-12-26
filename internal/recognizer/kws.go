@@ -40,18 +40,17 @@ func newKWS(cfg Config) (*kws, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The spotter needs some keyword at creation; streams replace it.
-	placeholder, err := tv.Encode("hello")
-	if err != nil {
-		return nil, err
-	}
+	// The spotter needs some keyword at creation, which every stream hears
+	// beside its own: this one is no phrase's, at a threshold no
+	// probability reaches.
+	const placeholder = "<unk> #2\n"
 	c := sherpa.KeywordSpotterConfig{
 		FeatConfig:        sherpa.FeatureConfig{SampleRate: Rate, FeatureDim: 80},
 		ModelConfig:       m,
 		MaxActivePaths:    4,
 		KeywordsScore:     orDefault(cfg.KeywordsScore, 1.0),
 		KeywordsThreshold: orDefault(cfg.Threshold, 0.25),
-		KeywordsBuf:       strings.Join(placeholder, " ") + "\n",
+		KeywordsBuf:       placeholder,
 	}
 	c.KeywordsBufSize = len(c.KeywordsBuf)
 	sp := sherpa.NewKeywordSpotter(&c)
