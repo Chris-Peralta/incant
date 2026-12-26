@@ -237,7 +237,7 @@ func (c config) chosen() choice {
 // no release or mirror can change.
 var pinned = map[string]string{
 	defaultModel + ".tar.bz2":     "c3305c7f9ca024ede34c091dba69a2970152553af49c68035f72a942bbfbe645",
-	defaultDictation + ".tar.bz2": "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+	defaultDictation + ".tar.bz2": "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775",
 	defaultWake + ".tar.bz2":      "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
 	vadName:                       "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
 }
