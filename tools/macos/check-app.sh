@@ -17,6 +17,7 @@ codesign --verify --strict "$app"
 plutil -lint "$app/Contents/Info.plist"
 [ "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")" != "" ]
 
+"$exe" model add sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000   # installed: this chooses it
 sock=$("$exe" endpoint)
 [ -S "$sock" ] || { echo "no socket at $sock"; exit 1; }
 pid=$("$exe" status -json | python3 -c 'import json, sys; print(json.load(sys.stdin)["pid"])')

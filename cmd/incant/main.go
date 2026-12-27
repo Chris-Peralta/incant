@@ -66,7 +66,7 @@ func (f optionalFloat) Set(s string) error {
 
 func (o *options) flags(fs *flag.FlagSet) {
 	fs.StringVar(&o.mode, "mode", "", "recognizer mode for this run: ctc, kws, hotwords or offline (default: the one incant model set chose)")
-	fs.StringVar(&o.modelDir, "model", "", "model directory for this run (default: the one incant model set chose, else "+defaultModel+")")
+	fs.StringVar(&o.modelDir, "model", "", "model directory for this run (default: the one incant model set chose)")
 	fs.StringVar(&o.bpe, "bpe-model", "", "sentencepiece model, if the model directory lacks bpe.model")
 	fs.StringVar(&o.vadModel, "vad-model", "", "Silero VAD model for the hotwords, ctc and offline modes (default: silero_vad.onnx in the models directory)")
 	fs.IntVar(&o.threads, "threads", 2, "recognizer threads")
@@ -75,8 +75,8 @@ func (o *options) flags(fs *flag.FlagSet) {
 	fs.Float64Var(&o.thresh, "threshold", 0, "keyword trigger threshold (kws)")
 	fs.Float64Var(&o.score, "keywords-score", 0, "keyword boost (kws)")
 	fs.Var(optionalFloat{to: &o.margin}, "switch-margin", "`seconds` after a phrase's last token where replay starts on a vocabulary switch, at the earliest; negative starts before it, for a model that stamps tokens after their sound (default: -0.5 for a streaming CTC model, else 0.05)")
-	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words, for this run (default: the one incant model set chose, else "+defaultDictation+" if installed; none: use the command graph)")
-	fs.StringVar(&o.wake, "wake-model", "", "keyword spotting model directory that hears the wake phrase while asleep, for this run (default: the one incant model set chose, else "+defaultWake+" if installed; none: use the command model)")
+	fs.StringVar(&o.dict, "dictation-model", "", "Parakeet or Moonshine model directory for dictated words, for this run (default: the one incant model set chose; none: use the command graph)")
+	fs.StringVar(&o.wake, "wake-model", "", "keyword spotting model directory that hears the wake phrase while asleep, for this run (default: the one incant model set chose; none: use the command model)")
 	fs.StringVar(&o.graphCache, "graph-cache", "", "directory keeping built graphs across runs (default: incant/graphs in the user's cache directory; none: keep none)")
 	fs.BoolVar(&o.parseOnly, "parse-only", false, "load no model and open no microphone: only take grammars and answer parse requests")
 	fs.DurationVar(&o.hungAfter, "hung-after", 30*time.Second, "how long an owner may answer nothing, a ping included, while a phrase waits, before it gets no more and Incant sleeps; 0 never")
@@ -279,11 +279,11 @@ func (o *options) recognizerConfig(c config, logger *log.Logger) (recognizer.Con
 	switch {
 	case dir != "" && mode == "":
 		if mode, _ = readModel(dir).commandMode(""); mode == "" {
-			mode = defaultMode
+			mode = "ctc"
 		}
 	case dir == "":
 		dir = modelPath(ch.model)
-		if !exists(dir) {
+		if ch.model == "" || !exists(dir) {
 			return recognizer.Config{}, protocol.Capabilities{}, noModel(ch.model)
 		}
 		if mode == "" {

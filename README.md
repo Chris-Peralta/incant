@@ -142,7 +142,7 @@ Incant does not come with preinstalled models.
 
 You choose one from `incant model -h`
 
-Recommended defaults:
+Recommended models:
 
 ```
 incant model add sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000
@@ -161,9 +161,10 @@ incant model set -dictation none
 incant model set -wake none
 ```
 
-Not all models will be tested are guaranteed to work with all clients.
-The default command model is not a streaming model, so it sends no partial
-responses (see protocol.md).
+Models come from Sherpa-ONNX's releases and are checked against the `checksum.txt`
+there to validate download integrity.
+
+Not all models will be tested or are guaranteed to work with all clients.
 
 These command models have been tested:
 
@@ -281,8 +282,8 @@ sha256sum -c --ignore-missing SHA256SUMS
   [miniaudio](https://miniaud.io/), with nothing to install at build time.
 - [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys): the daemon's platform calls.
 - [Parakeet TDT CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)
-  (NVIDIA, CC BY 4.0; CTC exports by sherpa-onnx): the default command
-  model. About 430 MB to download.
+  (NVIDIA, CC BY 4.0; CTC exports by sherpa-onnx): the recommended
+  command model. About 430 MB to download.
 - [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
   (NVIDIA, CC BY 4.0; int8 export by sherpa-onnx),
   optional: transcribes dictation. About 480 MB to download and 1 GB of

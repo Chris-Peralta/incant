@@ -9,10 +9,9 @@
 # release cannot be replaced.
 #
 # Incant's release key, the secret INCANT_RELEASE_KEY of the `release`
-# environment (main only), both signs and pushes: it is the repository's
-# one deploy key, and deploy keys alone may create v* tags (a tag
-# ruleset). Releases are immutable. If main moved since the run
-# started, the push fails and nothing is published.
+# environment (main only, approved by the author), both signs and pushes:
+# it is the repository's one deploy key. Releases are immutable. If main
+# moved since the run started, the push fails and nothing is published.
 name: release
 on:
   workflow_dispatch:

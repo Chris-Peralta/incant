@@ -12,21 +12,15 @@ import (
 	"github.com/Chris-Peralta/incant/internal/scorer"
 )
 
-// The models chosen when the config names none, if installed: the
-// command model that measured best, the dictation model, and the
-// keyword spotting model that hears the wake phrase.
-const (
-	defaultModel     = "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000"
-	defaultMode      = "ctc"
-	defaultDictation = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
-	defaultWake      = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
-	vadName          = "silero_vad.onnx"
-)
+// vadName is the VAD's file, which every command mode needs.
+const vadName = "silero_vad.onnx"
 
 // checked are the models measured with commands, dictation or the wake
 // phrase.
 var checked = append([]string{
-	defaultModel, defaultDictation, defaultWake,
+	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000",
+	"sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+	"sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
 	"sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms",
 	"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
 }, offlineChecked...)
@@ -167,6 +161,11 @@ func (m model) fitsDictation() error {
 	return nil
 }
 
+// hearsCommands says m may be the command model.
+func (m model) hearsCommands() bool {
+	return slices.ContainsFunc(m.modes, func(mode string) bool { return slices.Contains(commandModes, mode) })
+}
+
 // fitsWake says why m cannot hear the wake phrase, or nil.
 func (m model) fitsWake() error {
 	if m.layout != "kws" {
@@ -200,29 +199,19 @@ func installed(name string) (model, bool) {
 	return readModel(p), true
 }
 
-// choice is what the config chooses, or the defaults where it names
-// none: the command model, its mode, the dictation model and the wake
-// model, these two empty when set to none, or not set nor installed.
+// choice is what the config chooses: the command model, its mode, the
+// dictation model and the wake model, each empty when none is set.
 type choice struct{ model, mode, dictation, wake string }
 
-// none, set as the dictation or wake model, keeps the default from being
-// chosen.
+// none, set as the dictation or wake model, keeps incant model add from
+// setting one.
 const none = "none"
 
 func (c config) chosen() choice {
 	ch := choice{model: c.Model, mode: c.Mode, dictation: c.Dictation, wake: c.Wake}
-	if ch.model == "" {
-		ch.model, ch.mode = defaultModel, defaultMode
-	}
 	// Configs saved before the ctc mode ran every CTC model say offline.
-	if ch.mode == "offline" && readModel(modelPath(ch.model)).layout == "ctc" {
+	if ch.model != "" && ch.mode == "offline" && readModel(modelPath(ch.model)).layout == "ctc" {
 		ch.mode = "ctc"
-	}
-	if ch.dictation == "" && exists(modelPath(defaultDictation)) {
-		ch.dictation = defaultDictation
-	}
-	if ch.wake == "" && exists(modelPath(defaultWake)) {
-		ch.wake = defaultWake
 	}
 	if ch.dictation == none {
 		ch.dictation = ""
@@ -233,16 +222,10 @@ func (c config) chosen() choice {
 	return ch
 }
 
-// pinned are the SHA-256s of the files the README has users add, which
-// no release or mirror can change.
-var pinned = map[string]string{
-	defaultModel + ".tar.bz2":     "c3305c7f9ca024ede34c091dba69a2970152553af49c68035f72a942bbfbe645",
-	defaultDictation + ".tar.bz2": "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775",
-	defaultWake + ".tar.bz2":      "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
-	vadName:                       "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
-}
-
-// noModel is the error of a command model not installed.
+// noModel is the error of a command model not chosen or not installed.
 func noModel(name string) error {
+	if name == "" {
+		return fmt.Errorf("you have not chosen a command model. To see what is installed: incant model list. To download one: incant model add NAME")
+	}
 	return fmt.Errorf("the command model %s is not installed: run incant model add %s", name, name)
 }

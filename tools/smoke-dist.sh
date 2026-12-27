@@ -45,7 +45,8 @@ decode() {
     cat "$dir/stdout"; tail -20 "$dir/stderr"; exit 1
   fi
 }
-decode default
+"$incant" model add sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000   # installed: this chooses it
+decode chosen
 decode ctc -mode ctc -model "$models/sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-480ms"
 # The offline mode, with its transducer, which the models group holds.
 decode offline -mode offline -model "$models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8"

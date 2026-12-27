@@ -277,8 +277,6 @@ func (e *engine) configChanged(c config) (models bool) {
 		}
 		e.submit(ch)
 	}
-	// The config's fields, not chosen(): a default added since the daemon
-	// started is on disk for both.
 	return old.Model != c.Model || old.Mode != c.Mode || old.Dictation != c.Dictation || old.Wake != c.Wake
 }
 

@@ -43,10 +43,9 @@ func newStore(t *testing.T) *store {
 	t.Setenv("INCANT_CONFIG_DIR", s.conf)
 	t.Setenv("INCANT_CACHE_DIR", t.TempDir())
 	t.Setenv(daemon.RuntimeVar, t.TempDir()) // no daemon of the user's answers
-	checked, pins := checkModel, pinned
+	checked := checkModel
 	checkModel = func(recognizer.Config) error { return nil }
-	pinned = map[string]string{}
-	t.Cleanup(func() { checkModel, pinned = checked, pins })
+	t.Cleanup(func() { checkModel = checked })
 	return s
 }
 
@@ -173,10 +172,10 @@ func TestListShowsEachModelWithItsModeAndTheChosenOnes(t *testing.T) {
 	}
 }
 
-func TestListWithNothingInstalledPrintsTheAddCommands(t *testing.T) {
+func TestListWithNothingInstalledSaysHowToAdd(t *testing.T) {
 	s := newStore(t)
 	out, err := s.incant("", "list")
-	if err != nil || !strings.Contains(out, "incant model add "+defaultModel) || !strings.Contains(out, "incant model add "+defaultDictation) {
+	if err != nil || !strings.Contains(out, "incant model add") || !strings.Contains(out, "incant model search") {
 		t.Errorf("%v:\n%s", err, out)
 	}
 }
@@ -262,6 +261,7 @@ func TestAConfigSavedWithACTCModelInTheOfflineModeStillHears(t *testing.T) {
 
 func TestAnsweringNoInstallsNothing(t *testing.T) {
 	s := newStore(t)
+	s.publishVAD()
 	s.publish("a-streaming-ctc", ctcFiles...)
 	out, err := s.incant("n\n", "add", "-mirror", s.mirror, "a-streaming-ctc")
 	if err != nil || !strings.Contains(out, filepath.Join(s.mirror, "a-streaming-ctc.tar.bz2")) {
@@ -302,6 +302,77 @@ func TestTheFirstCommandModelBringsTheVADAndIsSet(t *testing.T) {
 	}
 }
 
+func TestAddChoosesAModelAlreadyInstalledWhenNoneIsSet(t *testing.T) {
+	s := newStore(t)
+	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	s.model(s.models, "another-ctc", ctcFiles...)
+	for _, name := range []string{"a-ctc", "another-ctc"} {
+		if out, err := s.incant("", "add", name); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if c := s.config(); c.Model != "a-ctc" || c.Mode != "ctc" {
+		t.Errorf("chose %+v", c)
+	}
+}
+
+func TestAddFetchesAMissingVADForAModelAlreadyInstalled(t *testing.T) {
+	s := newStore(t)
+	s.publishVAD()
+	s.model(s.models, "a-ctc", ctcFiles...)
+	out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, "a-ctc")
+	if err != nil || !exists(filepath.Join(s.models, vadName)) || s.config().Model != "a-ctc" {
+		t.Errorf("%v, %v, %+v: %s", err, s.files(), s.config(), out)
+	}
+}
+
+func TestAMirrorWithoutTheVADIsRefusedBeforeDownloading(t *testing.T) {
+	s := newStore(t)
+	s.publish("a-ctc", ctcFiles...)
+	srv, asked := s.server()
+	if out, err := s.incant("", "add", "-yes", "-mirror", srv.URL, "a-ctc"); err == nil || !strings.Contains(out, vadName+" is not in") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if n := asked("a-ctc.tar.bz2"); n != 0 {
+		t.Errorf("fetched the archive %d times", n)
+	}
+}
+
+func TestListWithNoCommandModelSaysWhatWorks(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-kws-model", transducerFiles...)
+	if out, err := s.incant("", "list"); err != nil || !strings.Contains(out, "incant model add") || strings.Contains(out, "incant model set") {
+		t.Errorf("with none installed: %v: %s", err, out)
+	}
+	s.model(s.models, "a-ctc", ctcFiles...)
+	if out, err := s.incant("", "list"); err != nil || !strings.Contains(out, "incant model set NAME") {
+		t.Errorf("with one not chosen: %v: %s", err, out)
+	}
+}
+
+func TestListSaysAnInstalledDictationOrWakeModelIsNotChosen(t *testing.T) {
+	s := newStore(t)
+	s.model(s.models, "a-parakeet", transducerFiles...)
+	s.model(s.models, "a-kws-model", transducerFiles...)
+	s.model(s.models, "a-ctc", ctcFiles...)
+	updateConfig(func(c *config) { c.Model, c.Mode = "a-ctc", "ctc" })
+	says := func(role string) bool {
+		out, err := s.incant("", "list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(out, "incant model set -"+role)
+	}
+	if !says("dictation") || !says("wake") {
+		t.Error("said nothing with none chosen")
+	}
+	updateConfig(func(c *config) { c.Dictation, c.Wake = none, "a-kws-model" })
+	if says("dictation") || says("wake") {
+		t.Error("said so of one turned off or chosen")
+	}
+}
+
 func TestADictationModelIsSetForDictation(t *testing.T) {
 	s := newStore(t)
 	s.publish("a-parakeet", transducerFiles...)
@@ -339,18 +410,6 @@ func TestAModelOfflineModeRunsBringsTheVAD(t *testing.T) {
 	}
 	if c := s.config(); c.Model != name || c.Mode != "offline" || !exists(filepath.Join(s.models, vadName)) {
 		t.Errorf("%+v, %v: %s", c, s.files(), out)
-	}
-}
-
-func TestAPinnedFileTheReleaseChangedIsNotInstalled(t *testing.T) {
-	s := newStore(t)
-	s.publishVAD()
-	pinned[vadName] = strings.Repeat("0", 64)
-	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, vadName); err == nil || !strings.Contains(out, "pins") {
-		t.Errorf("%v: %s", err, out)
-	}
-	if got := s.files(); len(got) != 0 {
-		t.Errorf("left %v", got)
 	}
 }
 
@@ -467,18 +526,14 @@ func TestTheWakeModelAddedIsSetAndAnotherChangesWhichHears(t *testing.T) {
 		t.Errorf("with none installed %s hears the wake phrase", got)
 	}
 	const other = "an-kws-other"
-	for _, name := range []string{defaultWake, other} {
+	for _, name := range []string{"a-kws-model", other} {
 		s.publish(name, transducerFiles...)
 		if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, name); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
-	if got := hears(); got != defaultWake {
+	if got := hears(); got != "a-kws-model" {
 		t.Errorf("%s hears the wake phrase, not the first added", got)
-	}
-	updateConfig(func(c *config) { c.Wake = "" })
-	if got := hears(); got != defaultWake {
-		t.Errorf("with none set %s hears the wake phrase, not the default", got)
 	}
 	if out, err := s.incant("", "set", "-wake", other); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -502,20 +557,20 @@ func TestAddLeavesAWakeModelThatCannotHearTheWakePhraseUnset(t *testing.T) {
 	os.WriteFile(filepath.Join(s.models, vadName), []byte("vad"), 0o644)
 	const other = "a-kws-other"
 	s.publish(other, transducerFiles...)
-	s.publish(defaultWake, transducerFiles...)
+	s.publish("a-kws-model", transducerFiles...)
 	checkModel = func(c recognizer.Config) error { return recognizer.CheckWake(c.WakeModel, "wake up") }
 	out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, other)
 	if err != nil || !strings.Contains(out, "spell") || s.config().Wake != "" {
 		t.Errorf("%v, set %q: %s", err, s.config().Wake, out)
 	}
 	checkModel = func(recognizer.Config) error { return nil }
-	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, defaultWake); err != nil || s.config().Wake != defaultWake {
+	if out, err := s.incant("", "add", "-yes", "-mirror", s.mirror, "a-kws-model"); err != nil || s.config().Wake != "a-kws-model" {
 		t.Errorf("%v, set %q after the default: %s", err, s.config().Wake, out)
 	}
 }
 
 func TestNoneTurnsAnOptionalModelOffForGood(t *testing.T) {
-	for flag, name := range map[string]string{"-dictation": defaultDictation, "-wake": defaultWake} {
+	for flag, name := range map[string]string{"-dictation": "a-parakeet", "-wake": "a-kws-model"} {
 		t.Run(flag, func(t *testing.T) {
 			s := newStore(t)
 			s.model(s.models, "a-streaming-ctc", ctcFiles...)
@@ -598,8 +653,10 @@ func TestAWakeModelNoLongerInstalledLeavesTheCommandModelHearing(t *testing.T) {
 
 func TestAModeTheChosenModelCannotRunIsRefused(t *testing.T) {
 	s := newStore(t)
-	s.model(s.models, defaultModel, ctcFiles...)
-	l := &loop{e: newEngine(discard), logger: discard}
+	s.model(s.models, "a-ctc", ctcFiles...)
+	e := newEngine(discard)
+	e.configChanged(config{Model: "a-ctc", Mode: "ctc"})
+	l := &loop{e: e, logger: discard}
 	l.start(&options{mode: "hotwords"})
 	if ld := <-l.load; ld.err == nil || !strings.Contains(ld.err.Error(), "-model") {
 		t.Errorf("%v", ld.err)
@@ -627,7 +684,7 @@ func TestADaemonWithNoModelSaysHowToAddIt(t *testing.T) {
 	o := &options{}
 	l := &loop{e: newEngine(discard), logger: discard}
 	l.start(o)
-	if ld := <-l.load; ld.err == nil || !strings.Contains(ld.err.Error(), "incant model add "+defaultModel) {
+	if ld := <-l.load; ld.err == nil || !strings.Contains(ld.err.Error(), "incant model add") {
 		t.Errorf("%v", ld.err)
 	}
 }
@@ -991,8 +1048,8 @@ func TestADictationModelAddedWhileTheDaemonRunsIsLoaded(t *testing.T) {
 		open: func(recognizer.Config) (recognizer.Recognizer, error) {
 			return &fakeRecognizer{built: map[string]bool{}}, nil
 		}}
-	s.model(s.models, defaultDictation, transducerFiles...)
-	if c.e.configChanged(config{Model: "first", Mode: "ctc", Dictation: defaultDictation}) {
+	s.model(s.models, "a-parakeet", transducerFiles...)
+	if c.e.configChanged(config{Model: "first", Mode: "ctc", Dictation: "a-parakeet"}) {
 		l.swapModels()
 	}
 	select {

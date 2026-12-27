@@ -30,6 +30,13 @@ inputs=${INCANT_E2E_INPUTS:-"file mic"}
 # Incant reads no config of the user's.
 INCANT_CONFIG_DIR=$(mktemp -d)
 export INCANT_CONFIG_DIR
+# Installed, so add chooses them and downloads nothing.
+for m in sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000 \
+         sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 \
+         sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01; do
+  [ -d "testdata/external/models/$m" ] || { echo "no $m (run tools/fetch-testdata/fetch.sh models dictation)"; exit 1; }
+  dist/incant model add "$m" >/dev/null </dev/null || exit 1
+done
 sink=incant_e2e_$$
 module=
 trap 'rm -rf "$INCANT_CONFIG_DIR"; [ -n "$module" ] && pactl unload-module $module' EXIT

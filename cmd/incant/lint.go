@@ -157,8 +157,8 @@ func lintEncoder(dir string) (grammar.Encoder, error) {
 		return nil, nil
 	case "":
 		c, _ := loadConfig()
-		dir = modelPath(c.chosen().model)
-		if !exists(dir) {
+		dir = modelPath(c.Model)
+		if c.Model == "" || !exists(dir) {
 			return nil, nil
 		}
 	}

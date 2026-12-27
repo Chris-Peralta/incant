@@ -43,8 +43,9 @@ func releaseOf(file string) string {
 
 const modelUsage = `usage: incant model <command> [flags]
 
-Models come from Sherpa-ONNX's asr-models and kws-models releases, or are
-unpacked by hand into a models directory.
+Models come from Sherpa-ONNX's asr-models and kws-models releases, from a
+mirror (incant model add -mirror URL), or are unpacked by hand into a models
+directory.
 
 Commands:
   search   list the releases' models: incant model search [-all] [-refresh] [query]
@@ -180,12 +181,26 @@ func (m modelIO) list(args []string) error {
 		}
 	}
 	if !found {
-		fmt.Fprintf(m.out, "No models installed. The command model (430 MB to download):\n  incant model add %s\n"+
-			"Optional, the wake model (18 MB to download; hears the wake phrase sooner and with less CPU):\n  incant model add %s\n"+
-			"Optional, the dictation model (480 MB to download, 1 GB of memory while listening):\n  incant model add %s\n",
-			defaultModel, defaultWake, defaultDictation)
+		fmt.Fprintln(m.out, "No models are installed.\nTo see the models you can download: incant model search\nTo download one: incant model add NAME")
+	} else if ch.model == "" && slices.ContainsFunc(slices.Concat(slices.Collect(maps.Values(all))...), model.hearsCommands) {
+		fmt.Fprintln(m.out, "You have not chosen a command model. To choose one: incant model set NAME")
+	} else if ch.model == "" {
+		fmt.Fprintln(m.out, "You need a command model, and none is installed.\nTo see the models you can download: incant model search\nTo download one: incant model add NAME")
 	} else if !exists(modelPath(ch.model)) {
-		fmt.Fprintf(m.out, "The command model chosen, %s, is not installed: incant model add %s\n", ch.model, ch.model)
+		fmt.Fprintf(m.out, "Your command model, %s, is not installed. To download it: incant model add %s\n", ch.model, ch.model)
+	}
+	if ch.model == "" || !exists(modelPath(ch.model)) {
+		return nil // set checks the others with it
+	}
+	for _, r := range []struct{ set, mode, role string }{
+		{c.Dictation, "dictation", "dictation"}, {c.Wake, "kws", "wake"},
+	} {
+		for _, models := range all {
+			if r.set == "" && slices.ContainsFunc(models, func(md model) bool { return md.mode == r.mode }) {
+				fmt.Fprintf(m.out, "You have a %s model installed but are not using it. To use it: incant model set -%s NAME\n", r.role, r.role)
+				break
+			}
+		}
 	}
 	return nil
 }
@@ -400,7 +415,7 @@ func (m modelIO) remove(args []string) error {
 		return fmt.Errorf("%s is the dictation model: set another first, or none (incant model set -dictation none)", name)
 	case name == ch.wake:
 		return fmt.Errorf("%s is the wake model: set another first, or none (incant model set -wake none)", name)
-	case name == vadName && exists(modelPath(ch.model)):
+	case name == vadName && ch.model != "" && exists(modelPath(ch.model)):
 		return fmt.Errorf("the command model %s needs the VAD", ch.model)
 	}
 	unlock, err := lockModels(own, func(string) {})
@@ -560,76 +575,84 @@ func (m modelIO) add(args []string) error {
 	if name == "" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
 		return fmt.Errorf("name a model of Sherpa-ONNX's asr-models or kws-models release (incant model search lists them); usage: %s", usage)
 	}
-	if md, ok := installed(name); ok {
-		fmt.Fprintf(m.out, "have %s\n", md.path)
-		return nil
-	}
-	src := source(*mirror)
-	if err := src.check(); err != nil {
-		return err
-	}
-	release := releaseOf(assetOf(name))
-	sums, err := src.sums(release)
-	if err != nil {
-		return err
-	}
-	if _, ok := sums[assetOf(name)]; !ok {
-		return fmt.Errorf("%s is not in Sherpa-ONNX's %s release (incant model search lists them)", assetOf(name), release)
-	}
 	// Every command model needs the VAD, and a model's role is known only
 	// once unpacked; a dictation model is no use without a command model.
-	names := []string{name}
-	if name != vadName && !exists(modelPath(vadName)) {
-		names = append(names, vadName)
-		if r := releaseOf(vadName); r != release {
-			more, err := src.sums(r)
-			if err != nil {
-				return err
-			}
-			maps.Copy(sums, more)
+	var names []string
+	for _, n := range []string{name, vadName} {
+		if !exists(modelPath(n)) && !slices.Contains(names, n) {
+			names = append(names, n)
 		}
 	}
-	fmt.Fprintln(m.out, "incant model add will download:")
-	for _, n := range names {
-		fmt.Fprintf(m.out, "  %s\n", src.url(assetOf(n)))
-	}
-	if !*yes {
-		fmt.Fprint(m.out, "Download? (y/n) ")
-		answer, _ := m.in.ReadString('\n')
-		if a := strings.TrimSpace(strings.ToLower(answer)); a != "y" && a != "yes" {
-			fmt.Fprintln(m.out, "nothing downloaded")
-			return nil
+	if len(names) > 0 {
+		if done, err := m.download(source(*mirror), names, *yes); err != nil || !done {
+			return err
 		}
 	}
-	own, err := ownModels()
-	if err != nil {
-		return err
-	}
-	report := func(s string) { fmt.Fprintln(m.out, s) }
-	unlock, err := lockModels(own, report)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	for _, n := range names {
-		if exists(modelPath(n)) {
-			continue // another add, which this one waited for, did it
-		}
-		sum, ok := pinned[assetOf(n)]
-		if !ok {
-			sum = sums[assetOf(n)]
-		}
-		if err := m.fetch(src, assetOf(n), sum, own); err != nil {
-			return fmt.Errorf("%s: %v", assetOf(n), err)
-		}
-	}
-	md := readModel(filepath.Join(own, name))
+	md := readModel(modelPath(name))
 	fmt.Fprintf(m.out, "have %s\n", md.path)
 	if md.layout == "unknown" {
 		fmt.Fprintf(m.out, "incant %s has no mode for its files, so incant model set will refuse it; a newer Incant may run it.\n", version)
 		return nil
 	}
 	return m.setIfNone(md)
+}
+
+// download fetches names from src into Incant's models directory, once
+// agreed to; it says whether it was.
+func (m modelIO) download(src source, names []string, yes bool) (bool, error) {
+	if err := src.check(); err != nil {
+		return false, err
+	}
+	listed := map[string]map[string]string{}
+	sums := map[string]string{}
+	for _, n := range names {
+		file := assetOf(n)
+		r := releaseOf(file)
+		if listed[r] == nil {
+			var err error
+			if listed[r], err = src.sums(r); err != nil {
+				return false, err
+			}
+		}
+		sum, ok := listed[r][file]
+		if !ok && src != "" {
+			return false, fmt.Errorf("%s is not in the checksum.txt at %s", file, src)
+		}
+		if !ok {
+			return false, fmt.Errorf("%s is not in Sherpa-ONNX's %s release (incant model search lists them)", file, r)
+		}
+		sums[n] = sum
+	}
+	fmt.Fprintln(m.out, "incant model add will download:")
+	for _, n := range names {
+		fmt.Fprintf(m.out, "  %s\n", src.url(assetOf(n)))
+	}
+	if !yes {
+		fmt.Fprint(m.out, "Download? (y/n) ")
+		answer, _ := m.in.ReadString('\n')
+		if a := strings.TrimSpace(strings.ToLower(answer)); a != "y" && a != "yes" {
+			fmt.Fprintln(m.out, "nothing downloaded")
+			return false, nil
+		}
+	}
+	own, err := ownModels()
+	if err != nil {
+		return false, err
+	}
+	unlock, err := lockModels(own, func(s string) { fmt.Fprintln(m.out, s) })
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	for _, n := range names {
+		if exists(modelPath(n)) {
+			continue // another add, which this one waited for, did it
+		}
+		if err := m.fetch(src, assetOf(n), sums[n], own); err != nil {
+			return false, fmt.Errorf("%s: %v", assetOf(n), err)
+		}
+	}
+	return true, nil
 }
 
 // setIfNone sets md for its role when no model is set for it.
@@ -639,7 +662,10 @@ func (m modelIO) setIfNone(md model) error {
 		return err
 	}
 	if mode, err := md.commandMode(""); err == nil {
-		if c.Model != "" || exists(modelPath(defaultModel)) && md.name != defaultModel {
+		if c.Model == md.name {
+			return nil
+		}
+		if c.Model != "" {
 			fmt.Fprintf(m.out, "To hear with it: incant model set %s\n", md.name)
 			return nil
 		}
@@ -648,7 +674,7 @@ func (m modelIO) setIfNone(md model) error {
 		return updateConfig(func(c *config) { c.Model, c.Mode = md.name, mode })
 	}
 	if md.fitsDictation() == nil {
-		if c.Dictation == none || c.chosen().dictation != "" && c.chosen().dictation != md.name {
+		if c.Dictation != "" && c.Dictation != md.name {
 			fmt.Fprintf(m.out, "To dictate with it: incant model set -dictation %s\n", md.name)
 			return nil
 		}
@@ -656,7 +682,7 @@ func (m modelIO) setIfNone(md model) error {
 		return updateConfig(func(c *config) { c.Dictation = md.name })
 	}
 	if md.fitsWake() == nil {
-		if c.Wake == none || c.chosen().wake != "" && c.chosen().wake != md.name {
+		if c.Wake != "" && c.Wake != md.name {
 			fmt.Fprintf(m.out, "To hear the wake phrase with it: incant model set -wake %s\n", md.name)
 			return nil
 		}
@@ -692,9 +718,6 @@ func (m modelIO) fetch(src source, file, sum, dir string) error {
 		return err
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		if pinned[file] == sum {
-			return fmt.Errorf("SHA-256 %s, not the %s this Incant pins: the download is damaged, cut off or not the file it names", got, sum)
-		}
 		return fmt.Errorf("SHA-256 %s, not the release's %s: the download is damaged or cut off", got, sum)
 	}
 	if !strings.HasSuffix(file, ".tar.bz2") {
